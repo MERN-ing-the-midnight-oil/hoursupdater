@@ -75,9 +75,19 @@ describe('public route history', () => {
     assert.ok(end > start);
     const fn = sql.slice(start, end);
     assert.match(fn, /6111/);
+    assert.match(fn, /force_contract_on/);
+    assert.match(fn, /contractAcceptances/);
+    assert.match(fn, /stable/);
+    assert.doesNotMatch(fn, /acceptedBy/);
     assert.doesNotMatch(fn, /punches/);
     assert.doesNotMatch(fn, /email/);
     assert.doesNotMatch(fn, /phone/);
+    assert.doesNotMatch(fn, /\binsert\b/i);
+    assert.doesNotMatch(fn, /\bupdate\b/i);
+    assert.doesNotMatch(fn, /\bdelete\b/i);
+    assert.doesNotMatch(fn, /\bmerge\b/i);
+    const after = sql.slice(end, end + 500);
+    assert.match(after, /revoke insert, update, delete, truncate on table public\.office_state from anon, public/);
   });
 
   it('shares the live link and keeps the password out of that link', () => {

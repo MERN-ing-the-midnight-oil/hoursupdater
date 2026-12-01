@@ -1085,7 +1085,9 @@ grant execute on function public.save_clock_note(text, jsonb) to anon, authentic
 
 -- Read-only route history for the public driver page.
 -- The password is a bot gate. The result is route names, driver names,
--- assignment dates, and clock-time changes. Punches, mail, and pay stay out.
+-- assignment dates, clock-time changes, and the suggested contract
+-- time-change record (dates and clock ranges). This function only reads.
+-- It does not insert, update, or delete. Punches, mail, and pay stay out.
 create or replace function public.public_route_history(pass text)
 returns jsonb
 language plpgsql
@@ -1106,7 +1108,12 @@ begin
   where id = 'shared';
 
   if office is null or jsonb_typeof(office->'profiles') <> 'object' then
-    return jsonb_build_object('schoolYear', null, 'profiles', '[]'::jsonb);
+    return jsonb_build_object(
+      'schoolYear', null,
+      'profiles', '[]'::jsonb,
+      'contractSnap', '{}'::jsonb,
+      'contractAcceptances', '{}'::jsonb
+    );
   end if;
 
   select coalesce(jsonb_agg(profile_row order by profile_row->>'name'), '[]'::jsonb)
@@ -1151,6 +1158,7 @@ begin
             'note', e.value->>'note',
             'driver_name', e.value->>'driver_name',
             'force_oct1_contract', e.value->'force_oct1_contract',
+            'force_contract_on', e.value->>'force_contract_on',
             'reason_category', e.value->>'reason_category',
             'routing_adjustment', case
               when jsonb_typeof(e.value->'routing_adjustment') = 'object'
@@ -1178,10 +1186,53 @@ begin
       when jsonb_typeof(office->'schoolYear') = 'object' then office->'schoolYear'
       else null
     end,
-    'profiles', profiles
+    'profiles', profiles,
+    'contractSnap', jsonb_strip_nulls(jsonb_build_object(
+      'contractQuarterHourSnap', office->'contractQuarterHourSnap',
+      'bidBumpUseSnappedContractTimes', office->'bidBumpUseSnappedContractTimes',
+      'contractSnapBreaks', case
+        when jsonb_typeof(office->'contractSnapBreaks') = 'object' then jsonb_build_object(
+          'toHour', office #> '{contractSnapBreaks,toHour}',
+          'toQuarter', office #> '{contractSnapBreaks,toQuarter}',
+          'toHalf', office #> '{contractSnapBreaks,toHalf}',
+          'toNextHour', office #> '{contractSnapBreaks,toNextHour}'
+        )
+        else null
+      end
+    )),
+    'contractAcceptances', (
+      select coalesce(jsonb_object_agg(
+        a.key,
+        jsonb_strip_nulls(jsonb_build_object(
+          'changeId', coalesce(a.value->>'changeId', a.key),
+          'routeId', a.value->>'routeId',
+          'routeName', a.value->>'routeName',
+          'effectiveDate', coalesce(a.value->>'effectiveDate', a.value->>'becomesOn'),
+          'times', case
+            when jsonb_typeof(a.value->'times') = 'object' then jsonb_strip_nulls(jsonb_build_object(
+              'AM', a.value #>> '{times,AM}',
+              'MIDDAY', a.value #>> '{times,MIDDAY}',
+              'PM', a.value #>> '{times,PM}'
+            ))
+            else null
+          end,
+          'source', a.value->>'source'
+        ))
+      ), '{}'::jsonb)
+      from jsonb_each(
+        case
+          when jsonb_typeof(office->'contractAcceptances') = 'object' then office->'contractAcceptances'
+          else '{}'::jsonb
+        end
+      ) as a(key, value)
+    )
   );
 end;
 $$;
 
 revoke all on function public.public_route_history(text) from public;
 grant execute on function public.public_route_history(text) to anon, authenticated;
+
+-- Teamster Tools uses the anon key. That key can run the read above.
+-- It cannot insert, update, or delete the office record.
+revoke insert, update, delete, truncate on table public.office_state from anon, public;

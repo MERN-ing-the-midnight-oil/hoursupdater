@@ -849,6 +849,25 @@ button.tool-tile:hover {
 .coming-card.is-eligible { border-color: #8a4b12; }
 .coming-card.is-no_longer { background: #f7f4ef; }
 
+.contract-suggestion {
+  margin: 0;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: #f6f3ea;
+}
+
+.contract-suggestion h2 { margin: 0.15rem 0; }
+
+.contract-suggestion p { margin: 0.3rem 0; }
+
+.contract-suggestion.is-pending { border-color: var(--accent); }
+.contract-suggestion.is-past-due { border-color: var(--warn); background: #f8efe4; }
+.contract-suggestion.is-recorded { border-color: var(--accent-deep); }
+.contract-suggestion.is-bid,
+.contract-suggestion.is-bump { border-color: #8a4b12; }
+.contract-suggestion.is-closed { background: #f7f4ef; }
+
 .history-snap { margin: 1rem 0 0.2rem; }
 
 .route-result {

@@ -2,6 +2,12 @@ import { createClient } from '@supabase/supabase-js';
 import { mountAuditGenie } from '../../office-tracker/web/auditGenie.js';
 import { comingSoonHtml } from './comingSoon.js';
 import {
+  contractViewFromPayload,
+  localContractSnapChoice,
+  rememberLocalContractSnap,
+  suggestedContractsHtml,
+} from './suggestedContracts.js';
+import {
   PAGE_PASSWORD,
   driverHistoryHtml,
   historyOptions,
@@ -32,6 +38,9 @@ const pageStatus = document.querySelector('#page-status');
 const historyTool = document.querySelector('#history-tool');
 const comingTool = document.querySelector('#coming-tool');
 const coming = document.querySelector('#coming');
+const contractsTool = document.querySelector('#contracts-tool');
+const contracts = document.querySelector('#contracts');
+const contractSnapGroup = document.querySelector('#contract-snap');
 const auditTool = document.querySelector('#audit-tool');
 const toolHome = document.querySelector('#tool-home');
 const shareDialog = document.querySelector('#share-dialog');
@@ -42,6 +51,7 @@ const dayTitle = document.querySelector('#day-dialog-title');
 const dayList = document.querySelector('#day-dialog-list');
 
 let profiles = [];
+let contractView = { acceptances: {}, snap: {} };
 let historySnap = false;
 
 const historySnapGroup = document.querySelector('#history-snap');
@@ -81,12 +91,14 @@ async function loadOffice(pass) {
   }
   prepareCalendar(data.schoolYear);
   profiles = profilesFromPayload(data);
+  contractView = contractViewFromPayload(data);
 }
 
 function showHome() {
   if (toolHome) toolHome.hidden = false;
   if (historyTool) historyTool.hidden = true;
   if (comingTool) comingTool.hidden = true;
+  if (contractsTool) contractsTool.hidden = true;
   if (auditTool) auditTool.hidden = true;
   document.querySelector('#audit-camera')?.close();
   document.title = PAGE_TITLE;
@@ -98,10 +110,33 @@ function renderComing() {
   document.title = `Coming Soon · ${PAGE_TITLE}`;
 }
 
+function contractSnapEnabled() {
+  return localContractSnapChoice(localStorage, contractView.snap);
+}
+
+function syncContractSnap() {
+  const enabled = contractSnapEnabled();
+  for (const button of contractSnapGroup?.querySelectorAll('[data-snap]') || []) {
+    const on = button.dataset.snap === 'on';
+    button.setAttribute('aria-pressed', String(on === enabled));
+  }
+}
+
+function renderContracts() {
+  if (!contracts) return;
+  syncContractSnap();
+  contracts.innerHTML = suggestedContractsHtml(profiles, {
+    ...contractView,
+    snapEnabled: contractSnapEnabled(),
+  });
+  document.title = `Contract Time-Changes · ${PAGE_TITLE}`;
+}
+
 function showTool(tool) {
   if (toolHome) toolHome.hidden = true;
   if (historyTool) historyTool.hidden = tool !== 'history';
   if (comingTool) comingTool.hidden = tool !== 'coming';
+  if (contractsTool) contractsTool.hidden = tool !== 'contracts';
   if (auditTool) auditTool.hidden = tool !== 'audit';
   if (tool !== 'audit') document.querySelector('#audit-camera')?.close();
   document.title = PAGE_TITLE;
@@ -110,6 +145,7 @@ function showTool(tool) {
     lookup?.focus();
   }
   if (tool === 'coming') renderComing();
+  if (tool === 'contracts') renderContracts();
 }
 
 function showLanding() {
@@ -243,6 +279,13 @@ function syncHistorySnap() {
   }
   if (historySnapHint) historySnapHint.textContent = historySnapHintText();
 }
+
+contractSnapGroup?.addEventListener('click', (event) => {
+  const button = event.target.closest('[data-snap]');
+  if (!button || !contractSnapGroup.contains(button)) return;
+  rememberLocalContractSnap(localStorage, button.dataset.snap === 'on');
+  renderContracts();
+});
 
 historySnapGroup?.addEventListener('click', (event) => {
   const button = event.target.closest('[data-snap]');

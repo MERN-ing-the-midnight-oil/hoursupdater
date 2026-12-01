@@ -53,6 +53,16 @@
             </span>
             <span class="tool-tile-label">Your Route Time Changes</span>
           </button>
+          <button type="button" class="tool-tile" data-home="contracts">
+            <span class="tool-tile-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
+                <path d="M12 9v4" />
+                <path d="M12 17h.01" />
+              </svg>
+            </span>
+            <span class="tool-tile-label">Contract Time-Changes</span>
+          </button>
           <button type="button" class="tool-tile" data-home="audit">
             <span class="tool-tile-icon" aria-hidden="true">
               <svg class="genie-mark" viewBox="0 0 21 21" shape-rendering="crispEdges">
@@ -125,6 +135,15 @@
         </div>
         <div id="coming-tool" hidden>
           <div id="coming"></div>
+        </div>
+        <div id="contracts-tool" hidden>
+          <div class="history-snap">
+            <div class="audit-hours-mode" id="contract-snap" role="group" aria-label="Whether snap contract times are used on this device">
+              <button type="button" data-snap="off" aria-pressed="true">Snap contract times off</button>
+              <button type="button" data-snap="on" aria-pressed="false">Snap contract times on</button>
+            </div>
+          </div>
+          <div id="contracts"></div>
         </div>
         <div id="audit-tool" hidden>
           <p class="lead">

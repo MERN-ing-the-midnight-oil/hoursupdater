@@ -1,0 +1,228 @@
+import { assignmentOnDate, driverForDate } from '../../office-tracker/src/assignments.js';
+import {
+  compareSuggestions,
+  contractAcceptanceMap,
+  contractChangeReasonLabel,
+  effectiveDateHoverText,
+  suggestionFromHistoryRow,
+  suggestionStatusLabel,
+  timesLabel,
+} from '../../office-tracker/src/contractTimeChanges.js';
+import { escapeHtml, prettyDate } from '../../office-tracker/src/historyMarkup.js';
+import { normalizeContractSnapBreaks } from '../../src/logic/timeUtils.js';
+import { buildSnapshot, getAsOfDate } from './engine.js';
+
+// Saved on this device only. It never writes the office Snap Contract Times switch.
+export const LOCAL_CONTRACT_SNAP_KEY = 'teamster-tools-contract-snap';
+
+// Same defaults as the office Contract time-changes list. A missing switch
+// means snap is on. Under-30 lock-ins stay suggested until the office records them.
+export function publicContractSnapOptions(settings) {
+  const source = settings && typeof settings === 'object' && !Array.isArray(settings) ? settings : {};
+  const snapContractClocks = source.contractQuarterHourSnap !== false;
+  const contractSnapBreaks = normalizeContractSnapBreaks(source.contractSnapBreaks);
+  return {
+    snapContractClocks,
+    bidBumpUseSnappedTimes: snapContractClocks && source.bidBumpUseSnappedContractTimes !== false,
+    requireAcceptForStable: true,
+    ...(snapContractClocks ? { contractSnapBreaks } : {}),
+  };
+}
+
+// A driver's on/off choice for this view. Office bands are used when snap is on.
+// Bid and bump dates follow those snapped hours, so the contract date can move.
+export function viewContractSnapOptions(officeSnap, snapEnabled) {
+  if (snapEnabled !== true && snapEnabled !== false) return publicContractSnapOptions(officeSnap);
+  const source = officeSnap && typeof officeSnap === 'object' && !Array.isArray(officeSnap) ? officeSnap : {};
+  if (snapEnabled !== true) {
+    return {
+      snapContractClocks: false,
+      bidBumpUseSnappedTimes: false,
+      requireAcceptForStable: true,
+    };
+  }
+  return {
+    snapContractClocks: true,
+    bidBumpUseSnappedTimes: true,
+    requireAcceptForStable: true,
+    contractSnapBreaks: normalizeContractSnapBreaks(source.contractSnapBreaks),
+  };
+}
+
+// No saved choice follows the office switch. A saved choice stays on this device.
+export function localContractSnapChoice(storage, officeSnap) {
+  let saved = null;
+  try {
+    saved = storage?.getItem?.(LOCAL_CONTRACT_SNAP_KEY) ?? null;
+  } catch {
+    saved = null;
+  }
+  if (saved === 'on') return true;
+  if (saved === 'off') return false;
+  return publicContractSnapOptions(officeSnap).snapContractClocks === true;
+}
+
+export function rememberLocalContractSnap(storage, enabled) {
+  storage?.setItem?.(LOCAL_CONTRACT_SNAP_KEY, enabled ? 'on' : 'off');
+}
+
+export function contractSnapHint(enabled) {
+  return enabled
+    ? 'Snap contract times is on for this device. Each clock moves onto a quarter hour, and the contract dates are figured again from those hours. The office setting stays as it is.'
+    : 'Snap contract times is off for this device. Dates follow the written clock times. Turn it on to see the quarter-hour bands. The office setting stays as it is.';
+}
+
+export function contractViewFromPayload(payload) {
+  const source = payload && typeof payload === 'object' ? payload : {};
+  const acceptances =
+    source.contractAcceptances && typeof source.contractAcceptances === 'object'
+      ? source.contractAcceptances
+      : {};
+  const snap =
+    source.contractSnap && typeof source.contractSnap === 'object' && !Array.isArray(source.contractSnap)
+      ? source.contractSnap
+      : {};
+  return { acceptances, snap };
+}
+
+function acceptanceOnlyItem(record, profiles) {
+  const reasonKey =
+    record.source === 'arbitrary_set'
+      ? 'arbitrary_set'
+      : record.source === 'suggestion_edit'
+        ? 'suggestion_edit'
+        : 'forced_contract_on';
+  const reasonLabel = contractChangeReasonLabel(reasonKey, 'Office recorded these contracted hours');
+  const profile =
+    (profiles || []).find((item) => String(item?.id || '') === String(record.routeId || '')) || null;
+  const onEffective = profile ? assignmentOnDate(profile, record.effectiveDate) : null;
+  return {
+    changeId: record.changeId,
+    changeIds: [record.changeId],
+    routeId: record.routeId,
+    routeName: record.routeName || record.routeId,
+    driverName:
+      onEffective?.driver_name || (profile ? driverForDate(profile, record.effectiveDate) : '') || 'Unassigned',
+    awardedOn: onEffective?.from || '',
+    changeDate: record.effectiveDate,
+    becomesOn: record.effectiveDate,
+    times: record.times,
+    timesLabel: timesLabel(record.times) || 'Recorded hours',
+    outcome: 'STABLE',
+    outcomeLabel: reasonLabel,
+    reason: reasonKey,
+    reasonLabel,
+    effectiveHover: effectiveDateHoverText({
+      windowRule: reasonKey,
+      changeDate: record.effectiveDate,
+      becomesOn: record.effectiveDate,
+      source: record.source || '',
+    }),
+    accepted: true,
+    overdue: false,
+    resolved: true,
+    acceptance: record,
+    contractStatus: 'became_contracted',
+  };
+}
+
+// Every suggested or recorded contract time-change, newest effective date first.
+// This is the office queue without record, payroll, or notice actions.
+export function suggestedContractItems(profiles, { asOf, acceptances, snap, snapEnabled } = {}) {
+  const day = String(asOf || getAsOfDate() || '').slice(0, 10);
+  const snapOpts = viewContractSnapOptions(snap, snapEnabled);
+  const acceptanceMap = contractAcceptanceMap(acceptances);
+  const items = [];
+  const seen = new Set();
+  for (const profile of profiles || []) {
+    if (!profile || typeof profile !== 'object') continue;
+    let built;
+    try {
+      built = buildSnapshot(profile, day, snapOpts);
+    } catch {
+      continue;
+    }
+    for (const row of built?.schedule_history || []) {
+      const acceptance = acceptanceMap[row?.change_id] || null;
+      const onChange = assignmentOnDate(profile, row.date);
+      const item = suggestionFromHistoryRow({
+        profile,
+        row,
+        driverName: onChange?.driver_name || driverForDate(profile, row.date),
+        awardedOn: onChange?.from || '',
+        asOf: day,
+        acceptance,
+        ...snapOpts,
+        windowRule: built?.window?.window_rule || '',
+        openedDate: built?.window?.opened_date || '',
+      });
+      if (!item?.changeId || seen.has(item.changeId)) continue;
+      seen.add(item.changeId);
+      items.push(item);
+    }
+  }
+  for (const record of Object.values(acceptanceMap)) {
+    if (!record?.changeId || seen.has(record.changeId)) continue;
+    seen.add(record.changeId);
+    items.push(acceptanceOnlyItem(record, profiles));
+  }
+  return items.sort(compareSuggestions);
+}
+
+function statusClass(item) {
+  const label = suggestionStatusLabel(item);
+  if (label === 'Past due') return 'past-due';
+  if (label === 'Recorded') return 'recorded';
+  if (label === 'Pending') return 'pending';
+  if (label === 'Up for bid') return 'bid';
+  if (label === 'Bump') return 'bump';
+  if (label === 'Contracted') return 'contracted';
+  return 'closed';
+}
+
+function cardHtml(item) {
+  const status = suggestionStatusLabel(item);
+  const driver = item.driverName ? `<p class="coming-driver">${escapeHtml(item.driverName)}</p>` : '';
+  const awarded = item.awardedOn
+    ? `<p class="hint">Awarded ${escapeHtml(prettyDate(item.awardedOn))}.</p>`
+    : '';
+  const dateHint =
+    item.effectiveHover && item.effectiveHover !== item.reasonLabel
+      ? `<p class="hint">${escapeHtml(item.effectiveHover)}</p>`
+      : '';
+  return `<article class="contract-suggestion is-${statusClass(item)}">
+    <p class="coming-kicker">${escapeHtml(status)}</p>
+    <h2>${escapeHtml(`Route ${item.routeName || 'Route'}`)}</h2>
+    ${driver}
+    ${awarded}
+    <p><span class="route-result-kicker">New contract hours</span> ${escapeHtml(item.timesLabel || 'No clock times')}</p>
+    <p><span class="route-result-kicker">Effective</span> ${escapeHtml(prettyDate(item.becomesOn))}</p>
+    ${dateHint}
+    <p>${escapeHtml(item.reasonLabel || item.outcomeLabel || '')}</p>
+  </article>`;
+}
+
+export function suggestedContractsHtml(profiles, options = {}) {
+  const snapOn = viewContractSnapOptions(options.snap, options.snapEnabled).snapContractClocks === true;
+  const items = suggestedContractItems(profiles, options);
+  const snapHint = contractSnapHint(snapOn);
+  const waiting = items.filter((item) => !item.accepted && !item.resolved);
+  const countLabel =
+    items.length === 1 ? '1 contract time-change' : `${items.length} contract time-changes`;
+  const summary = items.length
+    ? waiting.length
+      ? `${countLabel}, newest first. ${waiting.length} still waiting for the office to record ${
+          waiting.length === 1 ? 'it' : 'them'
+        }.`
+      : `${countLabel}, newest first.`
+    : '';
+  const cards = items.length
+    ? items.map(cardHtml).join('')
+    : `<p class="empty">${escapeHtml('No suggested contract time-changes yet.')}</p>`;
+  return `<p class="lead">${escapeHtml(
+    'Every suggested contract time-change from the office clock record. These are the hours the Teamster rules say should become the contract, go up for bid, or be bump-eligible. The office records a change before those hours are the legal contracted schedule. This list does not change anything.'
+  )}</p>
+    <p class="hint">${escapeHtml(snapHint)}</p>
+    ${summary ? `<p class="hint">${escapeHtml(summary)}</p>` : ''}
+    <div class="coming-list">${cards}</div>`;
+}

@@ -25667,6 +25667,14 @@ function monthDayYear(iso) {
   if (!match) return "\u2014";
   return `${match[2]}/${match[3]}/${match[1]}`;
 }
+function shortMonthDay(iso) {
+  const match = String(iso ?? "").slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return null;
+  return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])).toLocaleDateString(
+    "en-US",
+    { month: "short", day: "numeric" }
+  );
+}
 function scheduleRoundedMinutes(schedule, options = {}) {
   const segments = {};
   for (const run of RUNS) {
@@ -26142,6 +26150,296 @@ var DEFAULT_REMINDER_BODY = [
 ].join("\n");
 
 // office-tracker/src/contractTimeChanges.js
+var CONTRACT_CHANGE_REASONS = {
+  pre_october_1_lock: {
+    label: "Pre-Oct 1 \xB7 < 30 minutes \u2192 contracts on October 1",
+    citation: "3.08(a)(8)(c)"
+  },
+  pre_october_1_bid: {
+    label: "Pre-Oct 1 \xB7 +30+ minutes \u2192 bid after 15 school days",
+    citation: "3.08(a)(8)(a)"
+  },
+  pre_october_1_bump: {
+    label: "Pre-Oct 1 \xB7 \u221230+ minutes \u2192 bump on determination",
+    citation: "3.08(a)(8)(b)"
+  },
+  post_october_1_increase_lock: {
+    label: "Post-Oct 1 \xB7 < 30 minutes increase \u2192 contracts after 15 school days",
+    citation: "3.08(b)(3)"
+  },
+  post_october_1_decrease_lock: {
+    label: "Post-Oct 1 \xB7 < 30 minutes decrease \u2192 contracts after 15 school days",
+    citation: "3.08(b)(4)"
+  },
+  post_october_1_bid: {
+    label: "Post-Oct 1 \xB7 +30+ minutes \u2192 monthly bid (Oct\u2013Apr)",
+    citation: "3.08(b)(1)"
+  },
+  post_october_1_bump: {
+    label: "Post-Oct 1 \xB7 \u221230+ minutes \u2192 bump after 15 school days",
+    citation: "3.08(b)(2)"
+  },
+  forced_october_1_contract: {
+    label: "Office override \xB7 contracts on October 1",
+    citation: "office override"
+  },
+  forced_contract_on: {
+    label: "Office recorded contracted hours",
+    citation: "office record"
+  },
+  arbitrary_set: {
+    label: "Admin set contracted times",
+    citation: "office set"
+  },
+  suggestion_edit: {
+    label: "Admin edited suggested change",
+    citation: "office edit"
+  }
+};
+function contractChangeReasonLabel(windowRule, fallback = "") {
+  const rule = String(windowRule || "").trim();
+  const entry = CONTRACT_CHANGE_REASONS[rule];
+  if (entry) return entry.label;
+  return String(fallback || "").trim();
+}
+function longMonthDay(iso) {
+  const day = toDateString(iso);
+  if (!day) return "";
+  return (/* @__PURE__ */ new Date(`${day}T12:00:00`)).toLocaleDateString("en-US", {
+    month: "long",
+    day: "numeric"
+  });
+}
+function effectiveDateHoverText({
+  windowRule = "",
+  changeDate = "",
+  openedDate = "",
+  becomesOn: becomesOn2 = "",
+  source = ""
+} = {}) {
+  const rule = String(windowRule || "").trim();
+  const start = longMonthDay(openedDate || changeDate);
+  const effective = longMonthDay(becomesOn2);
+  const schoolDays = WINDOW_SCHOOL_DAYS;
+  switch (rule) {
+    case "pre_october_1_lock":
+      return start ? `October 1 after the change on ${start}` : "October 1 lock for a pre\u2013October 1 change under 30 minutes";
+    case "pre_october_1_bid":
+      return start ? `${schoolDays} school days after ${start}` : `${schoolDays} school days after the change date`;
+    case "pre_october_1_bump":
+      return start ? `On the determination date (${start})` : "On the determination date (no 15-school-day wait)";
+    case "post_october_1_increase_lock":
+    case "post_october_1_decrease_lock":
+      return start ? `${schoolDays} school days after ${start}, then the next school day` : `${schoolDays} school days after the change, then the next school day`;
+    case "post_october_1_bid":
+      return start ? `${schoolDays} school days after ${start}, then the next Oct\u2013Apr bid posting window` : `${schoolDays} school days after the change, then the next Oct\u2013Apr bid posting window`;
+    case "post_october_1_bump":
+      return start ? `${schoolDays} school days after ${start}` : `${schoolDays} school days after the change date`;
+    case "forced_october_1_contract":
+      return "Office override to contract on October 1";
+    case "forced_contract_on":
+      return effective ? `Office-recorded effective date (${effective})` : "Office-recorded effective date";
+    case "arbitrary_set":
+      return effective ? `Admin set contracted times effective ${effective}` : "Admin set contracted times";
+    case "suggestion_edit":
+      return effective ? `Admin edited the suggested date to ${effective}` : "Admin edited the suggested effective date";
+    default:
+      if (source === "arbitrary_set" || source === "suggestion_edit") {
+        return effectiveDateHoverText({
+          windowRule: source,
+          changeDate,
+          openedDate,
+          becomesOn: becomesOn2
+        });
+      }
+      if (start && schoolDays) return `${schoolDays} school days after ${start}`;
+      if (effective) return `Effective ${effective}`;
+      return shortMonthDay(becomesOn2) ? `Effective ${shortMonthDay(becomesOn2)}` : "";
+  }
+}
+function normalizeContractAcceptance(raw) {
+  const source = raw && typeof raw === "object" ? raw : {};
+  const changeId = String(source.changeId || source.id || "").trim();
+  const routeId = String(source.routeId || "").trim();
+  const effectiveDate = toDateString(source.effectiveDate || source.becomesOn || "");
+  const times = normalizeTimes(source.times);
+  if (!changeId || !routeId || !effectiveDate) return null;
+  return {
+    changeId,
+    routeId,
+    routeName: String(source.routeName || "").trim(),
+    effectiveDate,
+    times,
+    acceptedBy: String(source.acceptedBy || "").trim(),
+    acceptedAt: String(source.acceptedAt || "").trim() || (/* @__PURE__ */ new Date()).toISOString(),
+    reportedToPayroll: source.reportedToPayroll !== false,
+    reportedToPayrollAt: String(source.reportedToPayrollAt || "").trim() || (source.reportedToPayroll !== false ? (/* @__PURE__ */ new Date()).toISOString() : null),
+    note: String(source.note || "").trim(),
+    source: String(source.source || "suggestion").trim() || "suggestion"
+  };
+}
+function contractAcceptanceMap(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const map = {};
+  for (const [key, value] of Object.entries(raw)) {
+    const record = normalizeContractAcceptance({
+      ...value && typeof value === "object" ? value : {},
+      changeId: value?.changeId || key
+    });
+    if (!record) continue;
+    map[record.changeId] = record;
+  }
+  return map;
+}
+function normalizeTimes(raw) {
+  const source = raw && typeof raw === "object" ? raw : {};
+  return {
+    AM: rangeOrNull(source.AM),
+    MIDDAY: rangeOrNull(source.MIDDAY),
+    PM: rangeOrNull(source.PM)
+  };
+}
+function rangeOrNull(value) {
+  const text = String(value ?? "").trim();
+  return text || null;
+}
+function scheduleTimes(row) {
+  const schedule = row?.schedule || {};
+  return {
+    AM: rangeOrNull(schedule.AM?.range ?? schedule.AM),
+    MIDDAY: rangeOrNull(schedule.MIDDAY?.range ?? schedule.MIDDAY),
+    PM: rangeOrNull(schedule.PM?.range ?? schedule.PM)
+  };
+}
+function snapSuggestionTimes(times, options = {}) {
+  if (options.snapContractClocks !== true) {
+    return {
+      AM: rangeOrNull(times?.AM),
+      MIDDAY: rangeOrNull(times?.MIDDAY),
+      PM: rangeOrNull(times?.PM)
+    };
+  }
+  const snapOne = (range) => {
+    const text = rangeOrNull(range);
+    if (!text) return null;
+    try {
+      return snapContractTimeRange(text, options.contractSnapBreaks);
+    } catch {
+      return text;
+    }
+  };
+  return {
+    AM: snapOne(times?.AM),
+    MIDDAY: snapOne(times?.MIDDAY),
+    PM: snapOne(times?.PM)
+  };
+}
+function timesLabel(times) {
+  const parts = [];
+  if (times?.AM) parts.push(`AM ${formatClockAmPm(times.AM)}`);
+  if (times?.MIDDAY) parts.push(`Midday ${formatClockAmPm(times.MIDDAY)}`);
+  if (times?.PM) parts.push(`PM ${formatClockAmPm(times.PM)}`);
+  return parts.join(" \xB7 ") || "No clock times";
+}
+var SUGGESTION_HISTORY_STATUSES = /* @__PURE__ */ new Set([
+  "predicted",
+  "became_contracted",
+  "bid_pending",
+  "bump_eligible"
+]);
+function isoOrBlank(value) {
+  const text = String(value ?? "").trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : "";
+}
+function suggestionFromHistoryRow({
+  profile,
+  row,
+  driverName = "",
+  awardedOn = "",
+  asOf = "",
+  acceptance = null,
+  snapContractClocks = false,
+  contractSnapBreaks,
+  windowRule = "",
+  openedDate = ""
+} = {}) {
+  const contractStatus = String(row?.contracted?.status || "");
+  if (row?.kind !== "change" || !SUGGESTION_HISTORY_STATUSES.has(contractStatus)) return null;
+  const becomesOn2 = isoOrBlank(row.contracted?.becomes_on);
+  const changeId = String(row.change_id || "").trim();
+  if (!changeId || !becomesOn2) return null;
+  const today = toDateString(asOf || /* @__PURE__ */ new Date());
+  const times = snapSuggestionTimes(scheduleTimes(row), {
+    snapContractClocks,
+    contractSnapBreaks
+  });
+  const accepted = Boolean(acceptance);
+  const resolved = contractStatus !== "predicted";
+  const overdue = !accepted && !resolved && Boolean(today && becomesOn2 <= today);
+  const openRule = String(windowRule || "").trim() || (row.force_oct1_contract ? "forced_october_1_contract" : "") || (acceptance?.source === "arbitrary_set" ? "arbitrary_set" : acceptance?.source === "suggestion_edit" ? "suggestion_edit" : acceptance ? "forced_contract_on" : "");
+  const rule = resolved ? row.force_oct1_contract ? "forced_october_1_contract" : acceptance?.source === "arbitrary_set" ? "arbitrary_set" : acceptance?.source === "suggestion_edit" ? "suggestion_edit" : acceptance ? "forced_contract_on" : "" : openRule;
+  const changeDate = isoOrBlank(row.date);
+  const windowOpened = !resolved && isoOrBlank(openedDate) ? isoOrBlank(openedDate) : changeDate;
+  const closedLabel = String(row.contracted?.label || "").trim();
+  const reasonLabel = resolved ? closedLabel || contractChangeReasonLabel(rule, row.contracted?.projected_outcome_label || row.contracted?.detail || "") || "Closed by the contract rules" : contractChangeReasonLabel(
+    rule,
+    row.contracted?.projected_outcome_label || row.contracted?.detail || ""
+  ) || closedLabel || "Teamster contract countdown";
+  const effectiveHover = resolved ? String(row.contracted?.detail || closedLabel || "").trim() : effectiveDateHoverText({
+    windowRule: rule,
+    changeDate,
+    openedDate: windowOpened,
+    becomesOn: becomesOn2,
+    source: acceptance?.source || ""
+  });
+  const rawAward = String(awardedOn || "").trim() || assignmentOnDate(profile, changeDate || becomesOn2)?.from || "";
+  const awardDate = isoOrBlank(String(rawAward).slice(0, 10));
+  return {
+    changeId,
+    changeIds: Array.isArray(row.change_ids) && row.change_ids.length ? row.change_ids : [changeId],
+    routeId: String(profile?.id || "").trim(),
+    routeName: String(profile?.name || "").trim(),
+    driverName: String(driverName || profile?.driver_name || "").trim() || "Unassigned",
+    awardedOn: awardDate,
+    changeDate,
+    openedDate: windowOpened,
+    becomesOn: becomesOn2,
+    times,
+    timesLabel: timesLabel(times),
+    outcome: String(row.contracted?.projected_outcome || "").trim(),
+    outcomeLabel: reasonLabel,
+    reason: rule,
+    reasonLabel,
+    effectiveHover,
+    contractStatus,
+    resolved,
+    accepted,
+    overdue,
+    acceptance: acceptance || null
+  };
+}
+function suggestionStatusLabel(item) {
+  if (item?.accepted) return "Recorded";
+  const status = item?.contractStatus;
+  if (item?.resolved) {
+    if (status === "bid_pending") return "Up for bid";
+    if (status === "bump_eligible") return "Bump";
+    if (status === "became_contracted") return "Contracted";
+    return "Closed";
+  }
+  if (item?.overdue) return "Past due";
+  return "Pending";
+}
+function compareSuggestions(a, b) {
+  const day = String(b?.becomesOn || "").localeCompare(String(a?.becomesOn || ""));
+  if (day) return day;
+  const changed = String(b?.changeDate || "").localeCompare(String(a?.changeDate || ""));
+  if (changed) return changed;
+  return String(a?.routeName || "").localeCompare(String(b?.routeName || ""), void 0, {
+    numeric: true,
+    sensitivity: "base"
+  });
+}
 var TRIANGLE_SVG = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>';
 var KEY_TRI = `<span class="contract-time-change-tri" aria-hidden="true">${TRIANGLE_SVG}</span>`;
 
@@ -29805,6 +30103,174 @@ function comingSoonHtml(profiles2, options = {}) {
     <div class="coming-list">${cards}</div>`;
 }
 
+// employee-tracker/web/suggestedContracts.js
+var LOCAL_CONTRACT_SNAP_KEY = "teamster-tools-contract-snap";
+function publicContractSnapOptions(settings) {
+  const source = settings && typeof settings === "object" && !Array.isArray(settings) ? settings : {};
+  const snapContractClocks = source.contractQuarterHourSnap !== false;
+  const contractSnapBreaks = normalizeContractSnapBreaks(source.contractSnapBreaks);
+  return {
+    snapContractClocks,
+    bidBumpUseSnappedTimes: snapContractClocks && source.bidBumpUseSnappedContractTimes !== false,
+    requireAcceptForStable: true,
+    ...snapContractClocks ? { contractSnapBreaks } : {}
+  };
+}
+function viewContractSnapOptions(officeSnap, snapEnabled) {
+  if (snapEnabled !== true && snapEnabled !== false) return publicContractSnapOptions(officeSnap);
+  const source = officeSnap && typeof officeSnap === "object" && !Array.isArray(officeSnap) ? officeSnap : {};
+  if (snapEnabled !== true) {
+    return {
+      snapContractClocks: false,
+      bidBumpUseSnappedTimes: false,
+      requireAcceptForStable: true
+    };
+  }
+  return {
+    snapContractClocks: true,
+    bidBumpUseSnappedTimes: true,
+    requireAcceptForStable: true,
+    contractSnapBreaks: normalizeContractSnapBreaks(source.contractSnapBreaks)
+  };
+}
+function localContractSnapChoice(storage, officeSnap) {
+  let saved = null;
+  try {
+    saved = storage?.getItem?.(LOCAL_CONTRACT_SNAP_KEY) ?? null;
+  } catch {
+    saved = null;
+  }
+  if (saved === "on") return true;
+  if (saved === "off") return false;
+  return publicContractSnapOptions(officeSnap).snapContractClocks === true;
+}
+function rememberLocalContractSnap(storage, enabled) {
+  storage?.setItem?.(LOCAL_CONTRACT_SNAP_KEY, enabled ? "on" : "off");
+}
+function contractSnapHint(enabled) {
+  return enabled ? "Snap contract times is on for this device. Each clock moves onto a quarter hour, and the contract dates are figured again from those hours. The office setting stays as it is." : "Snap contract times is off for this device. Dates follow the written clock times. Turn it on to see the quarter-hour bands. The office setting stays as it is.";
+}
+function contractViewFromPayload(payload) {
+  const source = payload && typeof payload === "object" ? payload : {};
+  const acceptances = source.contractAcceptances && typeof source.contractAcceptances === "object" ? source.contractAcceptances : {};
+  const snap = source.contractSnap && typeof source.contractSnap === "object" && !Array.isArray(source.contractSnap) ? source.contractSnap : {};
+  return { acceptances, snap };
+}
+function acceptanceOnlyItem(record, profiles2) {
+  const reasonKey = record.source === "arbitrary_set" ? "arbitrary_set" : record.source === "suggestion_edit" ? "suggestion_edit" : "forced_contract_on";
+  const reasonLabel = contractChangeReasonLabel(reasonKey, "Office recorded these contracted hours");
+  const profile = (profiles2 || []).find((item) => String(item?.id || "") === String(record.routeId || "")) || null;
+  const onEffective = profile ? assignmentOnDate(profile, record.effectiveDate) : null;
+  return {
+    changeId: record.changeId,
+    changeIds: [record.changeId],
+    routeId: record.routeId,
+    routeName: record.routeName || record.routeId,
+    driverName: onEffective?.driver_name || (profile ? driverForDate(profile, record.effectiveDate) : "") || "Unassigned",
+    awardedOn: onEffective?.from || "",
+    changeDate: record.effectiveDate,
+    becomesOn: record.effectiveDate,
+    times: record.times,
+    timesLabel: timesLabel(record.times) || "Recorded hours",
+    outcome: "STABLE",
+    outcomeLabel: reasonLabel,
+    reason: reasonKey,
+    reasonLabel,
+    effectiveHover: effectiveDateHoverText({
+      windowRule: reasonKey,
+      changeDate: record.effectiveDate,
+      becomesOn: record.effectiveDate,
+      source: record.source || ""
+    }),
+    accepted: true,
+    overdue: false,
+    resolved: true,
+    acceptance: record,
+    contractStatus: "became_contracted"
+  };
+}
+function suggestedContractItems(profiles2, { asOf, acceptances, snap, snapEnabled } = {}) {
+  const day = String(asOf || getAsOfDate() || "").slice(0, 10);
+  const snapOpts = viewContractSnapOptions(snap, snapEnabled);
+  const acceptanceMap = contractAcceptanceMap(acceptances);
+  const items = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const profile of profiles2 || []) {
+    if (!profile || typeof profile !== "object") continue;
+    let built;
+    try {
+      built = buildSnapshot(profile, day, snapOpts);
+    } catch {
+      continue;
+    }
+    for (const row of built?.schedule_history || []) {
+      const acceptance = acceptanceMap[row?.change_id] || null;
+      const onChange = assignmentOnDate(profile, row.date);
+      const item = suggestionFromHistoryRow({
+        profile,
+        row,
+        driverName: onChange?.driver_name || driverForDate(profile, row.date),
+        awardedOn: onChange?.from || "",
+        asOf: day,
+        acceptance,
+        ...snapOpts,
+        windowRule: built?.window?.window_rule || "",
+        openedDate: built?.window?.opened_date || ""
+      });
+      if (!item?.changeId || seen.has(item.changeId)) continue;
+      seen.add(item.changeId);
+      items.push(item);
+    }
+  }
+  for (const record of Object.values(acceptanceMap)) {
+    if (!record?.changeId || seen.has(record.changeId)) continue;
+    seen.add(record.changeId);
+    items.push(acceptanceOnlyItem(record, profiles2));
+  }
+  return items.sort(compareSuggestions);
+}
+function statusClass(item) {
+  const label = suggestionStatusLabel(item);
+  if (label === "Past due") return "past-due";
+  if (label === "Recorded") return "recorded";
+  if (label === "Pending") return "pending";
+  if (label === "Up for bid") return "bid";
+  if (label === "Bump") return "bump";
+  if (label === "Contracted") return "contracted";
+  return "closed";
+}
+function cardHtml(item) {
+  const status = suggestionStatusLabel(item);
+  const driver = item.driverName ? `<p class="coming-driver">${escapeHtml(item.driverName)}</p>` : "";
+  const awarded = item.awardedOn ? `<p class="hint">Awarded ${escapeHtml(prettyDate2(item.awardedOn))}.</p>` : "";
+  const dateHint = item.effectiveHover && item.effectiveHover !== item.reasonLabel ? `<p class="hint">${escapeHtml(item.effectiveHover)}</p>` : "";
+  return `<article class="contract-suggestion is-${statusClass(item)}">
+    <p class="coming-kicker">${escapeHtml(status)}</p>
+    <h2>${escapeHtml(`Route ${item.routeName || "Route"}`)}</h2>
+    ${driver}
+    ${awarded}
+    <p><span class="route-result-kicker">New contract hours</span> ${escapeHtml(item.timesLabel || "No clock times")}</p>
+    <p><span class="route-result-kicker">Effective</span> ${escapeHtml(prettyDate2(item.becomesOn))}</p>
+    ${dateHint}
+    <p>${escapeHtml(item.reasonLabel || item.outcomeLabel || "")}</p>
+  </article>`;
+}
+function suggestedContractsHtml(profiles2, options = {}) {
+  const snapOn = viewContractSnapOptions(options.snap, options.snapEnabled).snapContractClocks === true;
+  const items = suggestedContractItems(profiles2, options);
+  const snapHint = contractSnapHint(snapOn);
+  const waiting = items.filter((item) => !item.accepted && !item.resolved);
+  const countLabel = items.length === 1 ? "1 contract time-change" : `${items.length} contract time-changes`;
+  const summary = items.length ? waiting.length ? `${countLabel}, newest first. ${waiting.length} still waiting for the office to record ${waiting.length === 1 ? "it" : "them"}.` : `${countLabel}, newest first.` : "";
+  const cards = items.length ? items.map(cardHtml).join("") : `<p class="empty">${escapeHtml("No suggested contract time-changes yet.")}</p>`;
+  return `<p class="lead">${escapeHtml(
+    "Every suggested contract time-change from the office clock record. These are the hours the Teamster rules say should become the contract, go up for bid, or be bump-eligible. The office records a change before those hours are the legal contracted schedule. This list does not change anything."
+  )}</p>
+    <p class="hint">${escapeHtml(snapHint)}</p>
+    ${summary ? `<p class="hint">${escapeHtml(summary)}</p>` : ""}
+    <div class="coming-list">${cards}</div>`;
+}
+
 // employee-tracker/web/historyPage.js
 var SESSION_KEY = "route-history-unlocked";
 var PAGE_TITLE = "Teamster Tools";
@@ -29824,6 +30290,9 @@ var pageStatus = document.querySelector("#page-status");
 var historyTool = document.querySelector("#history-tool");
 var comingTool = document.querySelector("#coming-tool");
 var coming = document.querySelector("#coming");
+var contractsTool = document.querySelector("#contracts-tool");
+var contracts = document.querySelector("#contracts");
+var contractSnapGroup = document.querySelector("#contract-snap");
 var auditTool = document.querySelector("#audit-tool");
 var toolHome = document.querySelector("#tool-home");
 var shareDialog = document.querySelector("#share-dialog");
@@ -29833,6 +30302,7 @@ var dayDialog = document.querySelector("#day-dialog");
 var dayTitle = document.querySelector("#day-dialog-title");
 var dayList = document.querySelector("#day-dialog-list");
 var profiles = [];
+var contractView = { acceptances: {}, snap: {} };
 var historySnap = false;
 var historySnapGroup = document.querySelector("#history-snap");
 var historySnapHint = document.querySelector("#history-snap-hint");
@@ -29867,11 +30337,13 @@ async function loadOffice(pass) {
   }
   prepareCalendar(data.schoolYear);
   profiles = profilesFromPayload(data);
+  contractView = contractViewFromPayload(data);
 }
 function showHome() {
   if (toolHome) toolHome.hidden = false;
   if (historyTool) historyTool.hidden = true;
   if (comingTool) comingTool.hidden = true;
+  if (contractsTool) contractsTool.hidden = true;
   if (auditTool) auditTool.hidden = true;
   document.querySelector("#audit-camera")?.close();
   document.title = PAGE_TITLE;
@@ -29881,10 +30353,30 @@ function renderComing() {
   coming.innerHTML = comingSoonHtml(profiles);
   document.title = `Coming Soon \xB7 ${PAGE_TITLE}`;
 }
+function contractSnapEnabled() {
+  return localContractSnapChoice(localStorage, contractView.snap);
+}
+function syncContractSnap() {
+  const enabled = contractSnapEnabled();
+  for (const button of contractSnapGroup?.querySelectorAll("[data-snap]") || []) {
+    const on = button.dataset.snap === "on";
+    button.setAttribute("aria-pressed", String(on === enabled));
+  }
+}
+function renderContracts() {
+  if (!contracts) return;
+  syncContractSnap();
+  contracts.innerHTML = suggestedContractsHtml(profiles, {
+    ...contractView,
+    snapEnabled: contractSnapEnabled()
+  });
+  document.title = `Contract Time-Changes \xB7 ${PAGE_TITLE}`;
+}
 function showTool(tool) {
   if (toolHome) toolHome.hidden = true;
   if (historyTool) historyTool.hidden = tool !== "history";
   if (comingTool) comingTool.hidden = tool !== "coming";
+  if (contractsTool) contractsTool.hidden = tool !== "contracts";
   if (auditTool) auditTool.hidden = tool !== "audit";
   if (tool !== "audit") document.querySelector("#audit-camera")?.close();
   document.title = PAGE_TITLE;
@@ -29893,6 +30385,7 @@ function showTool(tool) {
     lookup?.focus();
   }
   if (tool === "coming") renderComing();
+  if (tool === "contracts") renderContracts();
 }
 function showLanding() {
   sessionStorage.removeItem(SESSION_KEY);
@@ -30006,6 +30499,12 @@ function syncHistorySnap() {
   }
   if (historySnapHint) historySnapHint.textContent = historySnapHintText();
 }
+contractSnapGroup?.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-snap]");
+  if (!button || !contractSnapGroup.contains(button)) return;
+  rememberLocalContractSnap(localStorage, button.dataset.snap === "on");
+  renderContracts();
+});
 historySnapGroup?.addEventListener("click", (event) => {
   const button = event.target.closest("[data-snap]");
   if (!button || !historySnapGroup.contains(button)) return;
