@@ -269,7 +269,22 @@ export function timesStackHtml(times, escapeHtmlFn) {
   return `<span class="contract-hours-stack">${lines.join('')}</span>`;
 }
 
-// One suggested Accept from a predicted history row.
+// History rows that name a contract date. Open predictions stay actionable.
+// Closed bids, bumps, and lock-ins stay in the list after the window ends.
+// Replaced rows and side countdowns never became the standing suggestion.
+const SUGGESTION_HISTORY_STATUSES = new Set([
+  'predicted',
+  'became_contracted',
+  'bid_pending',
+  'bump_eligible',
+]);
+
+function isoOrBlank(value) {
+  const text = String(value ?? '').trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : '';
+}
+
+// One suggested contract date from a history row, open or already closed.
 export function suggestionFromHistoryRow({
   profile,
   row,
@@ -282,8 +297,9 @@ export function suggestionFromHistoryRow({
   windowRule = '',
   openedDate = '',
 } = {}) {
-  if (row?.kind !== 'change' || row?.contracted?.status !== 'predicted') return null;
-  const becomesOn = toDateString(row.contracted?.becomes_on);
+  const contractStatus = String(row?.contracted?.status || '');
+  if (row?.kind !== 'change' || !SUGGESTION_HISTORY_STATUSES.has(contractStatus)) return null;
+  const becomesOn = isoOrBlank(row.contracted?.becomes_on);
   const changeId = String(row.change_id || '').trim();
   if (!changeId || !becomesOn) return null;
   const today = toDateString(asOf || new Date());
@@ -292,8 +308,9 @@ export function suggestionFromHistoryRow({
     contractSnapBreaks,
   });
   const accepted = Boolean(acceptance);
-  const overdue = !accepted && Boolean(today && becomesOn <= today);
-  const rule =
+  const resolved = contractStatus !== 'predicted';
+  const overdue = !accepted && !resolved && Boolean(today && becomesOn <= today);
+  const openRule =
     String(windowRule || '').trim() ||
     (row.force_oct1_contract ? 'forced_october_1_contract' : '') ||
     (acceptance?.source === 'arbitrary_set'
@@ -303,27 +320,45 @@ export function suggestionFromHistoryRow({
         : acceptance
           ? 'forced_contract_on'
           : '');
-  const changeDate = toDateString(row.date);
-  const windowOpened = (String(openedDate || '').trim() ? toDateString(openedDate) : '') || changeDate;
-  const reasonLabel =
-    contractChangeReasonLabel(
-      rule,
-      row.contracted?.projected_outcome_label || row.contracted?.detail || ''
-    ) ||
-    String(row.contracted?.label || '').trim() ||
-    'Teamster contract countdown';
-  const effectiveHover = effectiveDateHoverText({
-    windowRule: rule,
-    changeDate,
-    openedDate: windowOpened,
-    becomesOn,
-    source: acceptance?.source || '',
-  });
+  const rule = resolved
+    ? row.force_oct1_contract
+      ? 'forced_october_1_contract'
+      : acceptance?.source === 'arbitrary_set'
+        ? 'arbitrary_set'
+        : acceptance?.source === 'suggestion_edit'
+          ? 'suggestion_edit'
+          : acceptance
+            ? 'forced_contract_on'
+            : ''
+    : openRule;
+  const changeDate = isoOrBlank(row.date);
+  const windowOpened =
+    !resolved && isoOrBlank(openedDate) ? isoOrBlank(openedDate) : changeDate;
+  const closedLabel = String(row.contracted?.label || '').trim();
+  const reasonLabel = resolved
+    ? closedLabel ||
+      contractChangeReasonLabel(rule, row.contracted?.projected_outcome_label || row.contracted?.detail || '') ||
+      'Closed by the contract rules'
+    : contractChangeReasonLabel(
+        rule,
+        row.contracted?.projected_outcome_label || row.contracted?.detail || ''
+      ) ||
+      closedLabel ||
+      'Teamster contract countdown';
+  const effectiveHover = resolved
+    ? String(row.contracted?.detail || closedLabel || '').trim()
+    : effectiveDateHoverText({
+        windowRule: rule,
+        changeDate,
+        openedDate: windowOpened,
+        becomesOn,
+        source: acceptance?.source || '',
+      });
   const rawAward =
     String(awardedOn || '').trim() ||
     assignmentOnDate(profile, changeDate || becomesOn)?.from ||
     '';
-  const awardDate = rawAward ? toDateString(rawAward) : '';
+  const awardDate = isoOrBlank(String(rawAward).slice(0, 10));
   return {
     changeId,
     changeIds: Array.isArray(row.change_ids) && row.change_ids.length ? row.change_ids : [changeId],
@@ -341,17 +376,34 @@ export function suggestionFromHistoryRow({
     reason: rule,
     reasonLabel,
     effectiveHover,
+    contractStatus,
+    resolved,
     accepted,
     overdue,
     acceptance: acceptance || null,
   };
 }
 
+// Status cell for the suggested-contract list.
+export function suggestionStatusLabel(item) {
+  if (item?.accepted) return 'Recorded';
+  const status = item?.contractStatus;
+  if (item?.resolved) {
+    if (status === 'bid_pending') return 'Up for bid';
+    if (status === 'bump_eligible') return 'Bump';
+    if (status === 'became_contracted') return 'Contracted';
+    return 'Closed';
+  }
+  if (item?.overdue) return 'Past due';
+  return 'Pending';
+}
+
+// Newest effective date first. The same date keeps the later change above.
 export function compareSuggestions(a, b) {
-  const overdueRank = Number(Boolean(b?.overdue)) - Number(Boolean(a?.overdue));
-  if (overdueRank) return overdueRank;
-  const day = String(a?.becomesOn || '').localeCompare(String(b?.becomesOn || ''));
+  const day = String(b?.becomesOn || '').localeCompare(String(a?.becomesOn || ''));
   if (day) return day;
+  const changed = String(b?.changeDate || '').localeCompare(String(a?.changeDate || ''));
+  if (changed) return changed;
   return String(a?.routeName || '').localeCompare(String(b?.routeName || ''), undefined, {
     numeric: true,
     sensitivity: 'base',

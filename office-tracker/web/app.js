@@ -61,6 +61,7 @@ import {
   contractTimeChangeMarkHtml,
   effectiveDateHoverText,
   suggestionFromHistoryRow,
+  suggestionStatusLabel,
   timesLabel,
   timesStackHtml,
 } from '../src/contractTimeChanges.js';
@@ -3552,6 +3553,8 @@ function renderContractTimeChangeCalendar(items = officeContractSuggestions()) {
   const key = document.querySelector('#contract-time-change-calendar-key');
   if (key) key.innerHTML = contractTimeChangeKeyHtml();
   if (!root) return;
+  // The calendar stays the working set. Closed history stays in the table.
+  items = items.filter((item) => item.accepted || !item.resolved);
   const marksByDate = {};
   for (const item of items) {
     const day = String(item.becomesOn || '').slice(0, 10);
@@ -3592,7 +3595,8 @@ function renderContractAcceptQueue() {
   const items = officeContractSuggestions();
   renderContractTimeChangeCalendar(items);
   renderPayrollReminderQueue();
-  const overdueCount = items.filter((item) => item.overdue).length;
+  const waiting = items.filter((item) => !item.accepted && !item.resolved);
+  const overdueCount = waiting.filter((item) => item.overdue).length;
   const badge = document.querySelector('#contract-accept-queue .notice-queue-unsent');
   if (badge) {
     badge.hidden = overdueCount <= 0;
@@ -3602,29 +3606,26 @@ function renderContractAcceptQueue() {
         overdueCount === 1 ? '1 past due' : `${overdueCount} past due`;
     }
   }
-  const pending = items.filter((item) => !item.accepted);
   if (summary) {
-    summary.textContent = pending.length
-      ? `${pending.length} waiting to be recorded${
-          items.some((item) => item.overdue) ? ' · some are past due' : ''
-        }.`
-      : items.length
-        ? 'Every suggested contract time-change has been recorded.'
-        : 'No predicted contract time-changes right now.';
+    const countLabel =
+      items.length === 1 ? '1 contract time-change' : `${items.length} contract time-changes`;
+    summary.textContent = items.length
+      ? waiting.length
+        ? `${countLabel}, newest first · ${waiting.length} waiting to be recorded${
+            overdueCount ? ' · some are past due' : ''
+          }.`
+        : `${countLabel}, newest first.`
+      : 'No contract time-changes yet.';
   }
   if (!body) return;
   if (!items.length) {
     body.innerHTML =
-      '<tr><td colspan="7">When Teamster rules predict a contract date, it will show up here to Record or Edit.</td></tr>';
+      '<tr><td colspan="7">When Teamster rules suggest a contract date, it stays in this list.</td></tr>';
     return;
   }
   body.innerHTML = items
     .map((item) => {
-      const status = item.accepted
-        ? 'Recorded'
-        : item.overdue
-          ? 'Past due'
-          : 'Pending';
+      const status = suggestionStatusLabel(item);
       const reminderQueued = item.accepted && isContractEventCreated(item.changeId);
       const action = item.accepted
         ? `<div class="contract-change-actions">
@@ -3635,7 +3636,9 @@ function renderContractAcceptQueue() {
               aria-pressed="${reminderQueued ? 'true' : 'false'}"
             >${reminderQueued ? 'Queued' : 'Queue Payroll reminder'}</button>
           </div>`
-        : `<div class="contract-change-actions">
+        : item.resolved
+          ? ''
+          : `<div class="contract-change-actions">
             <button type="button" class="js-record-contract" data-change-id="${escapeHtml(
               item.changeId
             )}">Record this Contract Change</button>
@@ -3645,7 +3648,7 @@ function renderContractAcceptQueue() {
           </div>`;
       return `<tr class="${item.overdue ? 'is-overdue' : ''}${
         item.accepted ? ' is-accepted' : ''
-      }" data-change-id="${escapeHtml(item.changeId)}">
+      }${item.resolved ? ' is-closed' : ''}" data-change-id="${escapeHtml(item.changeId)}">
         <td>${escapeHtml(item.routeName)}</td>
         <td><span class="contract-driver-stack"><span>${escapeHtml(
           item.driverName || 'Unassigned'
@@ -3697,7 +3700,7 @@ function clearContractSetEdit() {
 
 function openContractEditForm(changeId) {
   const item = officeContractSuggestions().find((row) => row.changeId === changeId);
-  if (!item || item.accepted) return;
+  if (!item || item.accepted || item.resolved) return;
   const panel = document.querySelector('#contract-set-panel');
   const form = document.querySelector('#contract-set-form');
   const cancel = document.querySelector('#contract-set-cancel-edit');
@@ -4207,8 +4210,8 @@ function stopContractAcceptFlash() {
 
 function paintNoticeTabFlags() {
   const clockWaiting = driverNoticeItems().filter((item) => !item.sent).length;
-  const acceptItems = officeContractSuggestions();
-  const acceptPending = acceptItems.filter((item) => !item.accepted).length;
+  const acceptItems = officeContractSuggestions().filter((item) => !item.accepted && !item.resolved);
+  const acceptPending = acceptItems.length;
   const acceptOverdue = acceptItems.filter((item) => item.overdue).length;
   const noticeOverdue = contractNoticeOverdue(contractNoticeItems()).length;
   const contractWaiting = acceptPending || noticeOverdue;

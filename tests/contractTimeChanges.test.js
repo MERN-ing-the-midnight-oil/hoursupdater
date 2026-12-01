@@ -19,6 +19,7 @@ import {
   normalizeContractAcceptance,
   snapSuggestionTimes,
   suggestionFromHistoryRow,
+  suggestionStatusLabel,
   timesLabel,
 } from '../office-tracker/src/contractTimeChanges.js';
 
@@ -189,7 +190,46 @@ describe('contractTimeChanges helpers', () => {
       asOf: '2026-06-01',
     });
     assert.equal(late?.overdue, true);
-    assert.equal(compareSuggestions(late, pending) < 0, true);
+    assert.equal(late?.resolved, false);
+    assert.equal(suggestionStatusLabel(late), 'Past due');
+    assert.equal(suggestionStatusLabel(pending), 'Pending');
+    assert.ok(
+      compareSuggestions(
+        { becomesOn: '2025-11-25', changeDate: '2025-11-02', routeName: '10' },
+        { becomesOn: '2025-10-01', changeDate: '2025-09-08', routeName: '10', overdue: true }
+      ) < 0
+    );
+  });
+
+  it('keeps a closed bid in the history and does not treat it as past due', () => {
+    const change = makeChange({
+      id: 'bid',
+      delta_minutes: 40,
+      new_time: '6:35-9:35',
+      effective_date: '2025-10-06',
+    });
+    const log = [...seedLog(), change];
+    const entry = rebuildEmployeeRouteState(log, calendar, '2026-05-01', {}, {
+      requireAcceptForStable: true,
+    });
+    const snap = buildEmployeeSnapshot({
+      profile: { name: '104', start_date: '2025-09-02' },
+      changeLog: log,
+      entry,
+      calendar,
+      asOfDate: '2026-05-01',
+    });
+    const row = (snap.schedule_history || []).find((item) => item.change_id === 'bid');
+    const suggestion = suggestionFromHistoryRow({
+      profile: { id: 'p1', name: '104' },
+      row,
+      asOf: '2026-05-01',
+    });
+    assert.equal(suggestion?.contractStatus, 'bid_pending');
+    assert.equal(suggestion?.resolved, true);
+    assert.equal(suggestion?.overdue, false);
+    assert.equal(suggestionStatusLabel(suggestion), 'Up for bid');
+    assert.ok(suggestion?.becomesOn);
   });
 
   it('snaps suggested Hours when quarter-hour contract snap is on', () => {
