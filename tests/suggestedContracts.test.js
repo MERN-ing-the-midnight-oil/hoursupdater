@@ -9,6 +9,7 @@ import {
   localContractSnapChoice,
   publicContractSnapOptions,
   rememberLocalContractSnap,
+  matchesContractSearch,
   suggestedContractItems,
   suggestedContractsHtml,
 } from '../employee-tracker/web/suggestedContracts.js';
@@ -88,6 +89,9 @@ describe('suggested contract time-changes', () => {
     assert.match(html, /Ada Lovelace/);
     assert.match(html, /Pending/);
     assert.match(html, /New contract hours/);
+    assert.match(html, /Calculated effective/);
+    assert.match(html, /Rules used:/);
+    assert.doesNotMatch(html, /Awarded/);
     assert.match(html, /waiting for the office to record/);
     assert.doesNotMatch(html, /Record this Contract Change/);
     assert.doesNotMatch(html, /Payroll/);
@@ -198,6 +202,33 @@ describe('suggested contract time-changes', () => {
     assert.match(html, /office setting stays as it is/);
     assert.doesNotMatch(html, /Save Settings/);
     assertReadOnly(html);
+  });
+
+  it('searches by route number or driver name', () => {
+    prepareCalendar(null);
+    const ada = route(
+      '12',
+      'Ada Lovelace',
+      [event('12', 'Ada Lovelace', 'AM', '6:00-8:00', '6:00-8:15', '2026-10-06', 4, 'AM grew a little')],
+      '2026-10-08'
+    );
+    const grace = route(
+      'S 13',
+      'Grace Hopper',
+      [event('S 13', 'Grace Hopper', 'AM', '6:00-8:00', '6:00-8:40', '2026-10-06', 4, 'AM grew')],
+      '2026-10-08'
+    );
+    const byName = suggestedContractsHtml([ada, grace], { asOf: '2026-10-08', snap: {}, query: 'ada' });
+    assert.match(byName, /Ada Lovelace/);
+    assert.match(byName, /1 of 2/);
+    assert.doesNotMatch(byName, /Grace Hopper/);
+    const byRoute = suggestedContractsHtml([ada, grace], { asOf: '2026-10-08', snap: {}, query: 's13' });
+    assert.match(byRoute, /Route S 13/);
+    assert.doesNotMatch(byRoute, /Route 12/);
+    assert.equal(matchesContractSearch({ routeName: 'S 13', driverName: 'Grace Hopper' }, 'S 13'), true);
+    const none = suggestedContractsHtml([ada, grace], { asOf: '2026-10-08', snap: {}, query: 'nobody' });
+    assert.match(none, /No contract time-changes match that route or name/);
+    assertReadOnly(byName);
   });
 
   it('says when nothing is suggested', () => {

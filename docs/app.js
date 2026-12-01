@@ -30239,30 +30239,46 @@ function statusClass(item) {
   if (label === "Contracted") return "contracted";
   return "closed";
 }
+function compactSearch(value) {
+  return String(value || "").toLowerCase().replace(/\s+/g, "");
+}
+function matchesContractSearch(item, query) {
+  const raw = String(query || "").trim().toLowerCase();
+  if (!raw) return true;
+  const folded = compactSearch(raw);
+  const route = compactSearch(item?.routeName);
+  const driver = String(item?.driverName || "").toLowerCase();
+  return route.includes(folded) || driver.includes(raw) || compactSearch(driver).includes(folded);
+}
 function cardHtml(item) {
   const status = suggestionStatusLabel(item);
   const driver = item.driverName ? `<p class="coming-driver">${escapeHtml(item.driverName)}</p>` : "";
-  const awarded = item.awardedOn ? `<p class="hint">Awarded ${escapeHtml(prettyDate2(item.awardedOn))}.</p>` : "";
-  const dateHint = item.effectiveHover && item.effectiveHover !== item.reasonLabel ? `<p class="hint">${escapeHtml(item.effectiveHover)}</p>` : "";
+  const rule = String(item.reasonLabel || item.outcomeLabel || "").trim();
+  const logic = String(item.effectiveHover || "").trim();
+  const rules = rule || logic || "Teamster contract countdown";
+  const logicLine = logic && logic !== rules ? `<p>${escapeHtml(logic)}</p>` : "";
   return `<article class="contract-suggestion is-${statusClass(item)}">
     <p class="coming-kicker">${escapeHtml(status)}</p>
     <h2>${escapeHtml(`Route ${item.routeName || "Route"}`)}</h2>
     ${driver}
-    ${awarded}
     <p><span class="route-result-kicker">New contract hours</span> ${escapeHtml(item.timesLabel || "No clock times")}</p>
-    <p><span class="route-result-kicker">Effective</span> ${escapeHtml(prettyDate2(item.becomesOn))}</p>
-    ${dateHint}
-    <p>${escapeHtml(item.reasonLabel || item.outcomeLabel || "")}</p>
+    <p><span class="route-result-kicker">Calculated effective</span> ${escapeHtml(prettyDate2(item.becomesOn))}</p>
+    <p><span class="route-result-kicker">Rules used:</span> ${escapeHtml(rules)}</p>
+    ${logicLine}
   </article>`;
 }
 function suggestedContractsHtml(profiles2, options = {}) {
   const snapOn = viewContractSnapOptions(options.snap, options.snapEnabled).snapContractClocks === true;
-  const items = suggestedContractItems(profiles2, options);
+  const all = suggestedContractItems(profiles2, options);
+  const query = String(options.query || "");
+  const items = all.filter((item) => matchesContractSearch(item, query));
   const snapHint = contractSnapHint(snapOn);
   const waiting = items.filter((item) => !item.accepted && !item.resolved);
-  const countLabel = items.length === 1 ? "1 contract time-change" : `${items.length} contract time-changes`;
+  const countLabel = query.trim() ? `${items.length} of ${all.length}` : items.length === 1 ? "1 contract time-change" : `${items.length} contract time-changes`;
   const summary = items.length ? waiting.length ? `${countLabel}, newest first. ${waiting.length} still waiting for the office to record ${waiting.length === 1 ? "it" : "them"}.` : `${countLabel}, newest first.` : "";
-  const cards = items.length ? items.map(cardHtml).join("") : `<p class="empty">${escapeHtml("No suggested contract time-changes yet.")}</p>`;
+  const cards = items.length ? items.map(cardHtml).join("") : `<p class="empty">${escapeHtml(
+    query.trim() ? "No contract time-changes match that route or name." : "No suggested contract time-changes yet."
+  )}</p>`;
   return `<p class="lead">${escapeHtml(
     "Every suggested contract time-change from the office clock record. These are the hours the Teamster rules say should become the contract, go up for bid, or be bump-eligible. The office records a change before those hours are the legal contracted schedule. This list does not change anything."
   )}</p>
@@ -30293,6 +30309,7 @@ var coming = document.querySelector("#coming");
 var contractsTool = document.querySelector("#contracts-tool");
 var contracts = document.querySelector("#contracts");
 var contractSnapGroup = document.querySelector("#contract-snap");
+var contractSearch = document.querySelector("#contract-search");
 var auditTool = document.querySelector("#audit-tool");
 var toolHome = document.querySelector("#tool-home");
 var shareDialog = document.querySelector("#share-dialog");
@@ -30368,7 +30385,8 @@ function renderContracts() {
   syncContractSnap();
   contracts.innerHTML = suggestedContractsHtml(profiles, {
     ...contractView,
-    snapEnabled: contractSnapEnabled()
+    snapEnabled: contractSnapEnabled(),
+    query: contractSearch?.value || ""
   });
   document.title = `Contract Time-Changes \xB7 ${PAGE_TITLE}`;
 }
@@ -30385,7 +30403,10 @@ function showTool(tool) {
     lookup?.focus();
   }
   if (tool === "coming") renderComing();
-  if (tool === "contracts") renderContracts();
+  if (tool === "contracts") {
+    renderContracts();
+    if (document.activeElement !== contractSearch) contractSearch?.focus();
+  }
 }
 function showLanding() {
   sessionStorage.removeItem(SESSION_KEY);
@@ -30499,6 +30520,9 @@ function syncHistorySnap() {
   }
   if (historySnapHint) historySnapHint.textContent = historySnapHintText();
 }
+contractSearch?.addEventListener("input", () => {
+  renderContracts();
+});
 contractSnapGroup?.addEventListener("click", (event) => {
   const button = event.target.closest("[data-snap]");
   if (!button || !contractSnapGroup.contains(button)) return;

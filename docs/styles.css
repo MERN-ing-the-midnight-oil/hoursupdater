@@ -214,7 +214,8 @@ label, legend { font-weight: 650; }
 }
 
 #password,
-#lookup {
+#lookup,
+#contract-search {
   display: block;
   width: min(28rem, 100%);
   margin: 0.35rem 0 0.75rem;

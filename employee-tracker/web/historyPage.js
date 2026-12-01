@@ -41,6 +41,7 @@ const coming = document.querySelector('#coming');
 const contractsTool = document.querySelector('#contracts-tool');
 const contracts = document.querySelector('#contracts');
 const contractSnapGroup = document.querySelector('#contract-snap');
+const contractSearch = document.querySelector('#contract-search');
 const auditTool = document.querySelector('#audit-tool');
 const toolHome = document.querySelector('#tool-home');
 const shareDialog = document.querySelector('#share-dialog');
@@ -128,6 +129,7 @@ function renderContracts() {
   contracts.innerHTML = suggestedContractsHtml(profiles, {
     ...contractView,
     snapEnabled: contractSnapEnabled(),
+    query: contractSearch?.value || '',
   });
   document.title = `Contract Time-Changes · ${PAGE_TITLE}`;
 }
@@ -145,7 +147,10 @@ function showTool(tool) {
     lookup?.focus();
   }
   if (tool === 'coming') renderComing();
-  if (tool === 'contracts') renderContracts();
+  if (tool === 'contracts') {
+    renderContracts();
+    if (document.activeElement !== contractSearch) contractSearch?.focus();
+  }
 }
 
 function showLanding() {
@@ -279,6 +284,10 @@ function syncHistorySnap() {
   }
   if (historySnapHint) historySnapHint.textContent = historySnapHintText();
 }
+
+contractSearch?.addEventListener('input', () => {
+  renderContracts();
+});
 
 contractSnapGroup?.addEventListener('click', (event) => {
   const button = event.target.closest('[data-snap]');
