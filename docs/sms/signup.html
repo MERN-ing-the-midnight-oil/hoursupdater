@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Sign up for MeepleUp route alerts</title>
+    <link rel="stylesheet" href="./sms.css" />
+  </head>
+  <body>
+    <main>
+      <p class="brand">MeepleUp, LLC</p>
+      <h1>Route alerts</h1>
+      <p class="lede">Optional texts for drivers at Bellingham Transportation.</p>
+      <form id="signup" action="./signed-up.html">
+        <label class="field" for="phone">Mobile number</label>
+        <input id="phone" type="tel" inputmode="tel" autocomplete="tel" required />
+
+        <label class="check">
+          <input id="alerts" type="checkbox" value="yes" />
+          <span>I agree to receive route alerts by text from MeepleUp, LLC about a student absence on my route, without the student's name, or an out-of-service bus and which spare covers it. Message frequency varies. Msg &amp; data rates may apply. Reply HELP for help, STOP to cancel.</span>
+        </label>
+
+        <label class="check">
+          <input id="policies" type="checkbox" value="yes" />
+          <span>I have read the <a href="./privacy.html">privacy policy</a> and the <a href="./terms.html">terms</a>.</span>
+        </label>
+
+        <p id="error" class="error" hidden>Check both boxes and enter a 10-digit mobile number.</p>
+        <button type="submit">Yes, sign me up</button>
+      </form>
+    </main>
+    <script>
+      const form = document.querySelector('#signup');
+      const error = document.querySelector('#error');
+      form.addEventListener('submit', (event) => {
+        const digits = form.phone.value.replace(/\D/g, '');
+        const ready = digits.length === 10 && form.alerts.checked && form.policies.checked;
+        error.hidden = ready;
+        event.preventDefault();
+        if (ready) window.location.href = './signed-up.html';
+      });
+    </script>
+  </body>
+</html>
