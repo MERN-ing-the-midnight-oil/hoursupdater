@@ -10,6 +10,7 @@ import {
 } from '../../office-tracker/src/contractTimeChanges.js';
 import { escapeHtml, prettyDate } from '../../office-tracker/src/historyMarkup.js';
 import { normalizeContractSnapBreaks } from '../../src/logic/timeUtils.js';
+import { splitSegmentRange } from '../src/clockTimes.js';
 import { buildSnapshot, getAsOfDate } from './engine.js';
 
 // Saved on this device only. It never writes the office Snap Contract Times switch.
@@ -194,6 +195,27 @@ export function matchesContractSearch(item, query) {
   return route.includes(folded) || driver.includes(raw) || compactSearch(driver).includes(folded);
 }
 
+// Sum of the clock ranges shown on the card, as hours with two decimal places.
+export function contractHoursDecimal(times) {
+  let total = 0;
+  let any = false;
+  for (const key of ['AM', 'MIDDAY', 'PM']) {
+    const parts = splitSegmentRange(times?.[key]);
+    if (!parts) continue;
+    any = true;
+    total += parts.duration_minutes;
+  }
+  if (!any) return '';
+  return (total / 60).toFixed(2);
+}
+
+function hoursLine(item) {
+  const ranges = item.timesLabel || 'No clock times';
+  const decimal = contractHoursDecimal(item.times);
+  if (!decimal) return escapeHtml(ranges);
+  return `<strong>${escapeHtml(decimal)}</strong> ${escapeHtml(ranges)}`;
+}
+
 function cardHtml(item) {
   const status = suggestionStatusLabel(item);
   const driver = item.driverName ? `<p class="coming-driver">${escapeHtml(item.driverName)}</p>` : '';
@@ -205,7 +227,7 @@ function cardHtml(item) {
     <p class="coming-kicker">${escapeHtml(status)}</p>
     <h2>${escapeHtml(`Route ${item.routeName || 'Route'}`)}</h2>
     ${driver}
-    <p><span class="route-result-kicker">New contract hours</span> ${escapeHtml(item.timesLabel || 'No clock times')}</p>
+    <p><span class="route-result-kicker">New contract hours</span> ${hoursLine(item)}</p>
     <p><span class="route-result-kicker">Calculated effective</span> ${escapeHtml(prettyDate(item.becomesOn))}</p>
     <p><span class="route-result-kicker">Rules used:</span> ${escapeHtml(rules)}</p>
     ${logicLine}

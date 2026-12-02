@@ -29827,13 +29827,13 @@ function routeResultHtml(snapshot, { snap = false, comparedTo = null } = {}) {
   const open = snapshot?.window?.status === "ACCUMULATING" && snapshot.window.expires_date;
   const hoursNote = open ? "These stay the contracted hours while this count is open." : sameClocks ? "" : "These are the hours the rules call contracted.";
   const contractedKicker = today || !asOf ? "Contracted today" : `Contracted as of ${prettyDate2(asOf)}`;
-  const hoursLine = [hours, hoursNote].filter(Boolean).join(". ");
+  const hoursLine2 = [hours, hoursNote].filter(Boolean).join(". ");
   const snapLine = snap && comparedTo ? snapNote(snapshot, comparedTo) : "";
   return `<div class="route-result">
     <p><span class="route-result-kicker">Clock times now</span> ${escapeHtml(clocks)}</p>
     ${started ? `<p class="route-result-when">Started ${escapeHtml(prettyDate2(started))}.</p>` : ""}
     <p><span class="route-result-kicker">${escapeHtml(contractedKicker)}</span> ${escapeHtml(contractedFact)}</p>
-    ${hoursLine ? `<p class="route-result-when">${escapeHtml(hoursLine.endsWith(".") ? hoursLine : `${hoursLine}.`)}</p>` : ""}
+    ${hoursLine2 ? `<p class="route-result-when">${escapeHtml(hoursLine2.endsWith(".") ? hoursLine2 : `${hoursLine2}.`)}</p>` : ""}
     <p><span class="route-result-kicker">What the rules say next</span> ${escapeHtml(rulesNext(snapshot))}</p>
     ${snapLine ? `<p class="route-result-snap">${escapeHtml(snapLine)}</p>` : ""}
   </div>`;
@@ -30250,6 +30250,24 @@ function matchesContractSearch(item, query) {
   const driver = String(item?.driverName || "").toLowerCase();
   return route.includes(folded) || driver.includes(raw) || compactSearch(driver).includes(folded);
 }
+function contractHoursDecimal(times) {
+  let total = 0;
+  let any = false;
+  for (const key of ["AM", "MIDDAY", "PM"]) {
+    const parts = splitSegmentRange(times?.[key]);
+    if (!parts) continue;
+    any = true;
+    total += parts.duration_minutes;
+  }
+  if (!any) return "";
+  return (total / 60).toFixed(2);
+}
+function hoursLine(item) {
+  const ranges = item.timesLabel || "No clock times";
+  const decimal = contractHoursDecimal(item.times);
+  if (!decimal) return escapeHtml(ranges);
+  return `<strong>${escapeHtml(decimal)}</strong> ${escapeHtml(ranges)}`;
+}
 function cardHtml(item) {
   const status = suggestionStatusLabel(item);
   const driver = item.driverName ? `<p class="coming-driver">${escapeHtml(item.driverName)}</p>` : "";
@@ -30261,7 +30279,7 @@ function cardHtml(item) {
     <p class="coming-kicker">${escapeHtml(status)}</p>
     <h2>${escapeHtml(`Route ${item.routeName || "Route"}`)}</h2>
     ${driver}
-    <p><span class="route-result-kicker">New contract hours</span> ${escapeHtml(item.timesLabel || "No clock times")}</p>
+    <p><span class="route-result-kicker">New contract hours</span> ${hoursLine(item)}</p>
     <p><span class="route-result-kicker">Calculated effective</span> ${escapeHtml(prettyDate2(item.becomesOn))}</p>
     <p><span class="route-result-kicker">Rules used:</span> ${escapeHtml(rules)}</p>
     ${logicLine}

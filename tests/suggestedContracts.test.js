@@ -9,6 +9,7 @@ import {
   localContractSnapChoice,
   publicContractSnapOptions,
   rememberLocalContractSnap,
+  contractHoursDecimal,
   matchesContractSearch,
   suggestedContractItems,
   suggestedContractsHtml,
@@ -89,6 +90,11 @@ describe('suggested contract time-changes', () => {
     assert.match(html, /Ada Lovelace/);
     assert.match(html, /Pending/);
     assert.match(html, /New contract hours/);
+    assert.match(html, /<strong>5\.25<\/strong>/);
+    assert.equal(
+      contractHoursDecimal({ AM: '6:50-8:40', MIDDAY: null, PM: '14:10-16:25' }),
+      '4.08'
+    );
     assert.match(html, /Calculated effective/);
     assert.match(html, /Rules used:/);
     assert.doesNotMatch(html, /Awarded/);
