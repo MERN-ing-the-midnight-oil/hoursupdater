@@ -1,4 +1,5 @@
 import { build } from 'esbuild';
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -36,6 +37,14 @@ const staticAssets = [
 for (const name of staticAssets) {
   await fs.copyFile(path.join(webDir, name), path.join(docsDir, name));
 }
+
+// The published script is cached for ten minutes. A new query forces the
+// corrected contract-hours math to load instead of a stale app.js.
+const appBytes = await fs.readFile(path.join(docsDir, 'app.js'));
+const appVersion = crypto.createHash('sha256').update(appBytes).digest('hex').slice(0, 12);
+const indexPath = path.join(docsDir, 'index.html');
+const indexHtml = await fs.readFile(indexPath, 'utf8');
+await fs.writeFile(indexPath, indexHtml.replaceAll('./app.js', `./app.js?v=${appVersion}`));
 
 await fs.writeFile(path.join(docsDir, '.nojekyll'), '');
 
