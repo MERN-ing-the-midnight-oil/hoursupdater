@@ -37,6 +37,7 @@ import { mergeRouteDataBackup, normalizeRouteDataBackup } from '../src/routeData
 import { normalizePunchSound } from './punchSounds.js';
 import {
   DEFAULT_CONTRACT_SNAP_BREAKS,
+  normalizeContractHoursMethodRanges,
   normalizeContractSnapBreaks,
 } from '../../src/logic/timeUtils.js';
 
@@ -281,12 +282,15 @@ export function contractSnapBreaksFromState(state) {
 export function contractSnapOptions(state) {
   const snapContractClocks = contractQuarterHourSnapEnabled(state);
   const contractSnapBreaks = contractSnapBreaksFromState(state);
+  const contractHoursMethodRanges = normalizeContractHoursMethodRanges(state?.contractHoursMethodRanges);
   return {
     snapContractClocks,
     bidBumpUseSnappedTimes:
-      snapContractClocks && bidBumpUseSnappedContractTimesEnabled(state),
+      (snapContractClocks || contractHoursMethodRanges.some((range) => range.mode === 'snap')) &&
+      bidBumpUseSnappedContractTimesEnabled(state),
     requireAcceptForStable: true,
-    ...(snapContractClocks ? { contractSnapBreaks } : {}),
+    ...(snapContractClocks || contractHoursMethodRanges.length ? { contractSnapBreaks } : {}),
+    ...(contractHoursMethodRanges.length ? { contractHoursMethodRanges } : {}),
   };
 }
 
@@ -310,6 +314,9 @@ function quarterHourClocksField(source) {
   }
   if (Object.prototype.hasOwnProperty.call(source, 'contractSnapBreaks')) {
     saved.contractSnapBreaks = normalizeContractSnapBreaks(source.contractSnapBreaks);
+  }
+  if (Object.prototype.hasOwnProperty.call(source, 'contractHoursMethodRanges')) {
+    saved.contractHoursMethodRanges = normalizeContractHoursMethodRanges(source.contractHoursMethodRanges);
   }
   return saved;
 }
@@ -882,6 +889,11 @@ export function mergeSharedDriverList(remoteState, localState) {
   }
   if (localState && Object.prototype.hasOwnProperty.call(localState, 'contractSnapBreaks')) {
     remote.contractSnapBreaks = normalizeContractSnapBreaks(localState.contractSnapBreaks);
+  }
+  if (localState && Object.prototype.hasOwnProperty.call(localState, 'contractHoursMethodRanges')) {
+    remote.contractHoursMethodRanges = normalizeContractHoursMethodRanges(
+      localState.contractHoursMethodRanges
+    );
   }
   if (localState && Object.prototype.hasOwnProperty.call(localState, 'overtimeRules')) {
     remote.overtimeRules = normalizeOvertimeRules(localState.overtimeRules);

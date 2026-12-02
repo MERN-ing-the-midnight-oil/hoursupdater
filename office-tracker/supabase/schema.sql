@@ -1198,6 +1198,17 @@ begin
           'toNextHour', office #> '{contractSnapBreaks,toNextHour}'
         )
         else null
+      end,
+      'contractHoursMethodRanges', case
+        when jsonb_typeof(office->'contractHoursMethodRanges') = 'array' then (
+          select coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
+            'from', range_row.value->>'from',
+            'to', range_row.value->>'to',
+            'mode', range_row.value->>'mode'
+          ))), '[]'::jsonb)
+          from jsonb_array_elements(office->'contractHoursMethodRanges') as range_row(value)
+        )
+        else null
       end
     )),
     'contractAcceptances', (

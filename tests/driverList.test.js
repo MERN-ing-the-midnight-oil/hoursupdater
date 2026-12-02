@@ -557,6 +557,20 @@ test('contract snap minute bands save with the office settings', () => {
     toHalf: 37,
     toNextHour: 53,
   });
+  state.contractQuarterHourSnap = false;
+  state.contractHoursMethodRanges = [
+    { from: '2026-09-01', to: '2026-09-30', mode: 'snap' },
+    { from: '2026-10-01', to: '', mode: 'round' },
+  ];
+  saveState(state, storage);
+  assert.deepEqual(loadState(storage).contractHoursMethodRanges, [
+    { from: '2026-09-01', to: '2026-09-30', mode: 'snap' },
+    { from: '2026-10-01', to: '', mode: 'round' },
+  ]);
+  assert.equal(
+    contractSnapOptions(loadState(storage)).contractHoursMethodRanges[0].mode,
+    'snap'
+  );
 });
 
 test('substitute drivers and a substitute clock-in stay with the office', () => {

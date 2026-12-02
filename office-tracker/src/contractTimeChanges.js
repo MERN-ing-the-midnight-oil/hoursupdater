@@ -6,10 +6,14 @@
 import {
   formatClockAmPm,
   formatDurationLabel,
-  splitSegmentRange,
 } from '../../employee-tracker/src/clockTimes.js';
 import { WINDOW_SCHOOL_DAYS } from '../../src/logic/constants.js';
-import { snapContractTimeRange, toDateString } from '../../src/logic/timeUtils.js';
+import {
+  buildPayrollRoundingBreakdown,
+  contractHoursModeForDate,
+  snapContractTimeRange,
+  toDateString,
+} from '../../src/logic/timeUtils.js';
 import { assignmentOnDate } from './assignments.js';
 import { prettyDate, shortMonthDay } from './historyMarkup.js';
 
@@ -237,13 +241,18 @@ export function timesLabel(times) {
   return parts.join(' · ') || 'No clock times';
 }
 
+// Contract totals are never the raw sum of the clock ranges. When the office
+// snaps contract clocks, these ranges are already on the quarter-hour bands,
+// so the total is those snapped durations. When snapping is off, each run's
+// duration is rounded to the nearest quarter hour and those are added.
 function totalMinutesFromTimes(times) {
-  let total = 0;
+  const segments = {};
   for (const key of ['AM', 'MIDDAY', 'PM']) {
-    const parts = splitSegmentRange(times?.[key]);
-    if (parts) total += parts.duration_minutes;
+    const text = rangeOrNull(times?.[key]);
+    if (text) segments[key] = text;
   }
-  return total;
+  if (!Object.keys(segments).length) return 0;
+  return buildPayrollRoundingBreakdown(segments).payroll_rounded_total_minutes;
 }
 
 // Compact queue cell: one run per line (AM / Mid / PM), then TOTAL HOURS.
@@ -294,6 +303,7 @@ export function suggestionFromHistoryRow({
   acceptance = null,
   snapContractClocks = false,
   contractSnapBreaks,
+  contractHoursMethodRanges,
   windowRule = '',
   openedDate = '',
 } = {}) {
@@ -304,7 +314,8 @@ export function suggestionFromHistoryRow({
   if (!changeId || !becomesOn) return null;
   const today = toDateString(asOf || new Date());
   const times = snapSuggestionTimes(scheduleTimes(row), {
-    snapContractClocks,
+    snapContractClocks:
+      contractHoursModeForDate(row.date, { snapContractClocks, contractHoursMethodRanges }) === 'snap',
     contractSnapBreaks,
   });
   const accepted = Boolean(acceptance);

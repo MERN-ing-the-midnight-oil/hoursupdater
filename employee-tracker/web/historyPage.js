@@ -119,7 +119,7 @@ function syncContractSnap() {
   const enabled = contractSnapEnabled();
   for (const button of contractSnapGroup?.querySelectorAll('[data-snap]') || []) {
     const on = button.dataset.snap === 'on';
-    button.setAttribute('aria-pressed', String(on === enabled));
+    button.setAttribute('aria-pressed', String(enabled !== null && on === enabled));
   }
 }
 
@@ -292,7 +292,9 @@ contractSearch?.addEventListener('input', () => {
 contractSnapGroup?.addEventListener('click', (event) => {
   const button = event.target.closest('[data-snap]');
   if (!button || !contractSnapGroup.contains(button)) return;
-  rememberLocalContractSnap(localStorage, button.dataset.snap === 'on');
+  const turningOn = button.dataset.snap === 'on';
+  const current = localContractSnapChoice(localStorage, contractView.snap);
+  rememberLocalContractSnap(localStorage, current === turningOn ? null : turningOn);
   renderContracts();
 });
 

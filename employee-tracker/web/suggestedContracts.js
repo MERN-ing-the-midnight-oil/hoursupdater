@@ -9,7 +9,11 @@ import {
   timesLabel,
 } from '../../office-tracker/src/contractTimeChanges.js';
 import { escapeHtml, prettyDate } from '../../office-tracker/src/historyMarkup.js';
-import { buildPayrollRoundingBreakdown, normalizeContractSnapBreaks } from '../../src/logic/timeUtils.js';
+import {
+  buildPayrollRoundingBreakdown,
+  normalizeContractHoursMethodRanges,
+  normalizeContractSnapBreaks,
+} from '../../src/logic/timeUtils.js';
 import { buildSnapshot, getAsOfDate } from './engine.js';
 
 // Saved on this device only. It never writes the office Snap Contract Times switch.
@@ -21,11 +25,14 @@ export function publicContractSnapOptions(settings) {
   const source = settings && typeof settings === 'object' && !Array.isArray(settings) ? settings : {};
   const snapContractClocks = source.contractQuarterHourSnap !== false;
   const contractSnapBreaks = normalizeContractSnapBreaks(source.contractSnapBreaks);
+  const contractHoursMethodRanges = normalizeContractHoursMethodRanges(source.contractHoursMethodRanges);
+  const snapSomewhere = snapContractClocks || contractHoursMethodRanges.some((range) => range.mode === 'snap');
   return {
     snapContractClocks,
-    bidBumpUseSnappedTimes: snapContractClocks && source.bidBumpUseSnappedContractTimes !== false,
+    bidBumpUseSnappedTimes: snapSomewhere && source.bidBumpUseSnappedContractTimes !== false,
     requireAcceptForStable: true,
-    ...(snapContractClocks ? { contractSnapBreaks } : {}),
+    ...(snapSomewhere ? { contractSnapBreaks } : {}),
+    ...(contractHoursMethodRanges.length ? { contractHoursMethodRanges } : {}),
   };
 }
 
@@ -59,17 +66,24 @@ export function localContractSnapChoice(storage, officeSnap) {
   }
   if (saved === 'on') return true;
   if (saved === 'off') return false;
-  return publicContractSnapOptions(officeSnap).snapContractClocks === true;
+  return null;
 }
 
 export function rememberLocalContractSnap(storage, enabled) {
+  if (enabled !== true && enabled !== false) {
+    storage?.removeItem?.(LOCAL_CONTRACT_SNAP_KEY);
+    return;
+  }
   storage?.setItem?.(LOCAL_CONTRACT_SNAP_KEY, enabled ? 'on' : 'off');
 }
 
 export function contractSnapHint(enabled) {
+  if (enabled !== true && enabled !== false) {
+    return 'This list follows the office Snap Contract Times choice, including any date ranges. Choose Snapping or Rounding to preview the whole history one way. The office setting stays as it is.';
+  }
   return enabled
-    ? 'Snap contract times is on for this device. Each clock moves onto a quarter hour, and the contract dates are figured again from those hours. The office setting stays as it is.'
-    : 'Snap contract times is off for this device. Dates follow the written clock times. Turn it on to see the quarter-hour bands. The office setting stays as it is.';
+    ? 'Snap contract times is on for this device. Each clock moves onto a quarter hour, and the contract dates are figured again from those hours. This preview ignores office date ranges. The office setting stays as it is.'
+    : 'Snap contract times is off for this device. Dates follow the written clock times. This preview ignores office date ranges. The office setting stays as it is.';
 }
 
 export function contractViewFromPayload(payload) {
@@ -237,11 +251,12 @@ function cardHtml(item, snapOptions) {
 
 export function suggestedContractsHtml(profiles, options = {}) {
   const snapOptions = viewContractSnapOptions(options.snap, options.snapEnabled);
-  const snapOn = snapOptions.snapContractClocks === true;
+  const snapChoice =
+    options.snapEnabled === true || options.snapEnabled === false ? options.snapEnabled : null;
   const all = suggestedContractItems(profiles, options);
   const query = String(options.query || '');
   const items = all.filter((item) => matchesContractSearch(item, query));
-  const snapHint = contractSnapHint(snapOn);
+  const snapHint = contractSnapHint(snapChoice);
   const waiting = items.filter((item) => !item.accepted && !item.resolved);
   const countLabel = query.trim()
     ? `${items.length} of ${all.length}`

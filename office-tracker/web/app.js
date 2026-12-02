@@ -117,7 +117,7 @@ import {
   normalizeDriverPay,
   normalizePayStatusByRun,
 } from '../src/driverPay.js';
-import { snapContractTimeRange } from '../../src/logic/timeUtils.js';
+import { normalizeContractHoursMethodRanges, snapContractTimeRange } from '../../src/logic/timeUtils.js';
 
 bindCalculatorStore({
   deleteProfile,
@@ -2486,7 +2486,7 @@ function renderScheduleHistory() {
   const noticeHint =
     ' Send notice on a change sends the notice. The Time Changes Queue can send that same notice. Both share one sent record, so a notice sent from either place shows as sent in the queue and on this row. If that notice was already sent, you will be warned first. The email uses the chosen memorandum and downloads a calendar PDF. Attach that PDF if you want the driver to see the calendar. The complete time change history can be downloaded too, when that attachment is turned on.';
   const hoursHint =
-    ' New Schedule Started is the date only. Change holds the minute change, cumulative change, and countdown lines. Scheduled Hours is the rounded total of the clock times on that row. When “Use quarter hour snapping for contract times” is on, Change (including Countdown lines) uses that same snapped schedule instead of exact minutes. When “Bid/bump windows use snapped contract times” is also on, the 15-school-day countdown and 30-minute bid/bump line use those snapped totals too. Calculated Contract Date is the date the contract rules would use for that schedule. A predicted bid or bump appears on a second line as "Predicted Up for Bid: mm/dd" or "Predicted Up for Bump: mm/dd". Hover a value for what it means. The app does not know when an admin or payroll actually creates a new contract.';
+    ' New Schedule Started is the date only. Change holds the minute change, cumulative change, and countdown lines. Scheduled Hours is the rounded total of the clock times on that row. When Snapping is selected, Change (including Countdown lines) uses that snapped schedule instead of exact minutes. When Rounding is selected, Scheduled Hours rounds each run’s duration, then adds those. When “Bid/bump windows use snapped contract times” is also on, the 15-school-day countdown and 30-minute bid/bump line use those snapped totals too. Calculated Contract Date is the date the contract rules would use for that schedule. A predicted bid or bump appears on a second line as "Predicted Up for Bid: mm/dd" or "Predicted Up for Bump: mm/dd". Hover a value for what it means. The app does not know when an admin or payroll actually creates a new contract.';
   scheduleLead.textContent = start
     ? `Each row is a full schedule. The first row is the established starting times from ${prettyDate(start)}. Later rows are changes, oldest to newest.${hoursHint}${noticeHint}`
     : `Each row is a full schedule. The first row is the established starting times. Later rows are changes, oldest to newest.${hoursHint}${noticeHint}`;
@@ -7388,6 +7388,9 @@ async function adoptStarterOffice() {
     ...(Object.prototype.hasOwnProperty.call(current, 'contractSnapBreaks')
       ? { contractSnapBreaks: current.contractSnapBreaks }
       : {}),
+    ...(Object.prototype.hasOwnProperty.call(current, 'contractHoursMethodRanges')
+      ? { contractHoursMethodRanges: current.contractHoursMethodRanges }
+      : {}),
     ...(Object.prototype.hasOwnProperty.call(current, 'overtimeRules')
       ? { overtimeRules: current.overtimeRules }
       : {}),
@@ -7638,6 +7641,7 @@ function ensureTimeclock() {
     const beforeSnap = contractQuarterHourSnapEnabled(loadState());
     const beforeBidSnap = bidBumpUseSnappedContractTimesEnabled(loadState());
     const beforeBreaks = JSON.stringify(contractSnapBreaksFromState(loadState()));
+    const beforeRanges = JSON.stringify(normalizeContractHoursMethodRanges(loadState().contractHoursMethodRanges));
     saveState(state);
     syncSchoolYearCalendar();
     if (activeSheet === 'payroll' || activeSheet === 'clocking') clockDesk.refresh();
@@ -7647,7 +7651,8 @@ function ensureTimeclock() {
     const snapChanged =
       contractQuarterHourSnapEnabled(state) !== beforeSnap ||
       bidBumpUseSnappedContractTimesEnabled(state) !== beforeBidSnap ||
-      JSON.stringify(contractSnapBreaksFromState(state)) !== beforeBreaks;
+      JSON.stringify(contractSnapBreaksFromState(state)) !== beforeBreaks ||
+      JSON.stringify(normalizeContractHoursMethodRanges(state.contractHoursMethodRanges)) !== beforeRanges;
     if (yearChanged || snapChanged) loadAll();
   },
   listPeople() {

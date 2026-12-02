@@ -21,6 +21,7 @@ import {
   suggestionFromHistoryRow,
   suggestionStatusLabel,
   timesLabel,
+  timesStackHtml,
 } from '../office-tracker/src/contractTimeChanges.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -301,5 +302,88 @@ describe('contractTimeChanges helpers', () => {
     assert.equal(suggestion?.times?.PM, '14:00-16:45');
     assert.match(suggestion?.timesLabel || '', /9:15 AM/);
     assert.match(suggestion?.timesLabel || '', /2:00 PM-4:45 PM/);
+  });
+
+  it('snaps only the routing dates inside a snapping range', () => {
+    const change = makeChange({
+      id: 'range-hours',
+      delta_minutes: 15,
+      previous_time: '7:00-9:05',
+      new_time: '7:00-9:20',
+    });
+    const log = [
+      {
+        ...seedLog()[0],
+        previous_time: '7:00-9:05',
+        new_time: '7:00-9:05',
+      },
+      {
+        id: 'seed-pm',
+        route_id: 'SELF',
+        driver_name: 'Jane Driver',
+        segment: 'PM',
+        submitted_at: '2025-09-02T08:00:00.000Z',
+        effective_date: '2025-09-02',
+        previous_time: '14:05-16:50',
+        new_time: '14:05-16:50',
+        computed_delta_minutes: 0,
+        delta_minutes: 0,
+        reason_category: 'OTHER',
+        note: '',
+        entered_by: 'Office',
+      },
+      change,
+    ];
+    const entry = rebuildEmployeeRouteState(log, calendar, '2025-10-06', {}, {
+      requireAcceptForStable: true,
+      snapContractClocks: false,
+    });
+    const snap = buildEmployeeSnapshot({
+      profile: { name: '104', start_date: '2025-09-02' },
+      changeLog: log,
+      entry,
+      calendar,
+      asOfDate: '2025-10-06',
+      snapContractClocks: false,
+    });
+    const row = (snap.schedule_history || []).find((item) => item.change_id === 'range-hours');
+    const outside = suggestionFromHistoryRow({
+      profile: { id: 'p1', name: '104' },
+      row,
+      asOf: '2025-10-06',
+      snapContractClocks: false,
+      contractHoursMethodRanges: [{ from: '2025-11-01', to: '2025-11-30', mode: 'snap' }],
+    });
+    const inside = suggestionFromHistoryRow({
+      profile: { id: 'p1', name: '104' },
+      row,
+      asOf: '2025-10-06',
+      snapContractClocks: false,
+      contractHoursMethodRanges: [{ from: '2025-10-01', to: '2025-10-31', mode: 'snap' }],
+    });
+    assert.equal(outside?.times?.AM, '7:00-9:20');
+    assert.equal(inside?.times?.AM, '7:00-9:15');
+    assert.equal(inside?.times?.PM, '14:00-16:45');
+  });
+
+  it('rounds each run for the total when quarter-hour snapping is off', () => {
+    // Raw sum is 115 + 75 + 145 = 335 minutes (5 hr 35 min).
+    // Each run rounds on its own: 120 + 75 + 150 = 5 hr 45 min.
+    const html = timesStackHtml({
+      AM: '7:05-9:00',
+      MIDDAY: '11:10-12:25',
+      PM: '14:20-16:45',
+    });
+    assert.match(html, /7:05 AM/);
+    assert.match(html, /TOTAL HOURS: 5 hr 45 min/);
+    assert.doesNotMatch(html, /5 hr 35 min/);
+  });
+
+  it('totals snapped quarter-hour clocks as those durations', () => {
+    const html = timesStackHtml({
+      AM: '6:45-8:45',
+      PM: '14:15-16:30',
+    });
+    assert.match(html, /TOTAL HOURS: 4 hr 15 min/);
   });
 });

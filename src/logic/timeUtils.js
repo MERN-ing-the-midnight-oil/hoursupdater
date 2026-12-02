@@ -269,6 +269,64 @@ export function scheduleDateForMath(value, anchor) {
   return toDateString(new Date());
 }
 
+// Office date ranges that override the Snap Contract Times choice.
+// A blank through date stays open. Overlaps are rejected by the form.
+export function normalizeContractHoursMethodRanges(value) {
+  if (!Array.isArray(value)) return [];
+  const ranges = [];
+  for (const item of value) {
+    if (!item || typeof item !== 'object') continue;
+    const from = String(item.from || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from)) continue;
+    const toText = String(item.to || '').slice(0, 10);
+    const to = /^\d{4}-\d{2}-\d{2}$/.test(toText) ? toText : '';
+    if (to && to < from) continue;
+    const mode = item.mode === 'round' || item.mode === 'snap' ? item.mode : '';
+    if (!mode) continue;
+    ranges.push({ from, to, mode });
+  }
+  ranges.sort((a, b) => a.from.localeCompare(b.from) || String(a.to).localeCompare(String(b.to)));
+  return ranges;
+}
+
+export function contractHoursRangesOverlap(ranges) {
+  const list = normalizeContractHoursMethodRanges(ranges);
+  for (let index = 0; index < list.length; index += 1) {
+    const leftEnd = list[index].to || '9999-12-31';
+    for (let next = index + 1; next < list.length; next += 1) {
+      const rightEnd = list[next].to || '9999-12-31';
+      if (list[index].from <= rightEnd && list[next].from <= leftEnd) return true;
+    }
+  }
+  return false;
+}
+
+// Snapping or rounding for one routing-change date. A range wins. Every other
+// date uses the office Snap Contract Times choice.
+export function contractHoursModeForDate(date, options = {}) {
+  const day = String(date || '').slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(day)) {
+    const match = normalizeContractHoursMethodRanges(options.contractHoursMethodRanges).find((range) => {
+      if (day < range.from) return false;
+      if (range.to && day > range.to) return false;
+      return true;
+    });
+    if (match) return match.mode;
+  }
+  return options.snapContractClocks === true ? 'snap' : 'round';
+}
+
+export function contractRoundingForDate(date, options = {}) {
+  const snap = contractHoursModeForDate(date, options) === 'snap';
+  return {
+    snapContractClocks: snap,
+    bidBumpUseSnappedTimes: snap && options.bidBumpUseSnappedTimes === true,
+    ...(snap
+      ? { contractSnapBreaks: normalizeContractSnapBreaks(options.contractSnapBreaks) }
+      : {}),
+  };
+}
+
 export function toDateString(value) {
   if (value instanceof Date) {
     return value.toISOString().slice(0, 10);

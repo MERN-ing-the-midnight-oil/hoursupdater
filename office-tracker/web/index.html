@@ -1698,19 +1698,33 @@
               Snap Contract Times
             </h2>
             <p class="field-hint">
-              Official contracted hours can snap each contract start and end with office minute bands
-              before the day is counted. Default: :00–:06 → :00, :07–:21 → :15, :22–:36 → :30,
-              :37–:51 → :45, :52–:59 → next hour. Example: 2:05&nbsp;PM–5:25&nbsp;PM becomes
-              2:00&nbsp;PM–5:30&nbsp;PM (3.5 hours). Turn this off for exact contract clocks, then
-              duration rounding. When snapping is on, choose whether Art. 3.08 bid/bump windows
-              follow those snapped daily totals, or keep counting exact written minute changes.
+              Snapping moves each contract start and end onto the office minute bands before the day
+              is counted. Default: :00–:06 → :00, :07–:21 → :15, :22–:36 → :30, :37–:51 → :45,
+              :52–:59 → next hour. Example: 2:05&nbsp;PM–5:25&nbsp;PM becomes 2:00&nbsp;PM–5:30&nbsp;PM
+              (3.5 hours). Rounding keeps the written clocks and rounds each AM, Midday, and PM
+              duration to the nearest quarter hour, then adds those. When Snapping is selected,
+              choose whether Art. 3.08 bid/bump windows follow those snapped daily totals.
+              A date range uses its own method for routing changes on those dates.
             </p>
             <form id="contract-snap-form" class="clock-form" data-contract-snap-form novalidate>
-              <div class="field">
+              <div class="contract-hours-toggle" data-contract-hours-mode role="radiogroup" aria-label="Contract hours">
                 <label>
-                  <input id="contract-quarter-hour-snap" data-contract-quarter-hour-snap type="checkbox" checked />
-                  Use quarter hour snapping for contract times
+                  <input id="contract-quarter-hour-snap" data-contract-quarter-hour-snap type="radio" name="contract-hours-mode" value="snap" checked />
+                  <span>Snapping</span>
                 </label>
+                <label>
+                  <input data-contract-hours-rounding type="radio" name="contract-hours-mode" value="round" />
+                  <span>Rounding</span>
+                </label>
+              </div>
+              <div class="contract-hours-ranges" data-contract-hours-ranges>
+                <h3 class="contract-snap-bands-title">Date ranges</h3>
+                <p class="field-hint">
+                  A routing change uses the range that contains its date. Every other date uses
+                  the choice above. Leave Through blank to keep going.
+                </p>
+                <div data-contract-hours-range-list></div>
+                <button type="button" class="secondary" data-contract-hours-range-add>Add date range</button>
               </div>
               <div id="contract-snap-bands" class="contract-snap-bands" data-contract-snap-bands>
                 <h3 class="contract-snap-bands-title">Bands</h3>
@@ -2723,20 +2737,34 @@
             Snap Contract Times
           </h2>
           <p class="field-hint">
-            Official contracted hours can snap each contract start and end with office minute bands
-            before the day is counted. Default: :00–:06 → :00, :07–:21 → :15, :22–:36 → :30,
-            :37–:51 → :45, :52–:59 → next hour. Example: 2:05&nbsp;PM–5:25&nbsp;PM becomes
-            2:00&nbsp;PM–5:30&nbsp;PM (3.5 hours). Turn this off for exact contract clocks, then
-            duration rounding. When snapping is on, choose whether Art. 3.08 bid/bump windows
-            follow those snapped daily totals, or keep counting exact written minute changes.
+            Snapping moves each contract start and end onto the office minute bands before the day
+            is counted. Default: :00–:06 → :00, :07–:21 → :15, :22–:36 → :30, :37–:51 → :45,
+            :52–:59 → next hour. Example: 2:05&nbsp;PM–5:25&nbsp;PM becomes 2:00&nbsp;PM–5:30&nbsp;PM
+            (3.5 hours). Rounding keeps the written clocks and rounds each AM, Midday, and PM
+            duration to the nearest quarter hour, then adds those. When Snapping is selected,
+            choose whether Art. 3.08 bid/bump windows follow those snapped daily totals.
+            A date range uses its own method for routing changes on those dates.
             The same choice is in Teamster Tracker Settings.
           </p>
           <form class="clock-form" data-contract-snap-form novalidate>
-            <div class="field">
+            <div class="contract-hours-toggle" data-contract-hours-mode role="radiogroup" aria-label="Contract hours">
               <label>
-                <input data-contract-quarter-hour-snap type="checkbox" checked />
-                Use quarter hour snapping for contract times
+                <input data-contract-quarter-hour-snap type="radio" name="contract-hours-mode" value="snap" checked />
+                <span>Snapping</span>
               </label>
+              <label>
+                <input data-contract-hours-rounding type="radio" name="contract-hours-mode" value="round" />
+                <span>Rounding</span>
+              </label>
+            </div>
+            <div class="contract-hours-ranges" data-contract-hours-ranges>
+              <h3 class="contract-snap-bands-title">Date ranges</h3>
+              <p class="field-hint">
+                A routing change uses the range that contains its date. Every other date uses
+                the choice above. Leave Through blank to keep going.
+              </p>
+              <div data-contract-hours-range-list></div>
+              <button type="button" class="secondary" data-contract-hours-range-add>Add date range</button>
             </div>
             <div class="contract-snap-bands" data-contract-snap-bands>
               <h3 class="contract-snap-bands-title">Bands</h3>
@@ -3348,9 +3376,10 @@
             times. Later rows are changes, oldest to newest. New Schedule Started
             is the date only. Change holds the minute change, cumulative change,
             and countdown lines. Scheduled Hours is the rounded total of the clock
-            times on that row. When “Use quarter hour snapping for contract times”
-            is on, Change (including Countdown lines) uses that same snapped
-            schedule instead of exact minutes. Calculated Contract Date is the
+            times on that row. When Snapping is selected, Change (including
+            Countdown lines) uses that snapped schedule instead of exact minutes.
+            When Rounding is selected, Scheduled Hours rounds each run’s duration,
+            then adds those. Calculated Contract Date is the
             date the contract rules would use for that schedule. A predicted
             bid or bump appears on a second line as “Predicted Up for Bid:
             mm/dd” or “Predicted Up for Bump: mm/dd”. Hover a value for what

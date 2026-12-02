@@ -27,6 +27,7 @@ import {
   routesCoveredBySubstitute,
 } from '../../src/logic/routeCoverage.js';
 import { extraPunchIndex, localDateKey, normalizePunchRun, punchRunLabel, replacedClockPunchIds, segmentForClock } from '../../src/logic/timesheets.js';
+import { contractHoursRangesOverlap, normalizeContractHoursMethodRanges } from '../../src/logic/timeUtils.js';
 import {
   applyLeaveRequests,
   dropLeaveForClockIn,
@@ -756,8 +757,26 @@ export function mountTimeclock({ readState, writeState, listPeople, contractedMi
   quarterClockForms.forEach((form) => form.addEventListener('submit', onSaveQuarterClocks));
   contractSnapForms.forEach((form) => {
     form.addEventListener('submit', onSaveContractSnap);
-    form.querySelector('[data-contract-quarter-hour-snap]')?.addEventListener('change', () => {
+    form.querySelector('[data-contract-hours-mode]')?.addEventListener('change', () => {
       syncBidBumpSnapEnabled(form);
+    });
+    form.addEventListener('click', (event) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest('[data-contract-hours-range-add]')) {
+        event.preventDefault();
+        appendContractHoursRange(form);
+      }
+      if (target?.closest('[data-contract-hours-range-remove]')) {
+        event.preventDefault();
+        target.closest('[data-contract-hours-range]')?.remove();
+        syncBidBumpSnapEnabled(form);
+      }
+    });
+    form.addEventListener('change', (event) => {
+      const target = event.target;
+      if (target instanceof HTMLSelectElement && target.matches('[data-contract-hours-mode-range]')) {
+        syncBidBumpSnapEnabled(form);
+      }
     });
   });
   overtimeForms.forEach((form) => form.addEventListener('submit', onSaveOvertimeRules));
@@ -1344,7 +1363,66 @@ export function mountTimeclock({ readState, writeState, listPeople, contractedMi
     }
   }
 
-  function setContractSnapExtrasVisible(form, snapOn) {
+  function formUsesSnapping(form) {
+    const snapInput = form.querySelector('[data-contract-quarter-hour-snap]');
+    if (snapInput instanceof HTMLInputElement && snapInput.checked) return true;
+    return [...form.querySelectorAll('[data-contract-hours-mode-range]')].some((input) => input.value === 'snap');
+  }
+
+  function contractHoursRangeRowHtml(range = {}) {
+    const mode = range.mode === 'round' ? 'round' : 'snap';
+    return `<div class="contract-hours-range" data-contract-hours-range>
+      <label>From <input type="date" data-contract-hours-from value="${range.from || ''}" /></label>
+      <label>Through <input type="date" data-contract-hours-to value="${range.to || ''}" /></label>
+      <label>Method
+        <select data-contract-hours-mode-range>
+          <option value="snap"${mode === 'snap' ? ' selected' : ''}>Snapping</option>
+          <option value="round"${mode === 'round' ? ' selected' : ''}>Rounding</option>
+        </select>
+      </label>
+      <button type="button" class="secondary" data-contract-hours-range-remove>Remove</button>
+    </div>`;
+  }
+
+  function renderContractHoursRanges(form, ranges) {
+    const list = form.querySelector('[data-contract-hours-range-list]');
+    if (!(list instanceof HTMLElement)) return;
+    list.innerHTML = normalizeContractHoursMethodRanges(ranges).map((range) => contractHoursRangeRowHtml(range)).join('');
+  }
+
+  function appendContractHoursRange(form) {
+    const list = form.querySelector('[data-contract-hours-range-list]');
+    if (!(list instanceof HTMLElement)) return;
+    const snapInput = form.querySelector('[data-contract-quarter-hour-snap]');
+    const opposite = snapInput instanceof HTMLInputElement && snapInput.checked ? 'round' : 'snap';
+    list.insertAdjacentHTML('beforeend', contractHoursRangeRowHtml({ mode: opposite }));
+    syncBidBumpSnapEnabled(form);
+    list.querySelector('[data-contract-hours-range]:last-child [data-contract-hours-from]')?.focus();
+  }
+
+  function readContractHoursRanges(form) {
+    const ranges = [];
+    for (const row of form.querySelectorAll('[data-contract-hours-range]')) {
+      const from = String(row.querySelector('[data-contract-hours-from]')?.value || '').slice(0, 10);
+      const to = String(row.querySelector('[data-contract-hours-to]')?.value || '').slice(0, 10);
+      const mode = row.querySelector('[data-contract-hours-mode-range]')?.value === 'round' ? 'round' : 'snap';
+      if (!from && !to) continue;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(from)) {
+        return { error: 'Each date range needs a from date.' };
+      }
+      if (to && to < from) {
+        return { error: 'A range’s through date has to be on or after its from date.' };
+      }
+      ranges.push({ from, to, mode });
+    }
+    if (contractHoursRangesOverlap(ranges)) {
+      return { error: 'Date ranges overlap. Each routing date can use only one method.' };
+    }
+    return { ranges: normalizeContractHoursMethodRanges(ranges) };
+  }
+
+  function setContractSnapExtrasVisible(form) {
+    const snapOn = formUsesSnapping(form);
     const bands = form.querySelector('[data-contract-snap-bands]');
     const bidField = form.querySelector('[data-bid-bump-snap-field]');
     if (bands instanceof HTMLElement) bands.hidden = !snapOn;
@@ -1358,7 +1436,7 @@ export function mountTimeclock({ readState, writeState, listPeople, contractedMi
     if (hint) {
       hint.textContent = snapOn
         ? 'On: the 15-school-day countdown and 30-minute bid/bump line use snapped contracted hours. Off: they use exact minute changes (written clocks).'
-        : 'Turn on quarter-hour snapping for contract times to choose how bid/bump windows count minutes.';
+        : 'Choose Snapping to count bid and bump windows from snapped hours.';
     }
   }
 
@@ -1366,47 +1444,60 @@ export function mountTimeclock({ readState, writeState, listPeople, contractedMi
     const snapOn = contractQuarterHourSnapEnabled(state());
     const bidOn = bidBumpUseSnappedContractTimesEnabled(state());
     const breaks = contractSnapBreaksFromState(state());
+    const ranges = normalizeContractHoursMethodRanges(state().contractHoursMethodRanges);
     contractSnapForms.forEach((form) => {
       if (!(form instanceof HTMLElement) || form.contains(document.activeElement)) return;
       const snapInput = form.querySelector('[data-contract-quarter-hour-snap]');
+      const roundInput = form.querySelector('[data-contract-hours-rounding]');
       if (snapInput instanceof HTMLInputElement) snapInput.checked = snapOn;
-      setContractSnapExtrasVisible(form, snapOn);
+      if (roundInput instanceof HTMLInputElement) roundInput.checked = !snapOn;
+      renderContractHoursRanges(form, ranges);
+      setContractSnapExtrasVisible(form);
       fillContractSnapBreaks(form, breaks);
       const bidInput = form.querySelector('[data-bid-bump-use-snapped-times]');
-      if (bidInput instanceof HTMLInputElement) bidInput.checked = snapOn && bidOn;
+      if (bidInput instanceof HTMLInputElement && formUsesSnapping(form)) bidInput.checked = bidOn;
     });
   }
 
   function syncBidBumpSnapEnabled(form) {
-    const snapInput = form.querySelector('[data-contract-quarter-hour-snap]');
-    const snapOn = snapInput instanceof HTMLInputElement ? snapInput.checked : true;
-    setContractSnapExtrasVisible(form, snapOn);
+    setContractSnapExtrasVisible(form);
   }
 
   function onSaveContractSnap(event) {
     event.preventDefault();
     const form = event.currentTarget;
-    const snapInput = form instanceof HTMLElement ? form.querySelector('[data-contract-quarter-hour-snap]') : null;
-    const bidInput = form instanceof HTMLElement ? form.querySelector('[data-bid-bump-use-snapped-times]') : null;
+    if (!(form instanceof HTMLElement)) return;
+    const readRanges = readContractHoursRanges(form);
+    if (readRanges.error) {
+      setFormStatus(form, readRanges.error, 'error');
+      return;
+    }
+    const snapInput = form.querySelector('[data-contract-quarter-hour-snap]');
+    const bidInput = form.querySelector('[data-bid-bump-use-snapped-times]');
     const snapOn = snapInput instanceof HTMLInputElement ? snapInput.checked : true;
-    const bidOn =
-      snapOn && (bidInput instanceof HTMLInputElement ? bidInput.checked : true);
+    const usesSnap = formUsesSnapping(form);
+    const bidOn = usesSnap && (bidInput instanceof HTMLInputElement ? bidInput.checked : true);
     const breaks = readContractSnapBreaksFromForm(form);
+    const ranges = readRanges.ranges;
     const next = state();
     next.contractQuarterHourSnap = snapOn;
     next.bidBumpUseSnappedContractTimes = bidOn;
     next.contractSnapBreaks = breaks;
+    next.contractHoursMethodRanges = ranges;
     writeState(next);
     fillContractSnap();
     const hoursMsg = snapOn
       ? `Official contracted hours snap with bands :00–:${String(breaks.toHour).padStart(2, '0')} → :00, through :${String(breaks.toQuarter).padStart(2, '0')} → :15, through :${String(breaks.toHalf).padStart(2, '0')} → :30, from :${String(breaks.toNextHour).padStart(2, '0')} → next hour.`
       : 'Official contracted hours use exact contract clocks, then round each run and the daily total.';
-    const bidMsg = !snapOn
+    const bidMsg = !usesSnap
       ? ' Bid/bump windows use exact minute changes.'
       : bidOn
         ? ' Bid/bump windows use snapped contract times.'
         : ' Bid/bump windows use exact minute changes.';
-    setFormStatus(form, `${hoursMsg}${bidMsg}`, 'ok');
+    const rangeMsg = ranges.length
+      ? ` ${ranges.length} date range${ranges.length === 1 ? '' : 's'} override that choice.`
+      : '';
+    setFormStatus(form, `${hoursMsg}${bidMsg}${rangeMsg}`, 'ok');
   }
 
   function onSaveQuarterClocks(event) {
@@ -5692,15 +5783,23 @@ export function mountTimeclock({ readState, writeState, listPeople, contractedMi
   }
 
   function setScreenStatus(message, isError = false) {
-    if (!screenStatus) return;
-    screenStatus.hidden = !message;
-    screenStatus.textContent = message || '';
-    screenStatus.classList.toggle('is-error', isError);
+    setStatusOn(screenStatus, message, isError);
+  }
+
+  function setStatusOn(node, message, isError = false) {
+    if (!node) return;
+    node.hidden = !message;
+    node.textContent = message || '';
+    node.classList.toggle('is-error', isError);
+  }
+
+  function hideChoiceList(choices, list) {
+    if (choices) choices.hidden = true;
+    list?.replaceChildren();
   }
 
   function hideScreenChoices() {
-    if (screenChoices) screenChoices.hidden = true;
-    screenList?.replaceChildren();
+    hideChoiceList(screenChoices, screenList);
   }
 
   // Set only after the office lock code matches, so a dropped full screen comes back.
@@ -5825,15 +5924,16 @@ export function mountTimeclock({ readState, writeState, listPeople, contractedMi
     syncFullscreenHold();
   }
 
-  function openTimeclockWindow(screen) {
+  function openTimeclockWindow(screen, note = {}) {
     const placed = Boolean(screen);
+    const report = note.status || setScreenStatus;
     const opened = window.open(
       timeclockWindowUrl(location.href, { fill: placed }),
-      'teamster-timeclock',
+      note.windowName || 'teamster-timeclock',
       timeclockWindowFeatures(screen)
     );
     if (!opened) {
-      setScreenStatus('Allow pop-up windows for this site, then choose On another screen again.', true);
+      report(note.blocked || 'Allow pop-up windows for this site, then choose On another screen again.', true);
       return;
     }
     const bounds = timeclockWindowBounds(screen);
@@ -5847,32 +5947,42 @@ export function mountTimeclock({ readState, writeState, listPeople, contractedMi
     }
     opened.focus();
     const where = screen ? timeclockScreenLabel(screen) : '';
-    setScreenStatus(
+    report(
       where
-        ? `The timeclock is open on ${where}. This window stays on Timeclock settings. Choose Fill this screen there if you still see the browser around it.`
-        : 'The timeclock opened in a new window. Drag it onto the other monitor, then choose Fill this screen.'
+        ? note.placed?.(where) ||
+          `The timeclock is open on ${where}. This window stays on Timeclock settings. Choose Fill this screen there if you still see the browser around it.`
+        : note.unplaced || 'The timeclock opened in a new window. Drag it onto the other monitor, then choose Fill this screen.'
     );
   }
 
-  function showScreenChoices(screens) {
-    if (!screenChoices || !screenList) {
-      openTimeclockWindow(screens[0] || null);
+  function fillScreenChoices(screens, { choices, list, onPick, clearStatus }) {
+    if (!choices || !list) {
+      onPick(screens[0] || null);
       return;
     }
-    screenList.replaceChildren();
+    list.replaceChildren();
     for (const screen of screens) {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'secondary';
       button.textContent = timeclockScreenLabel(screen);
       button.addEventListener('click', () => {
-        hideScreenChoices();
-        openTimeclockWindow(screen);
+        hideChoiceList(choices, list);
+        onPick(screen);
       });
-      screenList.append(button);
+      list.append(button);
     }
-    screenChoices.hidden = false;
-    setScreenStatus('');
+    choices.hidden = false;
+    clearStatus?.();
+  }
+
+  function showScreenChoices(screens) {
+    fillScreenChoices(screens, {
+      choices: screenChoices,
+      list: screenList,
+      onPick: (screen) => openTimeclockWindow(screen),
+      clearStatus: () => setScreenStatus(''),
+    });
   }
 
   async function onStartAnotherScreen() {

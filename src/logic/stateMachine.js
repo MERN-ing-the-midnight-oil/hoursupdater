@@ -18,6 +18,7 @@ import {
 } from './contractWindows.js';
 import {
   buildPayrollRoundingBreakdown,
+  contractRoundingForDate,
   normalizeContractSnapBreaks,
   scheduleDateForMath,
   snappedContractScheduleDeltaMinutes,
@@ -33,6 +34,16 @@ function contractRoundingOptions(options = {}) {
     bidBumpUseSnappedTimes: options.bidBumpUseSnappedTimes === true,
     ...(snapContractClocks
       ? { contractSnapBreaks: normalizeContractSnapBreaks(options.contractSnapBreaks) }
+      : {}),
+  };
+}
+
+// Global snap flags plus any date ranges, so each change can pick its own method.
+function contractMethodOptions(options = {}) {
+  return {
+    ...contractRoundingOptions(options),
+    ...(options.contractHoursMethodRanges
+      ? { contractHoursMethodRanges: options.contractHoursMethodRanges }
       : {}),
   };
 }
@@ -392,7 +403,7 @@ export function applyWindowExpiration(routeState, asOfDate, options = {}) {
 
   const state = cloneRouteState(routeState);
   const exactDrift = state.cumulative_drift_minutes;
-  const rounding = contractRoundingOptions(options);
+  const rounding = contractRoundingForDate(windowMethodDate(state, options, asOfDate), options);
   const payrollBreakdown = buildPayrollRoundingBreakdown(state.segments, rounding);
   const payrollRoundedTotal = payrollBreakdown.payroll_rounded_total_minutes;
   const forcedOctober1 = state.window_rule === 'forced_october_1_contract';
@@ -709,9 +720,23 @@ function buildSeparateCountdownReport(state, side, options) {
     before_segments: before,
     after_segments: { ...state.segments },
     contributing_changes,
-    ...contractRoundingOptions(options),
+    ...contractRoundingForDate(side.opened_date, options),
   });
   return { ...report, separate_countdown: true };
+}
+
+// The clocks being contracted were set by the last change in the window.
+function windowMethodDate(state, options, fallback) {
+  const ids = Array.isArray(state?.contributing_change_ids) ? state.contributing_change_ids : [];
+  const lastId = ids.length ? ids[ids.length - 1] : '';
+  if (lastId && Array.isArray(options?.changeLog)) {
+    const change = options.changeLog.find((entry) => entry?.id === lastId);
+    const date = String(change?.effective_date || '').slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(date)) return date;
+  }
+  const opened = String(state?.window_opened_date || '').slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(opened)) return opened;
+  return fallback;
 }
 
 // Apply a single change event to one route's state (pure function).
@@ -728,15 +753,13 @@ export function applyChangeToRoute(
   let state = routeState
     ? cloneRouteState(routeState)
     : createInitialRouteState(changeEvent);
-  const rounding = contractRoundingOptions(options);
+  const rounding = contractRoundingForDate(changeDate, options);
 
   state = applyWindowExpiration(state, changeDate, {
+    ...options,
     routeId: changeEvent.route_id,
-    changeLog: options.changeLog,
-    effectiveDeltas: options.effectiveDeltas,
     schoolCalendar,
     requireAcceptForStable: options.requireAcceptForStable === true,
-    ...rounding,
   });
 
   state.driver_name = changeEvent.driver_name?.trim() || null;
@@ -788,12 +811,10 @@ export function applyChangeToRoute(
       },
     ];
     return applyWindowExpiration(state, changeDate, {
+      ...options,
       routeId: changeEvent.route_id,
-      changeLog: options.changeLog,
-      effectiveDeltas: options.effectiveDeltas,
       schoolCalendar,
       requireAcceptForStable: options.requireAcceptForStable === true,
-      ...rounding,
     });
   }
 
@@ -843,27 +864,21 @@ export function applyChangeToRoute(
   // Art. 3.08(a)(8)(b): a 30+ minute decrease before October 1 is bump-eligible
   // on the determination date — expire immediately when the new window already ended.
   return applyWindowExpiration(state, changeDate, {
+    ...options,
     routeId: changeEvent.route_id,
-    changeLog: options.changeLog,
-    effectiveDeltas: options.effectiveDeltas,
     schoolCalendar,
     requireAcceptForStable: options.requireAcceptForStable === true,
-    ...rounding,
   });
 }
 
 // Expire windows across all routes as of a given date (no new change applied).
 export function applyAllWindowExpirations(routeStateMap, asOfDate, options = {}) {
-  const rounding = contractRoundingOptions(options);
   const updated = {};
   for (const [routeId, entry] of Object.entries(routeStateMap)) {
     updated[routeId] = applyWindowExpiration(entry, asOfDate, {
+      ...options,
       routeId,
-      changeLog: options.changeLog,
-      effectiveDeltas: options.effectiveDeltas,
-      schoolCalendar: options.schoolCalendar,
       requireAcceptForStable: options.requireAcceptForStable === true,
-      ...rounding,
     });
   }
   return updated;
@@ -966,7 +981,7 @@ export function applyPendingChanges(
     changeLog: options.changeLog,
     effectiveDeltas,
     requireAcceptForStable: options.requireAcceptForStable === true,
-    ...contractRoundingOptions(options),
+    ...contractMethodOptions(options),
   };
 
   for (const change of ordered) {
@@ -1090,7 +1105,7 @@ export function reconcileFinalizedStatusFlips(
           asOfDate,
           {
             changeLog,
-            ...contractRoundingOptions(options),
+            ...contractMethodOptions(options),
           }
         );
         next.review_history = [
@@ -1149,7 +1164,7 @@ export function reconcileFinalizedStatusFlips(
           asOfDate,
           {
             changeLog,
-            ...contractRoundingOptions(options),
+            ...contractMethodOptions(options),
           }
         );
         next.review_history = withAdminHistory(prior, historyNote);
@@ -1279,7 +1294,7 @@ export function rebuildRouteStateFromChangeLog(
       changeLog,
       effectiveDeltas,
       requireAcceptForStable: options.requireAcceptForStable === true,
-      ...contractRoundingOptions(options),
+      ...contractMethodOptions(options),
     };
     for (const change of base) {
       const effectiveDelta = effectiveDeltas.has(change.id)
@@ -1301,7 +1316,7 @@ export function rebuildRouteStateFromChangeLog(
     effectiveDeltas,
     schoolCalendar,
     requireAcceptForStable: options.requireAcceptForStable === true,
-    ...contractRoundingOptions(options),
+    ...contractMethodOptions(options),
   });
 
   if (!options.priorRouteState) {
@@ -1319,7 +1334,7 @@ export function rebuildRouteStateFromChangeLog(
         schoolCalendar,
         effectiveDeltas,
         asOfDate,
-        ...contractRoundingOptions(options),
+        ...contractMethodOptions(options),
       }
     ),
     changeLog,

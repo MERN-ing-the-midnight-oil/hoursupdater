@@ -167,7 +167,7 @@ describe('suggested contract time-changes', () => {
     assert.match(html, /Recorded/);
     assert.match(html, /8:30 AM/);
     assert.doesNotMatch(html, /Pat Office/);
-    assert.match(html, /written clock times/);
+    assert.match(html, /date ranges/);
     assertReadOnly(html);
   });
 
@@ -190,11 +190,11 @@ describe('suggested contract time-changes', () => {
         this.value = value;
       },
     };
-    assert.equal(localContractSnapChoice(storage, office), true);
+    assert.equal(localContractSnapChoice(storage, office), null);
     const followingOffice = suggestedContractItems([profile], {
       asOf: '2026-09-16',
       snap: office,
-      snapEnabled: true,
+      snapEnabled: null,
     });
     const written = suggestedContractItems([profile], {
       asOf: '2026-09-16',

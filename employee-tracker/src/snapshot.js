@@ -17,6 +17,8 @@ import {
 import {
   buildPayrollRoundingBreakdown,
   computeDeltaMinutes,
+  contractHoursModeForDate,
+  contractRoundingForDate,
   toDateString,
 } from '../../src/logic/timeUtils.js';
 import {
@@ -166,15 +168,21 @@ function payrollRoundedTotal(segments, rounding = {}) {
 // When contract-clock snap is on, the Change column uses the same snapped
 // daily total as Scheduled Hours — not exact wall-clock minute deltas.
 function applySnappedChangeColumnLabels(rows, rounding) {
-  if (rounding?.snapContractClocks !== true || !rows?.length) return;
+  if (!rows?.length) return;
+  if (!rows.some((row) => row?.kind === 'change' && contractHoursModeForDate(row.date, rounding) === 'snap')) {
+    return;
+  }
   for (let index = 1; index < rows.length; index += 1) {
     const row = rows[index];
-    if (row?.kind !== 'change') continue;
+    if (row?.kind !== 'change' || contractHoursModeForDate(row.date, rounding) !== 'snap') continue;
     const previous = payrollRoundedTotal(
       segmentsFromSchedule(rows[index - 1].schedule),
-      rounding
+      contractRoundingForDate(rows[index - 1]?.date, rounding)
     );
-    const current = payrollRoundedTotal(segmentsFromSchedule(row.schedule), rounding);
+    const current = payrollRoundedTotal(
+      segmentsFromSchedule(row.schedule),
+      contractRoundingForDate(row.date, rounding)
+    );
     const delta = current - previous;
     row.delta_minutes = delta;
     row.delta_label = formatSignedMinutes(delta);
@@ -757,12 +765,14 @@ export function buildEmployeeSnapshot({
   snapContractClocks,
   bidBumpUseSnappedTimes,
   contractSnapBreaks,
+  contractHoursMethodRanges,
 }) {
   const asOf = toDateString(asOfDate);
   const rounding =
     snapContractClocks === undefined &&
     bidBumpUseSnappedTimes === undefined &&
-    contractSnapBreaks === undefined
+    contractSnapBreaks === undefined &&
+    contractHoursMethodRanges === undefined
       ? {}
       : {
           ...(snapContractClocks === undefined
@@ -774,7 +784,16 @@ export function buildEmployeeSnapshot({
           ...(contractSnapBreaks === undefined
             ? {}
             : { contractSnapBreaks }),
+          ...(contractHoursMethodRanges === undefined
+            ? {}
+            : { contractHoursMethodRanges }),
         };
+  const latestChangeDate = (changeLog || [])
+    .filter((item) => !item?.type || item.type === 'CHANGE')
+    .map((item) => String(item.effective_date || '').slice(0, 10))
+    .filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date))
+    .sort()
+    .at(-1);
   const setup_complete = Boolean(profile && entry);
   const changes = changeLog
     .filter((item) => !item.type || item.type === 'CHANGE')
@@ -800,10 +819,11 @@ export function buildEmployeeSnapshot({
     });
 
   const schedule = describeSchedule(entry?.segments ?? {});
+  const standingRounding = contractRoundingForDate(latestChangeDate || asOf, rounding);
   const scheduledExact = entry
-    ? buildPayrollRoundingBreakdown(entry.segments, rounding)
+    ? buildPayrollRoundingBreakdown(entry.segments, standingRounding)
     : null;
-  const contractedMinutes = officialContractedMinutes(entry, rounding);
+  const contractedMinutes = officialContractedMinutes(entry, standingRounding);
   const window = entry ? buildWindowView(entry, calendar, asOf, rounding) : null;
   const schedule_history = buildScheduleHistory(
     changeLog,
@@ -813,12 +833,15 @@ export function buildEmployeeSnapshot({
   );
   annotateOpenCountdowns(schedule_history, changeLog, calendar, rounding);
   applySnappedChangeColumnLabels(schedule_history, rounding);
-  if (rounding.snapContractClocks === true) {
+  const snappedRows = schedule_history.some(
+    (row) => row?.kind === 'change' && contractHoursModeForDate(row.date, rounding) === 'snap'
+  );
+  if (snappedRows) {
     // Countdown minutes already used snap above; refresh Change · labels from
     // consecutive snapped Scheduled Hours, then rebuild cumulative labels from
     // those row deltas so hover copy matches the column.
     for (const row of schedule_history) {
-      if (row?.kind !== 'change') continue;
+      if (row?.kind !== 'change' || contractHoursModeForDate(row.date, rounding) !== 'snap') continue;
       if (row.change_ids?.length > 1) {
         // One snapped total for the whole same-day edit; attribute it to the
         // last change id so cumulative sums still advance once per row.
