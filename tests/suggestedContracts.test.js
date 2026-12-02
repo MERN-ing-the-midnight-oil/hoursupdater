@@ -60,7 +60,9 @@ function assertReadOnly(html) {
   assert.doesNotMatch(html, /<select/i);
   assert.doesNotMatch(html, /contenteditable/i);
   assert.doesNotMatch(html, /<a\b/i);
-  assert.match(html, /does not change anything/);
+  assert.match(html, /teamster union rules/);
+  assert.match(html, /Snap contract times off/);
+  assert.match(html, /Snap Contract times on/);
 }
 
 describe('suggested contract time-changes', () => {

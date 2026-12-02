@@ -250,10 +250,10 @@ export function suggestedContractsHtml(profiles, options = {}) {
       : `${items.length} contract time-changes`;
   const summary = items.length
     ? waiting.length
-      ? `${countLabel}, newest first. ${waiting.length} still waiting for the office to record ${
+      ? `${countLabel}. ${waiting.length} still waiting for the office to record ${
           waiting.length === 1 ? 'it' : 'them'
         }.`
-      : `${countLabel}, newest first.`
+      : `${countLabel}.`
     : '';
   const cards = items.length
     ? items.map((item) => cardHtml(item, snapOptions)).join('')
@@ -263,7 +263,7 @@ export function suggestedContractsHtml(profiles, options = {}) {
           : 'No suggested contract time-changes yet.'
       )}</p>`;
   return `<p class="lead">${escapeHtml(
-    'Every suggested contract time-change from the office clock record. These are the hours the Teamster rules say should become the contract, go up for bid, or be bump-eligible. The office records a change before those hours are the legal contracted schedule. This list does not change anything.'
+    'This app calculates all the contract hour changes that should occur due to the real changes made by routing. It should follow the teamster union rules. "Snap contract times off" and "Snap Contract times on" can give different results.'
   )}</p>
     <p class="hint">${escapeHtml(snapHint)}</p>
     ${summary ? `<p class="hint">${escapeHtml(summary)}</p>` : ''}
