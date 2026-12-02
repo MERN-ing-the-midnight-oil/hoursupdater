@@ -30250,25 +30250,26 @@ function matchesContractSearch(item, query) {
   const driver = String(item?.driverName || "").toLowerCase();
   return route.includes(folded) || driver.includes(raw) || compactSearch(driver).includes(folded);
 }
-function contractHoursDecimal(times) {
-  let total = 0;
-  let any = false;
+function contractHoursDecimal(times, snapOptions = {}) {
+  const segments = {};
   for (const key of ["AM", "MIDDAY", "PM"]) {
-    const parts = splitSegmentRange(times?.[key]);
-    if (!parts) continue;
-    any = true;
-    total += parts.duration_minutes;
+    const text = String(times?.[key] || "").trim();
+    if (text) segments[key] = text;
   }
-  if (!any) return "";
-  return (total / 60).toFixed(2);
+  if (!Object.keys(segments).length) return "";
+  const minutes = buildPayrollRoundingBreakdown(segments, {
+    snapContractClocks: snapOptions.snapContractClocks === true,
+    ...snapOptions.contractSnapBreaks ? { contractSnapBreaks: snapOptions.contractSnapBreaks } : {}
+  }).payroll_rounded_total_minutes;
+  return (minutes / 60).toFixed(2);
 }
-function hoursLine(item) {
+function hoursLine(item, snapOptions) {
   const ranges = item.timesLabel || "No clock times";
-  const decimal = contractHoursDecimal(item.times);
+  const decimal = contractHoursDecimal(item.times, snapOptions);
   if (!decimal) return escapeHtml(ranges);
   return `<strong>${escapeHtml(decimal)}</strong> ${escapeHtml(ranges)}`;
 }
-function cardHtml(item) {
+function cardHtml(item, snapOptions) {
   const status = suggestionStatusLabel(item);
   const driver = item.driverName ? `<p class="coming-driver">${escapeHtml(item.driverName)}</p>` : "";
   const rule = String(item.reasonLabel || item.outcomeLabel || "").trim();
@@ -30279,14 +30280,15 @@ function cardHtml(item) {
     <p class="coming-kicker">${escapeHtml(status)}</p>
     <h2>${escapeHtml(`Route ${item.routeName || "Route"}`)}</h2>
     ${driver}
-    <p><span class="route-result-kicker">New contract hours</span> ${hoursLine(item)}</p>
+    <p><span class="route-result-kicker">New contract hours</span> ${hoursLine(item, snapOptions)}</p>
     <p><span class="route-result-kicker">Calculated effective</span> ${escapeHtml(prettyDate2(item.becomesOn))}</p>
     <p><span class="route-result-kicker">Rules used:</span> ${escapeHtml(rules)}</p>
     ${logicLine}
   </article>`;
 }
 function suggestedContractsHtml(profiles2, options = {}) {
-  const snapOn = viewContractSnapOptions(options.snap, options.snapEnabled).snapContractClocks === true;
+  const snapOptions = viewContractSnapOptions(options.snap, options.snapEnabled);
+  const snapOn = snapOptions.snapContractClocks === true;
   const all = suggestedContractItems(profiles2, options);
   const query = String(options.query || "");
   const items = all.filter((item) => matchesContractSearch(item, query));
@@ -30294,7 +30296,7 @@ function suggestedContractsHtml(profiles2, options = {}) {
   const waiting = items.filter((item) => !item.accepted && !item.resolved);
   const countLabel = query.trim() ? `${items.length} of ${all.length}` : items.length === 1 ? "1 contract time-change" : `${items.length} contract time-changes`;
   const summary = items.length ? waiting.length ? `${countLabel}, newest first. ${waiting.length} still waiting for the office to record ${waiting.length === 1 ? "it" : "them"}.` : `${countLabel}, newest first.` : "";
-  const cards = items.length ? items.map(cardHtml).join("") : `<p class="empty">${escapeHtml(
+  const cards = items.length ? items.map((item) => cardHtml(item, snapOptions)).join("") : `<p class="empty">${escapeHtml(
     query.trim() ? "No contract time-changes match that route or name." : "No suggested contract time-changes yet."
   )}</p>`;
   return `<p class="lead">${escapeHtml(

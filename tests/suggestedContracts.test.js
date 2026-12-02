@@ -93,7 +93,14 @@ describe('suggested contract time-changes', () => {
     assert.match(html, /<strong>5\.25<\/strong>/);
     assert.equal(
       contractHoursDecimal({ AM: '6:50-8:40', MIDDAY: null, PM: '14:10-16:25' }),
-      '4.08'
+      '4.00'
+    );
+    assert.equal(
+      contractHoursDecimal(
+        { AM: '6:50-8:40', MIDDAY: null, PM: '14:10-16:25' },
+        { snapContractClocks: true }
+      ),
+      '4.25'
     );
     assert.match(html, /Calculated effective/);
     assert.match(html, /Rules used:/);
