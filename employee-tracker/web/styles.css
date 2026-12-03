@@ -61,6 +61,13 @@ body.is-open .fine { display: none; }
   text-transform: uppercase;
 }
 
+.legal-name {
+  margin: 0 0 0.15rem;
+  color: var(--accent);
+  font-size: 1rem;
+  font-weight: 700;
+}
+
 h1, h2, h3 {
   font-family: var(--font-display);
   font-weight: 600;
