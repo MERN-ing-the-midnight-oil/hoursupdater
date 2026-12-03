@@ -952,14 +952,14 @@ var require_mode = __commonJS({
     exports.MIXED = {
       bit: -1
     };
-    exports.getCharCountIndicator = function getCharCountIndicator(mode2, version5) {
-      if (!mode2.ccBits) throw new Error("Invalid mode: " + mode2);
+    exports.getCharCountIndicator = function getCharCountIndicator(mode, version5) {
+      if (!mode.ccBits) throw new Error("Invalid mode: " + mode);
       if (!VersionCheck.isValid(version5)) {
         throw new Error("Invalid version: " + version5);
       }
-      if (version5 >= 1 && version5 < 10) return mode2.ccBits[0];
-      else if (version5 < 27) return mode2.ccBits[1];
-      return mode2.ccBits[2];
+      if (version5 >= 1 && version5 < 10) return mode.ccBits[0];
+      else if (version5 < 27) return mode.ccBits[1];
+      return mode.ccBits[2];
     };
     exports.getBestModeForData = function getBestModeForData(dataStr) {
       if (Regex.testNumeric(dataStr)) return exports.NUMERIC;
@@ -967,12 +967,12 @@ var require_mode = __commonJS({
       else if (Regex.testKanji(dataStr)) return exports.KANJI;
       else return exports.BYTE;
     };
-    exports.toString = function toString(mode2) {
-      if (mode2 && mode2.id) return mode2.id;
+    exports.toString = function toString(mode) {
+      if (mode && mode.id) return mode.id;
       throw new Error("Invalid mode");
     };
-    exports.isValid = function isValid(mode2) {
-      return mode2 && mode2.bit && mode2.ccBits;
+    exports.isValid = function isValid(mode) {
+      return mode && mode.bit && mode.ccBits;
     };
     function fromString(string) {
       if (typeof string !== "string") {
@@ -1015,16 +1015,16 @@ var require_version = __commonJS({
     var VersionCheck = require_version_check();
     var G18 = 1 << 12 | 1 << 11 | 1 << 10 | 1 << 9 | 1 << 8 | 1 << 5 | 1 << 2 | 1 << 0;
     var G18_BCH = Utils.getBCHDigit(G18);
-    function getBestVersionForDataLength(mode2, length, errorCorrectionLevel) {
+    function getBestVersionForDataLength(mode, length, errorCorrectionLevel) {
       for (let currentVersion = 1; currentVersion <= 40; currentVersion++) {
-        if (length <= exports.getCapacity(currentVersion, errorCorrectionLevel, mode2)) {
+        if (length <= exports.getCapacity(currentVersion, errorCorrectionLevel, mode)) {
           return currentVersion;
         }
       }
       return void 0;
     }
-    function getReservedBitsCount(mode2, version5) {
-      return Mode.getCharCountIndicator(mode2, version5) + 4;
+    function getReservedBitsCount(mode, version5) {
+      return Mode.getCharCountIndicator(mode, version5) + 4;
     }
     function getTotalBitsFromDataArray(segments, version5) {
       let totalBits = 0;
@@ -1049,17 +1049,17 @@ var require_version = __commonJS({
       }
       return defaultValue;
     };
-    exports.getCapacity = function getCapacity(version5, errorCorrectionLevel, mode2) {
+    exports.getCapacity = function getCapacity(version5, errorCorrectionLevel, mode) {
       if (!VersionCheck.isValid(version5)) {
         throw new Error("Invalid QR Code version");
       }
-      if (typeof mode2 === "undefined") mode2 = Mode.BYTE;
+      if (typeof mode === "undefined") mode = Mode.BYTE;
       const totalCodewords = Utils.getSymbolTotalCodewords(version5);
       const ecTotalCodewords = ECCode.getTotalCodewordsCount(version5, errorCorrectionLevel);
       const dataTotalCodewordsBits = (totalCodewords - ecTotalCodewords) * 8;
-      if (mode2 === Mode.MIXED) return dataTotalCodewordsBits;
-      const usableBits = dataTotalCodewordsBits - getReservedBitsCount(mode2, version5);
-      switch (mode2) {
+      if (mode === Mode.MIXED) return dataTotalCodewordsBits;
+      const usableBits = dataTotalCodewordsBits - getReservedBitsCount(mode, version5);
+      switch (mode) {
         case Mode.NUMERIC:
           return Math.floor(usableBits / 10 * 3);
         case Mode.ALPHANUMERIC:
@@ -1416,14 +1416,14 @@ var require_segments = __commonJS({
     function getStringByteLength(str) {
       return unescape(encodeURIComponent(str)).length;
     }
-    function getSegments(regex, mode2, str) {
+    function getSegments(regex, mode, str) {
       const segments = [];
       let result;
       while ((result = regex.exec(str)) !== null) {
         segments.push({
           data: result[0],
           index: result.index,
-          mode: mode2,
+          mode,
           length: result[0].length
         });
       }
@@ -1452,8 +1452,8 @@ var require_segments = __commonJS({
         };
       });
     }
-    function getSegmentBitsLength(length, mode2) {
-      switch (mode2) {
+    function getSegmentBitsLength(length, mode) {
+      switch (mode) {
         case Mode.NUMERIC:
           return NumericData.getBitsLength(length);
         case Mode.ALPHANUMERIC:
@@ -1539,16 +1539,16 @@ var require_segments = __commonJS({
       return { map: graph, table };
     }
     function buildSingleSegment(data, modesHint) {
-      let mode2;
+      let mode;
       const bestMode = Mode.getBestModeForData(data);
-      mode2 = Mode.from(modesHint, bestMode);
-      if (mode2 !== Mode.BYTE && mode2.bit < bestMode.bit) {
-        throw new Error('"' + data + '" cannot be encoded with mode ' + Mode.toString(mode2) + ".\n Suggested mode is: " + Mode.toString(bestMode));
+      mode = Mode.from(modesHint, bestMode);
+      if (mode !== Mode.BYTE && mode.bit < bestMode.bit) {
+        throw new Error('"' + data + '" cannot be encoded with mode ' + Mode.toString(mode) + ".\n Suggested mode is: " + Mode.toString(bestMode));
       }
-      if (mode2 === Mode.KANJI && !Utils.isKanjiModeEnabled()) {
-        mode2 = Mode.BYTE;
+      if (mode === Mode.KANJI && !Utils.isKanjiModeEnabled()) {
+        mode = Mode.BYTE;
       }
-      switch (mode2) {
+      switch (mode) {
         case Mode.NUMERIC:
           return new NumericData(data);
         case Mode.ALPHANUMERIC:
@@ -22310,6 +22310,43 @@ function scheduleDateForMath(value, anchor) {
   if (/^\d{4}-\d{2}-\d{2}$/.test(String(anchor ?? ""))) return anchor;
   return toDateString(/* @__PURE__ */ new Date());
 }
+function normalizeContractHoursMethodRanges(value) {
+  if (!Array.isArray(value)) return [];
+  const ranges = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object") continue;
+    const from = String(item.from || "").slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from)) continue;
+    const toText = String(item.to || "").slice(0, 10);
+    const to = /^\d{4}-\d{2}-\d{2}$/.test(toText) ? toText : "";
+    if (to && to < from) continue;
+    const mode = item.mode === "round" || item.mode === "snap" ? item.mode : "";
+    if (!mode) continue;
+    ranges.push({ from, to, mode });
+  }
+  ranges.sort((a, b) => a.from.localeCompare(b.from) || String(a.to).localeCompare(String(b.to)));
+  return ranges;
+}
+function contractHoursModeForDate(date, options = {}) {
+  const day = String(date || "").slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(day)) {
+    const match = normalizeContractHoursMethodRanges(options.contractHoursMethodRanges).find((range) => {
+      if (day < range.from) return false;
+      if (range.to && day > range.to) return false;
+      return true;
+    });
+    if (match) return match.mode;
+  }
+  return options.snapContractClocks === true ? "snap" : "round";
+}
+function contractRoundingForDate(date, options = {}) {
+  const snap = contractHoursModeForDate(date, options) === "snap";
+  return {
+    snapContractClocks: snap,
+    bidBumpUseSnappedTimes: snap && options.bidBumpUseSnappedTimes === true,
+    ...snap ? { contractSnapBreaks: normalizeContractSnapBreaks(options.contractSnapBreaks) } : {}
+  };
+}
 function toDateString(value) {
   if (value instanceof Date) {
     return value.toISOString().slice(0, 10);
@@ -22586,11 +22623,7 @@ var EARLY_RELEASE_SCHOOL_CLOCKS = Object.freeze({
   SUN: "11:55",
   WK: "11:55"
 });
-var EARLY_RELEASE_EXTRA_DAYS = Object.freeze([
-  Object.freeze({ date: "2026-11-25", label: "Day before Thanksgiving" }),
-  Object.freeze({ date: "2027-06-11", label: "" })
-]);
-var EARLY_RELEASE_EXTRA_DATES = EARLY_RELEASE_EXTRA_DAYS.map((day) => day.date);
+var EARLY_RELEASE_EXTRA_DATES = ["2027-06-11"];
 
 // src/logic/schoolYear.js
 var LABEL_MAX = 80;
@@ -22676,7 +22709,7 @@ function builtinSchoolYear() {
     holidays: BELLINGHAM_2026_2027_INPUT.holidays,
     breaks: BELLINGHAM_2026_2027_INPUT.breaks,
     no_school: [],
-    early_release: EARLY_RELEASE_EXTRA_DAYS.map((day) => ({ date: day.date, label: day.label })),
+    early_release: EARLY_RELEASE_EXTRA_DATES.map((date) => ({ date, label: "" })),
     early_release_thursdays: true
   });
   if (!year) throw new Error("The built-in school year is unreadable.");
@@ -23436,6 +23469,12 @@ function contractRoundingOptions(options = {}) {
     ...snapContractClocks ? { contractSnapBreaks: normalizeContractSnapBreaks(options.contractSnapBreaks) } : {}
   };
 }
+function contractMethodOptions(options = {}) {
+  return {
+    ...contractRoundingOptions(options),
+    ...options.contractHoursMethodRanges ? { contractHoursMethodRanges: options.contractHoursMethodRanges } : {}
+  };
+}
 function driftDeltaForChange(changeEvent, segmentsAfter, deltaOverride, options = {}) {
   const adminOverride = typeof deltaOverride === "number" && deltaOverride !== changeEvent.delta_minutes;
   if (adminOverride) return deltaOverride;
@@ -23613,7 +23652,7 @@ function applyWindowExpiration(routeState, asOfDate, options = {}) {
   }
   const state = cloneRouteState(routeState);
   const exactDrift = state.cumulative_drift_minutes;
-  const rounding = contractRoundingOptions(options);
+  const rounding = contractRoundingForDate(windowMethodDate(state, options, asOfDate), options);
   const payrollBreakdown = buildPayrollRoundingBreakdown(state.segments, rounding);
   const payrollRoundedTotal2 = payrollBreakdown.payroll_rounded_total_minutes;
   const forcedOctober1 = state.window_rule === "forced_october_1_contract";
@@ -23846,22 +23885,32 @@ function buildSeparateCountdownReport(state, side, options) {
     before_segments: before,
     after_segments: { ...state.segments },
     contributing_changes,
-    ...contractRoundingOptions(options)
+    ...contractRoundingForDate(side.opened_date, options)
   });
   return { ...report, separate_countdown: true };
+}
+function windowMethodDate(state, options, fallback) {
+  const ids = Array.isArray(state?.contributing_change_ids) ? state.contributing_change_ids : [];
+  const lastId = ids.length ? ids[ids.length - 1] : "";
+  if (lastId && Array.isArray(options?.changeLog)) {
+    const change = options.changeLog.find((entry) => entry?.id === lastId);
+    const date = String(change?.effective_date || "").slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(date)) return date;
+  }
+  const opened = String(state?.window_opened_date || "").slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(opened)) return opened;
+  return fallback;
 }
 function applyChangeToRoute(routeState, changeEvent, schoolCalendar, asOfDate = changeEvent.effective_date, deltaOverride = void 0, options = {}) {
   const changeDate = toDateString(asOfDate);
   const isFirstEvent = !routeState;
   let state = routeState ? cloneRouteState(routeState) : createInitialRouteState(changeEvent);
-  const rounding = contractRoundingOptions(options);
+  const rounding = contractRoundingForDate(changeDate, options);
   state = applyWindowExpiration(state, changeDate, {
+    ...options,
     routeId: changeEvent.route_id,
-    changeLog: options.changeLog,
-    effectiveDeltas: options.effectiveDeltas,
     schoolCalendar,
-    requireAcceptForStable: options.requireAcceptForStable === true,
-    ...rounding
+    requireAcceptForStable: options.requireAcceptForStable === true
   });
   state.driver_name = changeEvent.driver_name?.trim() || null;
   if (changeEvent.driver_id) {
@@ -23898,12 +23947,10 @@ function applyChangeToRoute(routeState, changeEvent, schoolCalendar, asOfDate = 
       }
     ];
     return applyWindowExpiration(state, changeDate, {
+      ...options,
       routeId: changeEvent.route_id,
-      changeLog: options.changeLog,
-      effectiveDeltas: options.effectiveDeltas,
       schoolCalendar,
-      requireAcceptForStable: options.requireAcceptForStable === true,
-      ...rounding
+      requireAcceptForStable: options.requireAcceptForStable === true
     });
   }
   if (hasOpenAccumulationWindow(state, changeDate)) {
@@ -23940,25 +23987,19 @@ function applyChangeToRoute(routeState, changeEvent, schoolCalendar, asOfDate = 
   state.window_expires_date = plan.window_expires_date;
   state.window_rule = plan.rule;
   return applyWindowExpiration(state, changeDate, {
+    ...options,
     routeId: changeEvent.route_id,
-    changeLog: options.changeLog,
-    effectiveDeltas: options.effectiveDeltas,
     schoolCalendar,
-    requireAcceptForStable: options.requireAcceptForStable === true,
-    ...rounding
+    requireAcceptForStable: options.requireAcceptForStable === true
   });
 }
 function applyAllWindowExpirations(routeStateMap, asOfDate, options = {}) {
-  const rounding = contractRoundingOptions(options);
   const updated = {};
   for (const [routeId, entry] of Object.entries(routeStateMap)) {
     updated[routeId] = applyWindowExpiration(entry, asOfDate, {
+      ...options,
       routeId,
-      changeLog: options.changeLog,
-      effectiveDeltas: options.effectiveDeltas,
-      schoolCalendar: options.schoolCalendar,
-      requireAcceptForStable: options.requireAcceptForStable === true,
-      ...rounding
+      requireAcceptForStable: options.requireAcceptForStable === true
     });
   }
   return updated;
@@ -24020,7 +24061,7 @@ function applyPendingChanges(routeState, pendingChanges, schoolCalendar, effecti
     changeLog: options.changeLog,
     effectiveDeltas,
     requireAcceptForStable: options.requireAcceptForStable === true,
-    ...contractRoundingOptions(options)
+    ...contractMethodOptions(options)
   };
   for (const change of ordered) {
     const delta = effectiveDeltas.has(change.id) ? effectiveDeltas.get(change.id) : change.delta_minutes;
@@ -24115,7 +24156,7 @@ function reconcileFinalizedStatusFlips(priorRouteState, computedRouteState, chan
           asOfDate,
           {
             changeLog,
-            ...contractRoundingOptions(options)
+            ...contractMethodOptions(options)
           }
         );
         next.review_history = [
@@ -24158,7 +24199,7 @@ function reconcileFinalizedStatusFlips(priorRouteState, computedRouteState, chan
           asOfDate,
           {
             changeLog,
-            ...contractRoundingOptions(options)
+            ...contractMethodOptions(options)
           }
         );
         next.review_history = withAdminHistory(prior, historyNote);
@@ -24243,7 +24284,7 @@ function rebuildRouteStateFromChangeLog(changeLog, initialState = {}, schoolCale
       changeLog,
       effectiveDeltas,
       requireAcceptForStable: options.requireAcceptForStable === true,
-      ...contractRoundingOptions(options)
+      ...contractMethodOptions(options)
     };
     for (const change of base) {
       const effectiveDelta = effectiveDeltas.has(change.id) ? effectiveDeltas.get(change.id) : change.delta_minutes;
@@ -24262,7 +24303,7 @@ function rebuildRouteStateFromChangeLog(changeLog, initialState = {}, schoolCale
     effectiveDeltas,
     schoolCalendar,
     requireAcceptForStable: options.requireAcceptForStable === true,
-    ...contractRoundingOptions(options)
+    ...contractMethodOptions(options)
   });
   if (!options.priorRouteState) {
     return applyResolvedDrivers(computed, changeLog, asOfDate);
@@ -24278,7 +24319,7 @@ function rebuildRouteStateFromChangeLog(changeLog, initialState = {}, schoolCale
         schoolCalendar,
         effectiveDeltas,
         asOfDate,
-        ...contractRoundingOptions(options)
+        ...contractMethodOptions(options)
       }
     ),
     changeLog,
@@ -24848,15 +24889,21 @@ function payrollRoundedTotal(segments, rounding = {}) {
   return buildPayrollRoundingBreakdown(segments || {}, rounding).payroll_rounded_total_minutes;
 }
 function applySnappedChangeColumnLabels(rows, rounding) {
-  if (rounding?.snapContractClocks !== true || !rows?.length) return;
+  if (!rows?.length) return;
+  if (!rows.some((row) => row?.kind === "change" && contractHoursModeForDate(row.date, rounding) === "snap")) {
+    return;
+  }
   for (let index = 1; index < rows.length; index += 1) {
     const row = rows[index];
-    if (row?.kind !== "change") continue;
+    if (row?.kind !== "change" || contractHoursModeForDate(row.date, rounding) !== "snap") continue;
     const previous = payrollRoundedTotal(
       segmentsFromSchedule(rows[index - 1].schedule),
-      rounding
+      contractRoundingForDate(rows[index - 1]?.date, rounding)
     );
-    const current = payrollRoundedTotal(segmentsFromSchedule(row.schedule), rounding);
+    const current = payrollRoundedTotal(
+      segmentsFromSchedule(row.schedule),
+      contractRoundingForDate(row.date, rounding)
+    );
     const delta = current - previous;
     row.delta_minutes = delta;
     row.delta_label = formatSignedMinutes(delta);
@@ -25311,14 +25358,17 @@ function buildEmployeeSnapshot({
   calendarSource,
   snapContractClocks,
   bidBumpUseSnappedTimes,
-  contractSnapBreaks
+  contractSnapBreaks,
+  contractHoursMethodRanges
 }) {
   const asOf = toDateString(asOfDate);
-  const rounding = snapContractClocks === void 0 && bidBumpUseSnappedTimes === void 0 && contractSnapBreaks === void 0 ? {} : {
+  const rounding = snapContractClocks === void 0 && bidBumpUseSnappedTimes === void 0 && contractSnapBreaks === void 0 && contractHoursMethodRanges === void 0 ? {} : {
     ...snapContractClocks === void 0 ? {} : { snapContractClocks: snapContractClocks === true },
     ...bidBumpUseSnappedTimes === void 0 ? {} : { bidBumpUseSnappedTimes: bidBumpUseSnappedTimes === true },
-    ...contractSnapBreaks === void 0 ? {} : { contractSnapBreaks }
+    ...contractSnapBreaks === void 0 ? {} : { contractSnapBreaks },
+    ...contractHoursMethodRanges === void 0 ? {} : { contractHoursMethodRanges }
   };
+  const latestChangeDate = (changeLog || []).filter((item) => !item?.type || item.type === "CHANGE").map((item) => String(item.effective_date || "").slice(0, 10)).filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date)).sort().at(-1);
   const setup_complete = Boolean(profile && entry);
   const changes = changeLog.filter((item) => !item.type || item.type === "CHANGE").map((change) => ({
     id: change.id,
@@ -25340,8 +25390,9 @@ function buildEmployeeSnapshot({
     return String(b.submitted_at).localeCompare(String(a.submitted_at));
   });
   const schedule = describeSchedule(entry?.segments ?? {});
-  const scheduledExact = entry ? buildPayrollRoundingBreakdown(entry.segments, rounding) : null;
-  const contractedMinutes = officialContractedMinutes(entry, rounding);
+  const standingRounding = contractRoundingForDate(latestChangeDate || asOf, rounding);
+  const scheduledExact = entry ? buildPayrollRoundingBreakdown(entry.segments, standingRounding) : null;
+  const contractedMinutes = officialContractedMinutes(entry, standingRounding);
   const window2 = entry ? buildWindowView(entry, calendar, asOf, rounding) : null;
   const schedule_history = buildScheduleHistory(
     changeLog,
@@ -25351,9 +25402,12 @@ function buildEmployeeSnapshot({
   );
   annotateOpenCountdowns(schedule_history, changeLog, calendar, rounding);
   applySnappedChangeColumnLabels(schedule_history, rounding);
-  if (rounding.snapContractClocks === true) {
+  const snappedRows = schedule_history.some(
+    (row) => row?.kind === "change" && contractHoursModeForDate(row.date, rounding) === "snap"
+  );
+  if (snappedRows) {
     for (const row of schedule_history) {
-      if (row?.kind !== "change") continue;
+      if (row?.kind !== "change" || contractHoursModeForDate(row.date, rounding) !== "snap") continue;
       if (row.change_ids?.length > 1) {
         row.delta_by_id = Object.fromEntries(
           row.change_ids.map((id) => [id, id === row.change_id ? row.delta_minutes : 0])
@@ -25526,16 +25580,6 @@ function groupCalendarByMonth(calendar) {
 }
 
 // office-tracker/src/assignments.js
-function sameDriver(a, b) {
-  const left = String(a ?? "").trim().toLowerCase();
-  const right = String(b ?? "").trim().toLowerCase();
-  return Boolean(left) && left === right;
-}
-function dayBefore(iso) {
-  const [year, month, day] = String(iso).split("-").map(Number);
-  const date = new Date(Date.UTC(year, month - 1, day - 1));
-  return date.toISOString().slice(0, 10);
-}
 function routeAssignments(profile) {
   if (Array.isArray(profile?.assignments) && profile.assignments.length) {
     return profile.assignments.filter((item) => String(item?.driver_name ?? "").trim() && item.from).map((item) => ({
@@ -25552,86 +25596,6 @@ function routeAssignments(profile) {
 function assignmentOnDate(profile, date) {
   const iso = String(date || "");
   return [...routeAssignments(profile)].reverse().find((item) => item.from <= iso && (!item.until || iso < item.until)) || null;
-}
-function driverForDate(profile, date) {
-  return assignmentOnDate(profile, date)?.driver_name || String(profile?.driver_name ?? "").trim();
-}
-function isSeed(event) {
-  return event?.delta_minutes === 0 && event?.previous_time === event?.new_time;
-}
-function orderedLog(changeLog) {
-  return [...changeLog ?? []].sort((a, b) => {
-    const byDate = String(a.effective_date).localeCompare(String(b.effective_date));
-    if (byDate !== 0) return byDate;
-    return String(a.submitted_at).localeCompare(String(b.submitted_at));
-  });
-}
-function scheduleBefore(changeLog, date) {
-  const running = { AM: null, MIDDAY: null, PM: null };
-  for (const event of orderedLog(changeLog)) {
-    if (String(event.effective_date) >= date) break;
-    if (event.segment) running[event.segment] = event.new_time;
-  }
-  return running;
-}
-function inStint(date, stint) {
-  return date >= stint.from && (!stint.until || date < stint.until);
-}
-function slicesForDriver(profile, driverName) {
-  const stints = routeAssignments(profile).filter(
-    (item) => sameDriver(item.driver_name, driverName)
-  );
-  const slices = [];
-  const log = orderedLog(profile?.changeLog);
-  for (const stint of stints) {
-    if (stint.until && stint.until <= stint.from) continue;
-    const routeStarted = String(profile.start_date || stint.from);
-    const startedHere = stint.from <= routeStarted;
-    const during = log.filter((event) => inStint(String(event.effective_date), stint));
-    let changeLog;
-    let startDate;
-    if (startedHere) {
-      changeLog = during;
-      startDate = routeStarted;
-    } else {
-      const inherited = scheduleBefore(log, stint.from);
-      const seeds = ["AM", "MIDDAY", "PM"].filter((segment) => inherited[segment]).map((segment, index) => ({
-        id: `${profile.id || "route"}-${stint.from}-start-${segment.toLowerCase()}`,
-        route_id: EMPLOYEE_ROUTE_ID,
-        driver_name: stint.driver_name,
-        driver_id: null,
-        segment,
-        submitted_at: `${stint.from}T12:00:00.${String(index).padStart(3, "0")}Z`,
-        effective_date: stint.from,
-        previous_time: inherited[segment],
-        new_time: inherited[segment],
-        computed_delta_minutes: 0,
-        delta_minutes: 0,
-        routing_adjustment: null,
-        reason_category: "OTHER",
-        note: "Starting schedule",
-        entered_by: ""
-      }));
-      changeLog = [...seeds, ...during.filter((event) => !isSeed(event))];
-      startDate = stint.from;
-    }
-    if (!changeLog.length) continue;
-    slices.push({
-      profile: {
-        ...profile,
-        driver_name: stint.driver_name,
-        start_date: startDate,
-        changeLog,
-        assignments: [{ ...stint }]
-      },
-      assignment: {
-        from: stint.from,
-        until: stint.until,
-        routeStarted
-      }
-    });
-  }
-  return slices;
 }
 
 // office-tracker/src/historyMarkup.js
@@ -26360,6 +26324,7 @@ function suggestionFromHistoryRow({
   acceptance = null,
   snapContractClocks = false,
   contractSnapBreaks,
+  contractHoursMethodRanges,
   windowRule = "",
   openedDate = ""
 } = {}) {
@@ -26370,7 +26335,7 @@ function suggestionFromHistoryRow({
   if (!changeId || !becomesOn2) return null;
   const today = toDateString(asOf || /* @__PURE__ */ new Date());
   const times = snapSuggestionTimes(scheduleTimes(row), {
-    snapContractClocks,
+    snapContractClocks: contractHoursModeForDate(row.date, { snapContractClocks, contractHoursMethodRanges }) === "snap",
     contractSnapBreaks
   });
   const accepted = Boolean(acceptance);
@@ -27428,8 +27393,8 @@ function blockedStampLabel(parts) {
   if (parts.illegible) return "unknown";
   return null;
 }
-function snapRoundedForRow(row, breaks, defaultYear, mode2) {
-  const hoursMode = normalizeTimesheetHoursMode(mode2);
+function snapRoundedForRow(row, breaks, defaultYear, mode) {
+  const hoursMode = normalizeTimesheetHoursMode(mode);
   const year = defaultYear ?? inferDefaultYear(null);
   const outRaw = String(row?.clock_out_raw ?? "").trim();
   const inRaw = String(row?.clock_in_raw ?? "").trim();
@@ -27465,10 +27430,10 @@ function snapRoundedForRow(row, breaks, defaultYear, mode2) {
 function stampPresent(raw) {
   return Boolean(String(raw ?? "").trim());
 }
-function snapsForCardRows(rows, breaks, defaultYear, mode2) {
+function snapsForCardRows(rows, breaks, defaultYear, mode) {
   const list = Array.isArray(rows) ? rows : [];
   const snaps = list.map((row, index) => ({
-    ...snapRoundedForRow(row, breaks, defaultYear, mode2),
+    ...snapRoundedForRow(row, breaks, defaultYear, mode),
     spanOwner: index
   }));
   let pending = -1;
@@ -27504,7 +27469,7 @@ function snapsForCardRows(rows, breaks, defaultYear, mode2) {
       { clock_out_raw: outRaw, clock_in_raw: inRaw },
       breaks,
       defaultYear,
-      mode2
+      mode
     );
     snaps[pending] = {
       ...snaps[pending],
@@ -27539,11 +27504,11 @@ function roundHours(value) {
 function splitTotHoursIntoRegOt(rowLists, options = {}) {
   const breaks = options.breaks;
   const year = options.defaultYear ?? inferDefaultYear(null);
-  const mode2 = options.mode;
+  const mode = options.mode;
   const lists = (Array.isArray(rowLists) ? rowLists : []).filter(Array.isArray);
   const ready = [];
   for (const rows of lists) {
-    const snaps = snapsForCardRows(rows, breaks, year, mode2);
+    const snaps = snapsForCardRows(rows, breaks, year, mode);
     for (let index = 0; index < rows.length; index += 1) {
       const row = rows[index];
       if (!row || typeof row !== "object") continue;
@@ -29688,11 +29653,6 @@ function viewCalendar() {
     last_day: pack.last_day
   };
 }
-function heldLabel(assignment) {
-  if (!assignment?.from) return "";
-  if (!assignment.until) return `Since ${prettyDate2(assignment.from)}`;
-  return `${prettyDate2(assignment.from)} \u2013 ${prettyDate2(dayBefore(assignment.until))}`;
-}
 var RUNS2 = [
   { id: "AM", label: "AM" },
   { id: "MIDDAY", label: "Midday" },
@@ -29850,56 +29810,6 @@ function historyBlock(snapshot, snapOptions) {
     asOf
   })}</div>`;
 }
-function sectionsForDriver(profiles2, driverName, snapOptions) {
-  const name = String(driverName ?? "").trim();
-  if (!name) return null;
-  const pieces = [];
-  for (const profile of profiles2 ?? []) {
-    pieces.push(...slicesForDriver(profile, name));
-  }
-  pieces.sort(
-    (a, b) => a.assignment.from.localeCompare(b.assignment.from) || compareRouteNumbers2(a.profile.name, b.profile.name)
-  );
-  if (!pieces.length) return null;
-  const asOf = getAsOfDate(pieces[0].profile);
-  const sections = pieces.map((piece) => {
-    const snapshotAsOf = piece.assignment.until && piece.assignment.until <= asOf ? dayBefore(piece.assignment.until) : asOf;
-    return {
-      routeName: routeLabel(piece.profile),
-      assignment: piece.assignment,
-      snapshot: buildSnapshot(piece.profile, snapshotAsOf || asOf, snapOptions)
-    };
-  });
-  return { name, sections, asOf };
-}
-function driverHistoryHtml(profiles2, driverName, options = {}) {
-  const name = String(driverName ?? "").trim();
-  const snap = options.snap === true;
-  const built = sectionsForDriver(profiles2, name, driverSnapOptions(snap));
-  if (!built) {
-    return `<p class="empty">No route history is recorded for ${escapeHtml(name)}.</p>`;
-  }
-  const compared = snap ? sectionsForDriver(profiles2, name, driverSnapOptions(false)) : null;
-  const routes = [];
-  for (const section of built.sections) {
-    if (!routes.includes(section.routeName)) routes.push(section.routeName);
-  }
-  const listed = routes.join(", ");
-  const lead = routes.length === 1 ? `Route ${listed}, including each change while ${name} held it.` : `Routes ${listed}, including each change while ${name} held them.`;
-  const body = built.sections.map((section, index) => {
-    const held = heldLabel(section.assignment);
-    return `<section class="history-route">
-        <h2>Route ${escapeHtml(section.routeName)}</h2>
-        ${held ? `<p class="lead">${escapeHtml(held)}</p>` : ""}
-        ${routeResultHtml(section.snapshot, {
-      snap,
-      comparedTo: compared?.sections[index]?.snapshot || null
-    })}
-        ${historyBlock(section.snapshot, driverSnapOptions(snap))}
-      </section>`;
-  }).join("");
-  return `<h2 class="person">${escapeHtml(name)}</h2><p class="lead">${escapeHtml(lead)}</p>${body}`;
-}
 function routeHistoryHtml(profiles2, routeName, options = {}) {
   const wanted = String(routeName ?? "").trim().toLowerCase();
   const profile = (profiles2 || []).find((item) => routeLabel(item).toLowerCase() === wanted);
@@ -29907,16 +29817,11 @@ function routeHistoryHtml(profiles2, routeName, options = {}) {
     return `<p class="empty">No route history is recorded for ${escapeHtml(routeName)}.</p>`;
   }
   const label = routeLabel(profile);
-  const holders = routeAssignments(profile).map((assignment) => {
-    const held = heldLabel(assignment);
-    return held ? `${assignment.driver_name} (${held})` : assignment.driver_name;
-  }).join("; ");
   const snap = options.snap === true;
   const asOf = getAsOfDate(profile);
   const snapshot = buildSnapshot(profile, asOf, driverSnapOptions(snap));
   const comparedTo = snap ? buildSnapshot(profile, asOf, driverSnapOptions(false)) : null;
   return `<h2 class="person">Route ${escapeHtml(label)}</h2>
-    <p class="lead">${holders ? escapeHtml(holders) : "No driver is assigned."}</p>
     ${routeResultHtml(snapshot, { snap, comparedTo })}
     ${historyBlock(snapshot, driverSnapOptions(snap))}`;
 }
@@ -29980,11 +29885,10 @@ function compareRouteNames(a, b) {
     sensitivity: "base"
   });
 }
-function announcementFromRow(profile, row, kind, status, schoolDays, asOf) {
+function announcementFromRow(profile, row, kind, status, schoolDays) {
   const on = becomesOn(row);
   return {
     routeName: String(profile?.name || "").trim() || "Route",
-    driverName: driverForDate(profile, asOf) || String(profile?.driver_name || "").trim(),
     kind,
     status,
     drift: driftLabel(row),
@@ -30037,9 +29941,9 @@ function announcementsForRoute(profile, period, schoolDays, asOf) {
   for (const kind of ["bid", "bump"]) {
     if (current[kind]) {
       const status = current[kind].contracted?.status === "predicted" ? "likely" : "eligible";
-      items.push(announcementFromRow(profile, current[kind], kind, status, schoolDays, asOf));
+      items.push(announcementFromRow(profile, current[kind], kind, status, schoolDays));
     } else if (last[kind]) {
-      items.push(announcementFromRow(profile, last[kind], kind, "no_longer", schoolDays, asOf));
+      items.push(announcementFromRow(profile, last[kind], kind, "no_longer", schoolDays));
     }
   }
   return items;
@@ -30088,15 +29992,13 @@ function comingSoonHtml(profiles2, options = {}) {
   if (!built.period) {
     return `<p class="lead">${escapeHtml("There is no end-of-month bid or bump list ahead in this school year. Those lists run October through April.")}</p>`;
   }
-  const cards = built.items.length ? built.items.map((item) => {
-    const driver = item.driverName ? `<p class="coming-driver">${escapeHtml(item.driverName)}</p>` : "";
-    return `<article class="coming-card is-${escapeHtml(item.status)}">
+  const cards = built.items.length ? built.items.map(
+    (item) => `<article class="coming-card is-${escapeHtml(item.status)}">
             <p class="coming-kicker">${escapeHtml(statusLabel(item))}</p>
             <h2>${escapeHtml(`Route ${item.routeName}`)}</h2>
-            ${driver}
             <p>${escapeHtml(detailText(item, built.month))}</p>
-          </article>`;
-  }).join("") : `<p class="empty">${escapeHtml("No routes are likely for bid or bump at the end of this month.")}</p>`;
+          </article>`
+  ).join("") : `<p class="empty">${escapeHtml("No routes are likely for bid or bump at the end of this month.")}</p>`;
   return `<p class="lead">${escapeHtml("Routes the contract rules say are likely to be up for bid or bump-eligible at the end of this month. A later time change can take a route off this list. These follow the written clock times, not an office posting.")}</p>
     <h2 class="coming-month">${escapeHtml(`End of ${built.month}`)}</h2>
     <p class="hint">${escapeHtml(`Bid posting days are the last five school days, ${built.window}.`)}</p>
@@ -30109,11 +30011,14 @@ function publicContractSnapOptions(settings) {
   const source = settings && typeof settings === "object" && !Array.isArray(settings) ? settings : {};
   const snapContractClocks = source.contractQuarterHourSnap !== false;
   const contractSnapBreaks = normalizeContractSnapBreaks(source.contractSnapBreaks);
+  const contractHoursMethodRanges = normalizeContractHoursMethodRanges(source.contractHoursMethodRanges);
+  const snapSomewhere = snapContractClocks || contractHoursMethodRanges.some((range) => range.mode === "snap");
   return {
     snapContractClocks,
-    bidBumpUseSnappedTimes: snapContractClocks && source.bidBumpUseSnappedContractTimes !== false,
+    bidBumpUseSnappedTimes: snapSomewhere && source.bidBumpUseSnappedContractTimes !== false,
     requireAcceptForStable: true,
-    ...snapContractClocks ? { contractSnapBreaks } : {}
+    ...snapSomewhere ? { contractSnapBreaks } : {},
+    ...contractHoursMethodRanges.length ? { contractHoursMethodRanges } : {}
   };
 }
 function viewContractSnapOptions(officeSnap, snapEnabled) {
@@ -30142,13 +30047,20 @@ function localContractSnapChoice(storage, officeSnap) {
   }
   if (saved === "on") return true;
   if (saved === "off") return false;
-  return publicContractSnapOptions(officeSnap).snapContractClocks === true;
+  return null;
 }
 function rememberLocalContractSnap(storage, enabled) {
+  if (enabled !== true && enabled !== false) {
+    storage?.removeItem?.(LOCAL_CONTRACT_SNAP_KEY);
+    return;
+  }
   storage?.setItem?.(LOCAL_CONTRACT_SNAP_KEY, enabled ? "on" : "off");
 }
 function contractSnapHint(enabled) {
-  return enabled ? "Snap contract times is on for this device. Each clock moves onto a quarter hour, and the contract dates are figured again from those hours. The office setting stays as it is." : "Snap contract times is off for this device. Dates follow the written clock times. Turn it on to see the quarter-hour bands. The office setting stays as it is.";
+  if (enabled !== true && enabled !== false) {
+    return "This list follows the office Snap Contract Times choice, including any date ranges. Choose Snapping or Rounding to preview the whole history one way. The office setting stays as it is.";
+  }
+  return enabled ? "Snap contract times is on for this device. Each clock moves onto a quarter hour, and the contract dates are figured again from those hours. This preview ignores office date ranges. The office setting stays as it is." : "Snap contract times is off for this device. Dates follow the written clock times. This preview ignores office date ranges. The office setting stays as it is.";
 }
 function contractViewFromPayload(payload) {
   const source = payload && typeof payload === "object" ? payload : {};
@@ -30166,7 +30078,6 @@ function acceptanceOnlyItem(record, profiles2) {
     changeIds: [record.changeId],
     routeId: record.routeId,
     routeName: record.routeName || record.routeId,
-    driverName: onEffective?.driver_name || (profile ? driverForDate(profile, record.effectiveDate) : "") || "Unassigned",
     awardedOn: onEffective?.from || "",
     changeDate: record.effectiveDate,
     becomesOn: record.effectiveDate,
@@ -30209,7 +30120,6 @@ function suggestedContractItems(profiles2, { asOf, acceptances, snap, snapEnable
       const item = suggestionFromHistoryRow({
         profile,
         row,
-        driverName: onChange?.driver_name || driverForDate(profile, row.date),
         awardedOn: onChange?.from || "",
         asOf: day,
         acceptance,
@@ -30245,10 +30155,7 @@ function compactSearch(value) {
 function matchesContractSearch(item, query) {
   const raw = String(query || "").trim().toLowerCase();
   if (!raw) return true;
-  const folded = compactSearch(raw);
-  const route = compactSearch(item?.routeName);
-  const driver = String(item?.driverName || "").toLowerCase();
-  return route.includes(folded) || driver.includes(raw) || compactSearch(driver).includes(folded);
+  return compactSearch(item?.routeName).includes(compactSearch(raw));
 }
 function contractHoursDecimal(times, snapOptions = {}) {
   const segments = {};
@@ -30271,7 +30178,6 @@ function hoursLine(item, snapOptions) {
 }
 function cardHtml(item, snapOptions) {
   const status = suggestionStatusLabel(item);
-  const driver = item.driverName ? `<p class="coming-driver">${escapeHtml(item.driverName)}</p>` : "";
   const rule = String(item.reasonLabel || item.outcomeLabel || "").trim();
   const logic = String(item.effectiveHover || "").trim();
   const rules = rule || logic || "Teamster contract countdown";
@@ -30279,7 +30185,6 @@ function cardHtml(item, snapOptions) {
   return `<article class="contract-suggestion is-${statusClass(item)}">
     <p class="coming-kicker">${escapeHtml(status)}</p>
     <h2>${escapeHtml(`Route ${item.routeName || "Route"}`)}</h2>
-    ${driver}
     <p><span class="route-result-kicker">New contract hours</span> ${hoursLine(item, snapOptions)}</p>
     <p><span class="route-result-kicker">Calculated effective</span> ${escapeHtml(prettyDate2(item.becomesOn))}</p>
     <p><span class="route-result-kicker">Rules used:</span> ${escapeHtml(rules)}</p>
@@ -30288,16 +30193,16 @@ function cardHtml(item, snapOptions) {
 }
 function suggestedContractsHtml(profiles2, options = {}) {
   const snapOptions = viewContractSnapOptions(options.snap, options.snapEnabled);
-  const snapOn = snapOptions.snapContractClocks === true;
+  const snapChoice = options.snapEnabled === true || options.snapEnabled === false ? options.snapEnabled : null;
   const all = suggestedContractItems(profiles2, options);
   const query = String(options.query || "");
   const items = all.filter((item) => matchesContractSearch(item, query));
-  const snapHint = contractSnapHint(snapOn);
+  const snapHint = contractSnapHint(snapChoice);
   const waiting = items.filter((item) => !item.accepted && !item.resolved);
   const countLabel = query.trim() ? `${items.length} of ${all.length}` : items.length === 1 ? "1 contract time-change" : `${items.length} contract time-changes`;
   const summary = items.length ? waiting.length ? `${countLabel}. ${waiting.length} still waiting for the office to record ${waiting.length === 1 ? "it" : "them"}.` : `${countLabel}.` : "";
   const cards = items.length ? items.map((item) => cardHtml(item, snapOptions)).join("") : `<p class="empty">${escapeHtml(
-    query.trim() ? "No contract time-changes match that route or name." : "No suggested contract time-changes yet."
+    query.trim() ? "No contract time-changes match that route." : "No suggested contract time-changes yet."
   )}</p>`;
   return `<p class="lead">${escapeHtml(
     'This app calculates all the contract hour changes that should occur due to the real changes made by routing. It should follow the teamster union rules. "Snap contract times off" and "Snap Contract times on" can give different results.'
@@ -30318,9 +30223,7 @@ var passwordInput = document.querySelector("#password");
 var gateStatus = document.querySelector("#gate-status");
 var app = document.querySelector("#app");
 var searchForm = document.querySelector("#search-form");
-var modeInputs = [...document.querySelectorAll('input[name="by"]')];
 var lookup = document.querySelector("#lookup");
-var lookupLabel = document.querySelector("#lookup-label");
 var history = document.querySelector("#history");
 var pageStatus = document.querySelector("#page-status");
 var historyTool = document.querySelector("#history-tool");
@@ -30346,9 +30249,6 @@ var historySnapHint = document.querySelector("#history-snap-hint");
 function setStatus(node, message) {
   if (!node) return;
   node.textContent = message || "";
-}
-function mode() {
-  return modeInputs.find((input) => input.checked)?.value === "route" ? "route" : "driver";
 }
 async function loadConfig() {
   const response = await fetch("./supabase-config.json", { cache: "no-store" });
@@ -30397,7 +30297,7 @@ function syncContractSnap() {
   const enabled = contractSnapEnabled();
   for (const button of contractSnapGroup?.querySelectorAll("[data-snap]") || []) {
     const on = button.dataset.snap === "on";
-    button.setAttribute("aria-pressed", String(on === enabled));
+    button.setAttribute("aria-pressed", String(enabled !== null && on === enabled));
   }
 }
 function renderContracts() {
@@ -30460,14 +30360,11 @@ function goBack() {
 }
 function fillLookup() {
   if (!lookup) return;
-  const by = mode();
-  const options = historyOptions(profiles, { by });
-  const blankLabel = by === "route" ? "Choose a route" : "Choose a driver";
-  if (lookupLabel) lookupLabel.textContent = by === "route" ? "Route" : "Driver";
+  const options = historyOptions(profiles, { by: "route" });
   lookup.replaceChildren();
   const blank = document.createElement("option");
   blank.value = "";
-  blank.textContent = blankLabel;
+  blank.textContent = "Choose a route";
   lookup.append(blank);
   for (const match of options) {
     const option = document.createElement("option");
@@ -30476,19 +30373,14 @@ function fillLookup() {
     lookup.append(option);
   }
   lookup.disabled = options.length === 0;
-  if (!options.length) {
-    setStatus(pageStatus, by === "route" ? "No routes are recorded yet." : "No drivers are recorded yet.");
-  } else {
-    setStatus(pageStatus, "");
-  }
+  setStatus(pageStatus, options.length ? "" : "No routes are recorded yet.");
 }
 function choose(match) {
   if (!match) return;
   if (lookup) lookup.value = match.key;
   setStatus(pageStatus, "");
-  const options = { snap: historySnap };
-  history.innerHTML = match.kind === "route" ? routeHistoryHtml(profiles, match.key, options) : driverHistoryHtml(profiles, match.key, options);
-  document.title = match.kind === "route" ? `Route ${match.label} \xB7 ${PAGE_TITLE}` : `${match.label} \xB7 ${PAGE_TITLE}`;
+  history.innerHTML = routeHistoryHtml(profiles, match.key, { snap: historySnap });
+  document.title = `Route ${match.label} \xB7 ${PAGE_TITLE}`;
 }
 function chooseFromLookup() {
   const key = lookup?.value || "";
@@ -30497,7 +30389,7 @@ function chooseFromLookup() {
     document.title = PAGE_TITLE;
     return;
   }
-  const match = historyOptions(profiles, { by: mode() }).find((item) => item.key === key);
+  const match = historyOptions(profiles, { by: "route" }).find((item) => item.key === key);
   choose(match);
 }
 async function unlock(pass) {
@@ -30546,7 +30438,9 @@ contractSearch?.addEventListener("input", () => {
 contractSnapGroup?.addEventListener("click", (event) => {
   const button = event.target.closest("[data-snap]");
   if (!button || !contractSnapGroup.contains(button)) return;
-  rememberLocalContractSnap(localStorage, button.dataset.snap === "on");
+  const turningOn = button.dataset.snap === "on";
+  const current = localContractSnapChoice(localStorage, contractView.snap);
+  rememberLocalContractSnap(localStorage, current === turningOn ? null : turningOn);
   renderContracts();
 });
 historySnapGroup?.addEventListener("click", (event) => {
@@ -30556,14 +30450,6 @@ historySnapGroup?.addEventListener("click", (event) => {
   syncHistorySnap();
   chooseFromLookup();
 });
-for (const input of modeInputs) {
-  input.addEventListener("change", () => {
-    if (history) history.innerHTML = "";
-    document.title = PAGE_TITLE;
-    fillLookup();
-    lookup?.focus();
-  });
-}
 history?.addEventListener("click", (event) => {
   const day = event.target.closest?.(".cal-day[data-date]");
   if (!day || !dayDialog || !dayList || !dayTitle) return;

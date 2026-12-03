@@ -1,4 +1,4 @@
-import { assignmentOnDate, driverForDate } from '../../office-tracker/src/assignments.js';
+import { assignmentOnDate } from '../../office-tracker/src/assignments.js';
 import {
   compareSuggestions,
   contractAcceptanceMap,
@@ -115,8 +115,6 @@ function acceptanceOnlyItem(record, profiles) {
     changeIds: [record.changeId],
     routeId: record.routeId,
     routeName: record.routeName || record.routeId,
-    driverName:
-      onEffective?.driver_name || (profile ? driverForDate(profile, record.effectiveDate) : '') || 'Unassigned',
     awardedOn: onEffective?.from || '',
     changeDate: record.effectiveDate,
     becomesOn: record.effectiveDate,
@@ -162,7 +160,6 @@ export function suggestedContractItems(profiles, { asOf, acceptances, snap, snap
       const item = suggestionFromHistoryRow({
         profile,
         row,
-        driverName: onChange?.driver_name || driverForDate(profile, row.date),
         awardedOn: onChange?.from || '',
         asOf: day,
         acceptance,
@@ -198,14 +195,11 @@ function compactSearch(value) {
   return String(value || '').toLowerCase().replace(/\s+/g, '');
 }
 
-// Route number (including "S 13" as "s13") or driver name.
+// Route number, including "S 13" as "s13".
 export function matchesContractSearch(item, query) {
   const raw = String(query || '').trim().toLowerCase();
   if (!raw) return true;
-  const folded = compactSearch(raw);
-  const route = compactSearch(item?.routeName);
-  const driver = String(item?.driverName || '').toLowerCase();
-  return route.includes(folded) || driver.includes(raw) || compactSearch(driver).includes(folded);
+  return compactSearch(item?.routeName).includes(compactSearch(raw));
 }
 
 // Official contracted hours: round each run to the nearest quarter hour, add
@@ -233,7 +227,6 @@ function hoursLine(item, snapOptions) {
 
 function cardHtml(item, snapOptions) {
   const status = suggestionStatusLabel(item);
-  const driver = item.driverName ? `<p class="coming-driver">${escapeHtml(item.driverName)}</p>` : '';
   const rule = String(item.reasonLabel || item.outcomeLabel || '').trim();
   const logic = String(item.effectiveHover || '').trim();
   const rules = rule || logic || 'Teamster contract countdown';
@@ -241,7 +234,6 @@ function cardHtml(item, snapOptions) {
   return `<article class="contract-suggestion is-${statusClass(item)}">
     <p class="coming-kicker">${escapeHtml(status)}</p>
     <h2>${escapeHtml(`Route ${item.routeName || 'Route'}`)}</h2>
-    ${driver}
     <p><span class="route-result-kicker">New contract hours</span> ${hoursLine(item, snapOptions)}</p>
     <p><span class="route-result-kicker">Calculated effective</span> ${escapeHtml(prettyDate(item.becomesOn))}</p>
     <p><span class="route-result-kicker">Rules used:</span> ${escapeHtml(rules)}</p>
@@ -274,7 +266,7 @@ export function suggestedContractsHtml(profiles, options = {}) {
     ? items.map((item) => cardHtml(item, snapOptions)).join('')
     : `<p class="empty">${escapeHtml(
         query.trim()
-          ? 'No contract time-changes match that route or name.'
+          ? 'No contract time-changes match that route.'
           : 'No suggested contract time-changes yet.'
       )}</p>`;
   return `<p class="lead">${escapeHtml(

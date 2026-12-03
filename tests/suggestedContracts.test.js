@@ -80,7 +80,6 @@ describe('suggested contract time-changes', () => {
     const items = suggestedContractItems([profile], { asOf: '2026-10-08', snap: {} });
     assert.equal(items.length, 1);
     assert.equal(items[0].routeName, '12');
-    assert.equal(items[0].driverName, 'Ada Lovelace');
     assert.equal(items[0].accepted, false);
     assert.equal(items[0].resolved, false);
     assert.match(items[0].reasonLabel, /30 minutes increase/);
@@ -89,7 +88,7 @@ describe('suggested contract time-changes', () => {
     assert.equal(late[0].overdue, true);
     const html = suggestedContractsHtml([profile], { asOf: '2026-10-08', snap: {} });
     assert.match(html, /Route 12/);
-    assert.match(html, /Ada Lovelace/);
+    assert.doesNotMatch(html, /Ada Lovelace/);
     assert.match(html, /Pending/);
     assert.match(html, /New contract hours/);
     assert.match(html, /<strong>5\.25<\/strong>/);
@@ -219,7 +218,7 @@ describe('suggested contract time-changes', () => {
     assertReadOnly(html);
   });
 
-  it('searches by route number or driver name', () => {
+  it('searches by route number', () => {
     prepareCalendar(null);
     const ada = route(
       '12',
@@ -234,16 +233,18 @@ describe('suggested contract time-changes', () => {
       '2026-10-08'
     );
     const byName = suggestedContractsHtml([ada, grace], { asOf: '2026-10-08', snap: {}, query: 'ada' });
-    assert.match(byName, /Ada Lovelace/);
-    assert.match(byName, /1 of 2/);
+    assert.match(byName, /No contract time-changes match that route/);
+    assert.doesNotMatch(byName, /Ada Lovelace/);
     assert.doesNotMatch(byName, /Grace Hopper/);
     const byRoute = suggestedContractsHtml([ada, grace], { asOf: '2026-10-08', snap: {}, query: 's13' });
     assert.match(byRoute, /Route S 13/);
     assert.doesNotMatch(byRoute, /Route 12/);
+    assert.doesNotMatch(byRoute, /Grace Hopper/);
     assert.equal(matchesContractSearch({ routeName: 'S 13', driverName: 'Grace Hopper' }, 'S 13'), true);
+    assert.equal(matchesContractSearch({ routeName: '12', driverName: 'Ada Lovelace' }, 'ada'), false);
     const none = suggestedContractsHtml([ada, grace], { asOf: '2026-10-08', snap: {}, query: 'nobody' });
-    assert.match(none, /No contract time-changes match that route or name/);
-    assertReadOnly(byName);
+    assert.match(none, /No contract time-changes match that route/);
+    assertReadOnly(byRoute);
   });
 
   it('says when nothing is suggested', () => {

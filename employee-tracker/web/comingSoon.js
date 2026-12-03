@@ -1,6 +1,5 @@
 import { bidPeriodRanges, bidPostingSpan, bidPostingSpanText } from '../src/clockHistory.js';
 import { formatSignedMinutes } from '../src/snapshot.js';
-import { driverForDate } from '../../office-tracker/src/assignments.js';
 import { escapeHtml, prettyDate } from '../../office-tracker/src/historyMarkup.js';
 import { getSchoolDays } from '../../src/logic/calendar.js';
 import { buildSnapshot, getAsOfDate, getCalendarPack } from './engine.js';
@@ -76,11 +75,10 @@ function compareRouteNames(a, b) {
   });
 }
 
-function announcementFromRow(profile, row, kind, status, schoolDays, asOf) {
+function announcementFromRow(profile, row, kind, status, schoolDays) {
   const on = becomesOn(row);
   return {
     routeName: String(profile?.name || '').trim() || 'Route',
-    driverName: driverForDate(profile, asOf) || String(profile?.driver_name || '').trim(),
     kind,
     status,
     drift: driftLabel(row),
@@ -141,9 +139,9 @@ function announcementsForRoute(profile, period, schoolDays, asOf) {
   for (const kind of ['bid', 'bump']) {
     if (current[kind]) {
       const status = current[kind].contracted?.status === 'predicted' ? 'likely' : 'eligible';
-      items.push(announcementFromRow(profile, current[kind], kind, status, schoolDays, asOf));
+      items.push(announcementFromRow(profile, current[kind], kind, status, schoolDays));
     } else if (last[kind]) {
-      items.push(announcementFromRow(profile, last[kind], kind, 'no_longer', schoolDays, asOf));
+      items.push(announcementFromRow(profile, last[kind], kind, 'no_longer', schoolDays));
     }
   }
   return items;
@@ -206,17 +204,13 @@ export function comingSoonHtml(profiles, options = {}) {
   }
   const cards = built.items.length
     ? built.items
-        .map((item) => {
-          const driver = item.driverName
-            ? `<p class="coming-driver">${escapeHtml(item.driverName)}</p>`
-            : '';
-          return `<article class="coming-card is-${escapeHtml(item.status)}">
+        .map(
+          (item) => `<article class="coming-card is-${escapeHtml(item.status)}">
             <p class="coming-kicker">${escapeHtml(statusLabel(item))}</p>
             <h2>${escapeHtml(`Route ${item.routeName}`)}</h2>
-            ${driver}
             <p>${escapeHtml(detailText(item, built.month))}</p>
-          </article>`;
-        })
+          </article>`
+        )
         .join('')
     : `<p class="empty">${escapeHtml('No routes are likely for bid or bump at the end of this month.')}</p>`;
   return `<p class="lead">${escapeHtml('Routes the contract rules say are likely to be up for bid or bump-eligible at the end of this month. A later time change can take a route off this list. These follow the written clock times, not an office posting.')}</p>

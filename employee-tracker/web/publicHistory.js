@@ -363,18 +363,11 @@ export function routeHistoryHtml(profiles, routeName, options = {}) {
     return `<p class="empty">No route history is recorded for ${escapeHtml(routeName)}.</p>`;
   }
   const label = routeLabel(profile);
-  const holders = routeAssignments(profile)
-    .map((assignment) => {
-      const held = heldLabel(assignment);
-      return held ? `${assignment.driver_name} (${held})` : assignment.driver_name;
-    })
-    .join('; ');
   const snap = options.snap === true;
   const asOf = getAsOfDate(profile);
   const snapshot = buildSnapshot(profile, asOf, driverSnapOptions(snap));
   const comparedTo = snap ? buildSnapshot(profile, asOf, driverSnapOptions(false)) : null;
   return `<h2 class="person">Route ${escapeHtml(label)}</h2>
-    <p class="lead">${holders ? escapeHtml(holders) : 'No driver is assigned.'}</p>
     ${routeResultHtml(snapshot, { snap, comparedTo })}
     ${historyBlock(snapshot, driverSnapOptions(snap))}`;
 }

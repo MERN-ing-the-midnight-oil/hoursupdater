@@ -138,7 +138,8 @@ describe('public route history', () => {
 
     const routeHtml = routeHistoryHtml(profiles, '4');
     assert.match(routeHtml, /Route 4/);
-    assert.match(routeHtml, /Grace Hopper/);
+    assert.doesNotMatch(routeHtml, /Grace Hopper/);
+    assert.doesNotMatch(routeHtml, /No driver is assigned/);
     assert.match(routeHtml, /Clock times now/);
     assert.match(routeHtml, /What the rules say next/);
     assert.doesNotMatch(routeHtml, /Ada Lovelace/);

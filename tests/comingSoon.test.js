@@ -55,13 +55,13 @@ describe('coming soon announcements', () => {
     assert.match(built.month, /October 2026/);
     assert.equal(built.items.length, 1);
     assert.equal(built.items[0].routeName, '12');
-    assert.equal(built.items[0].driverName, 'Ada Lovelace');
+    assert.equal(built.items[0].driverName, undefined);
     assert.equal(built.items[0].kind, 'bid');
     assert.equal(built.items[0].status, 'likely');
     const html = comingSoonHtml([profile], { asOf: '2026-10-08' });
     assert.match(html, /Likely up for bid/);
     assert.match(html, /Route 12/);
-    assert.match(html, /Ada Lovelace/);
+    assert.doesNotMatch(html, /Ada Lovelace/);
     assert.match(html, /should go up for bid/);
   });
 

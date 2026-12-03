@@ -9,7 +9,6 @@ import {
 } from './suggestedContracts.js';
 import {
   PAGE_PASSWORD,
-  driverHistoryHtml,
   historyOptions,
   prepareCalendar,
   profilesFromPayload,
@@ -30,9 +29,7 @@ const passwordInput = document.querySelector('#password');
 const gateStatus = document.querySelector('#gate-status');
 const app = document.querySelector('#app');
 const searchForm = document.querySelector('#search-form');
-const modeInputs = [...document.querySelectorAll('input[name="by"]')];
 const lookup = document.querySelector('#lookup');
-const lookupLabel = document.querySelector('#lookup-label');
 const history = document.querySelector('#history');
 const pageStatus = document.querySelector('#page-status');
 const historyTool = document.querySelector('#history-tool');
@@ -61,10 +58,6 @@ const historySnapHint = document.querySelector('#history-snap-hint');
 function setStatus(node, message) {
   if (!node) return;
   node.textContent = message || '';
-}
-
-function mode() {
-  return modeInputs.find((input) => input.checked)?.value === 'route' ? 'route' : 'driver';
 }
 
 async function loadConfig() {
@@ -188,14 +181,11 @@ function goBack() {
 
 function fillLookup() {
   if (!lookup) return;
-  const by = mode();
-  const options = historyOptions(profiles, { by });
-  const blankLabel = by === 'route' ? 'Choose a route' : 'Choose a driver';
-  if (lookupLabel) lookupLabel.textContent = by === 'route' ? 'Route' : 'Driver';
+  const options = historyOptions(profiles, { by: 'route' });
   lookup.replaceChildren();
   const blank = document.createElement('option');
   blank.value = '';
-  blank.textContent = blankLabel;
+  blank.textContent = 'Choose a route';
   lookup.append(blank);
   for (const match of options) {
     const option = document.createElement('option');
@@ -204,26 +194,15 @@ function fillLookup() {
     lookup.append(option);
   }
   lookup.disabled = options.length === 0;
-  if (!options.length) {
-    setStatus(pageStatus, by === 'route' ? 'No routes are recorded yet.' : 'No drivers are recorded yet.');
-  } else {
-    setStatus(pageStatus, '');
-  }
+  setStatus(pageStatus, options.length ? '' : 'No routes are recorded yet.');
 }
 
 function choose(match) {
   if (!match) return;
   if (lookup) lookup.value = match.key;
   setStatus(pageStatus, '');
-  const options = { snap: historySnap };
-  history.innerHTML =
-    match.kind === 'route'
-      ? routeHistoryHtml(profiles, match.key, options)
-      : driverHistoryHtml(profiles, match.key, options);
-  document.title =
-    match.kind === 'route'
-      ? `Route ${match.label} · ${PAGE_TITLE}`
-      : `${match.label} · ${PAGE_TITLE}`;
+  history.innerHTML = routeHistoryHtml(profiles, match.key, { snap: historySnap });
+  document.title = `Route ${match.label} · ${PAGE_TITLE}`;
 }
 
 function chooseFromLookup() {
@@ -233,7 +212,7 @@ function chooseFromLookup() {
     document.title = PAGE_TITLE;
     return;
   }
-  const match = historyOptions(profiles, { by: mode() }).find((item) => item.key === key);
+  const match = historyOptions(profiles, { by: 'route' }).find((item) => item.key === key);
   choose(match);
 }
 
@@ -305,15 +284,6 @@ historySnapGroup?.addEventListener('click', (event) => {
   syncHistorySnap();
   chooseFromLookup();
 });
-
-for (const input of modeInputs) {
-  input.addEventListener('change', () => {
-    if (history) history.innerHTML = '';
-    document.title = PAGE_TITLE;
-    fillLookup();
-    lookup?.focus();
-  });
-}
 
 history?.addEventListener('click', (event) => {
   const day = event.target.closest?.('.cal-day[data-date]');
