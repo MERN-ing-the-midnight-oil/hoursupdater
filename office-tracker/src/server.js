@@ -58,8 +58,9 @@ import {
   syncAbsenceRequirements,
   syncBoardSubstitutions,
   updateContactPhone,
+  useRoutefinderLogin,
 } from './routefinderBoard.js';
-import { clearLogin, publicLogin, saveLogin } from './routefinderLogin.js';
+import { activeLogin, clearLogin, publicLogin, saveLogin } from './routefinderLogin.js';
 import { yardEventsForDate } from './yardDay.js';
 import { POSTED_ROUTE_BUSES } from './postedRouteBuses.js';
 import { readRouteTextOptIns, saveRouteTextOptIn } from './routeTextStore.js';
@@ -71,6 +72,7 @@ const distDir = path.resolve(__dirname, '../dist');
 const publicDir = path.resolve(__dirname, '../../public');
 
 dotenv.config({ path: path.resolve(__dirname, '../../.env') });
+useRoutefinderLogin(activeLogin);
 
 const PORT = Number(process.env.OFFICE_PORT || process.env.PORT) || 3847;
 

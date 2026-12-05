@@ -9,7 +9,6 @@ import {
   samePhone,
   studentQueryWords,
 } from './routefinderStudents.js';
-import { activeLogin } from './routefinderLogin.js';
 import {
   absenceRequirementBody,
   absenceRequirementPlans,
@@ -26,6 +25,14 @@ import {
   substitutionBody,
 } from './routefinderSubstitutions.js';
 
+// The office server supplies the saved sign-in. The live site passes credentials
+// in and never reads a file, so this stays empty until the office server sets it.
+let readLogin = () => null;
+
+export function useRoutefinderLogin(read) {
+  readLogin = typeof read === 'function' ? read : () => null;
+}
+
 const HOLD_MS = 90_000;
 const SEARCH_BYTES = 1_500_000;
 const TRIP_BYTES = 2_000_000;
@@ -38,7 +45,7 @@ let tripCache = { at: 0, trips: null };
 
 function settings(auth = {}) {
   const typed = String(auth.user || '').trim() && String(auth.password || '');
-  const source = typed ? auth : activeLogin() || {};
+  const source = typed ? auth : readLogin() || {};
   return {
     client: String(source.client || auth.client || 'bellinghamschools').trim(),
     user: String(source.user || '').trim(),

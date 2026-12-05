@@ -1,6 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { loginStatus } from './routefinderLoginStatus.js';
+
+export { loginStatus };
 
 const loginPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../data/routefinder-login.json');
 
@@ -39,15 +42,6 @@ function officeLogin() {
 // A sign-in saved on this computer wins. Otherwise the office account in the environment is used.
 export function activeLogin() {
   return readSavedLogin() || officeLogin();
-}
-
-// The board can show the user name. The password stays on the server.
-export function loginStatus(login, saved = false) {
-  const user = String(login?.user || '').trim();
-  const password = String(login?.password || '');
-  const client = String(login?.client || 'bellinghamschools').trim() || 'bellinghamschools';
-  if (!user || !password) return { connected: false, user: '', client, saved: false };
-  return { connected: true, user, client, saved: Boolean(saved) };
 }
 
 export function publicLogin() {

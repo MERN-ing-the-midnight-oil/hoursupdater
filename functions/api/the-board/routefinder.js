@@ -1,4 +1,4 @@
-import { loginStatus } from '../../../office-tracker/src/routefinderLogin.js';
+import { loginStatus } from '../../../office-tracker/src/routefinderLoginStatus.js';
 
 export async function onRequestGet(context) {
   const env = context.env || {};
