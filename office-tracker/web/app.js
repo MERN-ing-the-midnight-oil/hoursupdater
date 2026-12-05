@@ -103,12 +103,14 @@ import { ensureExampleRoutes, isSampleOffice } from './exampleRoutes.js';
 import { mountClockDesk } from './clockDesk.js';
 import { mountTimesheetReader } from './timesheetReader.js';
 import {
+  externalTimeclockScreens,
   isExternalTimeclockSearch,
   otherTimeclockScreens,
   TIMECLOCK_LOCK_KEY,
   timeclockScreenLabel,
   timeclockWindowBounds,
   timeclockWindowFeatures,
+  timeclockWindowUrl,
 } from './timeclockScreen.js';
 import {
   CLOCK_IN_TYPES,
@@ -139,13 +141,12 @@ import { getSchoolDays } from '../../src/logic/calendar.js';
 import { DEFAULT_DRIVER_PIN, driverClockPin } from '../../src/logic/clockKiosk.js';
 import {
   earlyReleaseClock,
-  isEarlyReleaseDate,
   noteWithSchoolLists,
   routeSchoolLists,
   schoolCodeChoices,
   schoolDestinationLabel,
 } from '../../src/logic/earlyRelease.js';
-import { earlyReleaseRulesForState, savedSchoolYear } from '../../src/logic/schoolYear.js';
+import { isOfficeEarlyReleaseDate, savedSchoolYear } from '../../src/logic/schoolYear.js';
 import { assignRouteDriver, assignmentOnDate, dayBefore, driverForDate, driverOwnsRoute, routeAssignments, sameDriver } from '../src/assignments.js';
 import { directoryEmail } from '../src/staffDirectory.js';
 import { duplicateRunRoutes, joinRunLabels, runClocksFromOriginalRoute, runTypeLabel } from '../src/duplicateRuns.js';
@@ -1267,7 +1268,7 @@ if (!termsAlreadySeen()) openTermsDialog();
 payrollTab?.addEventListener('click', showPayroll);
 clockingTab?.addEventListener('click', showClocking);
 document.querySelector('#the-board-tab')?.addEventListener('click', () => {
-  location.href = '/the-board';
+  location.href = '/the-board/admin';
 });
 timecardGenieTab?.addEventListener('click', showTimecardGenie);
 weeklyWorkTab?.addEventListener('click', showWeeklyWork);
@@ -1806,6 +1807,12 @@ document.querySelector('#contract-time-change-calendar-open')?.addEventListener(
 });
 
 document.querySelector('#contract-accept-queue')?.addEventListener('click', (event) => {
+  const history = event.target.closest('.contract-change-history');
+  if (history) {
+    const routeId = history.dataset.routeId || '';
+    if (routeId) chooseRoute(routeId);
+    return;
+  }
   const record = event.target.closest('.js-record-contract');
   if (record) {
     const changeId = record.closest('[data-change-id]')?.dataset.changeId || record.dataset.changeId;
@@ -3653,14 +3660,14 @@ function renderContractAcceptQueue() {
         <td><span class="contract-driver-stack"><span>${escapeHtml(
           item.driverName || 'Unassigned'
         )}</span>${
-          item.awardedOn
-            ? `<span class="contract-driver-awarded" title="Date this driver was awarded the route">${escapeHtml(
-                prettyDate(item.awardedOn)
-              )}</span>`
+          item.routeId
+            ? `<button type="button" class="contract-change-history" data-route-id="${escapeHtml(
+                item.routeId
+              )}">Change History</button>`
             : ''
         }</span></td>
         <td>${timesStackHtml(item.times, escapeHtml)}</td>
-        <td title="${escapeHtml(item.effectiveHover || '')}">${escapeHtml(prettyDate(item.becomesOn))}</td>
+        <td title="${escapeHtml(item.effectiveHover || '')}">Effective ${escapeHtml(prettyDate(item.becomesOn))}</td>
         <td title="${escapeHtml(item.reasonLabel || item.outcomeLabel || '')}">${escapeHtml(
           item.reasonLabel || item.outcomeLabel || item.outcome || ''
         )}</td>
@@ -7558,7 +7565,7 @@ function routeSegmentsByRun(profile, today, earlyReleaseTimes) {
 function earlyReleaseTimesForToday(state, today) {
   try {
     syncSchoolYearCalendar();
-    if (isEarlyReleaseDate(today, getSchoolDays(calendarPayload()), earlyReleaseRulesForState(state))) {
+    if (isOfficeEarlyReleaseDate(state, today)) {
       return state.clockEarlyReleaseTimes;
     }
   } catch {
@@ -7865,6 +7872,138 @@ function armContractSnapForms() {
   });
 }
 
+function setDriverLaunchStatus(message, isError = false) {
+  const node = document.querySelector('#timeclock-launch-status');
+  if (!node) return;
+  node.hidden = !message;
+  node.textContent = message || '';
+  node.classList.toggle('is-error', Boolean(message) && isError);
+}
+
+function hideDriverLaunchChoices() {
+  const choices = document.querySelector('#timeclock-launch-choices');
+  const list = document.querySelector('#timeclock-launch-list');
+  if (choices) choices.hidden = true;
+  list?.replaceChildren();
+}
+
+function moveTimeclockWindow(opened, screen) {
+  const bounds = timeclockWindowBounds(screen);
+  if (!opened || opened.closed || !bounds) return;
+  try {
+    opened.moveTo(bounds.left, bounds.top);
+    opened.resizeTo(bounds.width, bounds.height);
+  } catch {
+    // The browser can refuse to move a window until it allows screen placement.
+  }
+  try {
+    opened.focus();
+  } catch {
+    // The window is open. The person can move it from here.
+  }
+}
+
+function showDriverLaunchChoices(opened, screens) {
+  const choices = document.querySelector('#timeclock-launch-choices');
+  const list = document.querySelector('#timeclock-launch-list');
+  if (!choices || !list) {
+    moveTimeclockWindow(opened, screens[0]);
+    const where = timeclockScreenLabel(screens[0]);
+    setDriverLaunchStatus(`The driver screen is open on ${where}. This window stays on Clocking.`);
+    return;
+  }
+  list.replaceChildren();
+  for (const screen of screens) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'secondary';
+    button.textContent = timeclockScreenLabel(screen);
+    button.addEventListener('click', () => {
+      hideDriverLaunchChoices();
+      moveTimeclockWindow(opened, screen);
+      setDriverLaunchStatus(
+        `The driver screen is open on ${timeclockScreenLabel(screen)}. This window stays on Clocking.`
+      );
+    });
+    list.append(button);
+  }
+  choices.hidden = false;
+  setDriverLaunchStatus('Choose the external monitor for the driver screen.');
+}
+
+async function placeDriverScreenOnExternal(opened) {
+  if (window.screen?.isExtended === false) {
+    opened.close();
+    setDriverLaunchStatus(
+      'This computer is using one screen. Connect the external monitor, set it to extend this desktop, then try again.',
+      true
+    );
+    return;
+  }
+  if (typeof window.getScreenDetails !== 'function') {
+    setDriverLaunchStatus('The driver screen opened in a window. Drag it onto the external monitor.');
+    return;
+  }
+  let details;
+  try {
+    details = await window.getScreenDetails();
+  } catch {
+    setDriverLaunchStatus('The driver screen opened in a window. Drag it onto the external monitor.');
+    return;
+  }
+  const external = externalTimeclockScreens(details);
+  if (!external.length) {
+    opened.close();
+    setDriverLaunchStatus(
+      'No external monitor is connected. Connect it, set the desktop to extend, then try again.',
+      true
+    );
+    return;
+  }
+  if (external.length === 1) {
+    moveTimeclockWindow(opened, external[0]);
+    setDriverLaunchStatus(
+      `The driver screen is open on ${timeclockScreenLabel(external[0])}. This window stays on Clocking.`
+    );
+    return;
+  }
+  showDriverLaunchChoices(opened, external);
+}
+
+// Open during the click. A later open, after the timeclock code loads, is blocked as a pop-up.
+function armDriverScreenLaunch() {
+  document.querySelector('#start-timeclock-tab')?.addEventListener('click', () => {
+    hideDriverLaunchChoices();
+    const opened = window.open(timeclockWindowUrl(location.href), 'teamster-timeclock-tab');
+    if (!opened) {
+      setDriverLaunchStatus(
+        'Allow pop-up windows for this site, then choose Show driver screen in new tab again.',
+        true
+      );
+      return;
+    }
+    opened.focus();
+    setDriverLaunchStatus('The driver screen is open in a new tab. This window stays on Clocking.');
+  });
+
+  document.querySelector('#start-timeclock-external')?.addEventListener('click', () => {
+    hideDriverLaunchChoices();
+    const opened = window.open(
+      timeclockWindowUrl(location.href, { fill: true }),
+      'teamster-timeclock',
+      timeclockWindowFeatures(null)
+    );
+    if (!opened) {
+      setDriverLaunchStatus(
+        'Allow pop-up windows for this site, then choose Show driver screen on external monitor again.',
+        true
+      );
+      return;
+    }
+    void placeDriverScreenOnExternal(opened);
+  });
+}
+
 function armTimeclockLaunch(selector) {
   const button = document.querySelector(selector);
   if (!button) return;
@@ -7923,6 +8062,7 @@ renderSetupRuns();
 armPayrollTools();
 armContractSnapForms();
 armTimeclockLaunch('#start-timeclock');
+armDriverScreenLaunch();
 if (timeclockNeededNow()) document.body.dataset.holdBoot = 'timeclock';
 paintLocalOffice();
 if (document.body.dataset.holdBoot === 'timeclock') {

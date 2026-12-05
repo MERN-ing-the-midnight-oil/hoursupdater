@@ -16,29 +16,38 @@ import {
   darkBusPills,
   darkBusScreen,
   darkBusSwitchNote,
+  dispatchTileCopy,
+  layoutOfficeTiles,
+  moveOfficeTile,
+  normalizeOfficeTileOrder,
+  officePaneFocus,
+  officeTileIndexAt,
+  officeTileOrderFromFractions,
+  outOfServiceBusesOn,
+  OFFICE_TILE_IDS,
   indexPowerEvents,
   applyPowerOns,
   sparePowerLive,
-  busesStarted,
+  busesAwaitingPower,
   rememberPowerOns,
   withRememberedPowerOns,
   rememberAlertTimes,
   withAlertedAt,
   darkBusSkip,
+  earlyReleaseScreenFromRuns,
   earlyReleaseWatch,
   adoptScheduleClocks,
   restoreRegularPmClocks,
   minutesNow,
-  normalizeEarlyMinutes,
   noteSchoolVisits,
   noteYardReturns,
+  normalizeFlashLevel,
+  flashReaches,
   normalizeStudentCheckAlert,
-  studentCheckAlarmStatement,
   studentCheckAlerts,
   studentCheckDepartures,
   studentCheckPageMarkup,
   studentCheckRuns,
-  studentCheckPillFacts,
   studentCheckPills,
   studentCheckSchoolVisits,
   studentCheckScreen,
@@ -46,6 +55,7 @@ import {
   studentCheckYardReturns,
   studentChecksByRun,
   studentCheckKey,
+  absenceKind,
   absencePortionPosts,
   absenceSchedules,
   calendarCells,
@@ -54,37 +64,70 @@ import {
   assignOutOfServiceSpare,
   keyRackMarkup,
   keyRackPanelMarkup,
+  routesByBus,
+  mergeRoutefinderOutOfService,
   normalizeOutOfServicePeriods,
   outOfServiceDateChoices,
   outOfServiceDateLabel,
   outOfServicePeriodLabel,
+  outOfServiceHasSpare,
   outOfServiceManagerView,
-  outOfServiceMarkup,
   placeOutOfServiceSpare,
   portionSpareMap,
   pairedAbsenceBus,
   pairedAbsenceRoute,
   postAbsenceDays,
+  recordAdminAbsenceNote,
+  normalizeAdminAbsenceNotes,
+  removeAdminAbsenceNote,
+  adminAbsenceNotesMarkup,
+  officeTableMarkup,
+  absenceStopState,
+  markAbsenceStop,
+  shouldMarkAbsenceStop,
+  announcementInk,
+  announcementLook,
+  announcementTextClass,
+  announcementTableMarkup,
+  announcementTypeMarkup,
+  announcementTypes,
+  postAnnouncement,
+  removeAnnouncement,
+  saveAnnouncementType,
+  removeAnnouncementType,
+  setDriverContacted,
+  carryAbsenceNotices,
+  postRouteNotes,
+  noteWhenParts,
+  hallwayExamples,
+  hallwayDisplaySettings,
+  hallwayRoutePlacements,
   replaceAbsenceSchedule,
+  toggleAbsenceDay,
+  normalizeStudentName,
   rememberedNames,
   rememberStudent,
+  removeAbsence,
   removeAbsencePortion,
   removeOutOfService,
   routeRunChoices,
+  routeSegmentStartMinutes,
+  substitutionSyncDue,
   isSpedRoute,
   spareAssignmentWarnings,
   spareAssignPrompt,
-  sparePoolChoiceMarkup,
+  spareBusyFacts,
+  wheelchairCount,
   sparePoolMarkup,
   sparePortionWarnings,
   routeBusSheet,
   mainFleetFromSheet,
-  mainFleetMarkup,
   mainFleetWarnings,
   normalizeSparePools,
   routeWheelchairNeed,
   watchOutOfService,
 } from '../src/theBoard.js';
+import { expandRunsWithTrips } from '../src/routefinderStudents.js';
 import { POSTED_REG_ED_SPARES, POSTED_ROUTE_BUSES, POSTED_ROUTE_SHEET, POSTED_SPED_SPARES, seedPostedRouteBuses } from '../src/postedRouteBuses.js';
 import {
   DEFAULT_OOS_NOTICE_BODY,
@@ -95,17 +138,30 @@ import {
   outOfServiceLetterFilename,
   outOfServiceNoticeMail,
 } from '../src/noticeMail.js';
-import { bindCalculatorStore, buildSnapshot, calendarPayload, useSchoolYearCalendar } from '../../employee-tracker/web/engine.js';
+import {
+  absenceReminderLabel,
+  alertsForAbsence,
+  alertsForOutOfService,
+  dueAbsenceReminders,
+  freshAlerts,
+  normalizeTextAlertSettings,
+  planAbsenceReminders,
+  rememberAlerts,
+} from '../src/routeTextAlerts.js';
+import { bindCalculatorStore, buildSnapshot, useSchoolYearCalendar } from '../../employee-tracker/web/engine.js';
 import { localDateString } from '../../employee-tracker/src/clockTimes.js';
-import { getSchoolDays } from '../../src/logic/calendar.js';
 import {
   EARLY_RELEASE_DEFAULT_CLOCK,
   earlyReleaseClock,
-  earlyReleaseScreenClock,
-  isEarlyReleaseDate,
 } from '../../src/logic/earlyRelease.js';
-import { earlyReleaseRulesForState, savedSchoolYear } from '../../src/logic/schoolYear.js';
+import { isOfficeEarlyReleaseDate, savedSchoolYear } from '../../src/logic/schoolYear.js';
 import { driverPhotoSrc } from './driverPhotos.js';
+import {
+  externalTimeclockScreens,
+  timeclockScreenLabel,
+  timeclockWindowBounds,
+  timeclockWindowFeatures,
+} from './timeclockScreen.js';
 import {
   STORAGE_KEY,
   contractSnapOptions,
@@ -115,9 +171,18 @@ import {
   loadState,
   saveOutOfServiceNotice,
 } from './store.js';
+import QRCode from 'qrcode';
 
 const ROSTER_KEY = 'the-board-roster';
 const ABSENCE_KEY = 'the-board-absences';
+const ADMIN_NOTES_KEY = 'the-board-admin-absence-notes';
+const TEXT_OPT_IN_KEY = 'the-board-text-opt-ins';
+const TEXT_SENT_KEY = 'the-board-text-sent';
+const TEXT_LOG_KEY = 'the-board-text-log';
+const TEXT_SETTINGS_KEY = 'the-board-text-alert-settings';
+const TEXT_PENDING_KEY = 'the-board-text-pending';
+// Texting, the signup QR, and the hallway scan line stay out of the first release.
+const TEXTING_IN_RELEASE = false;
 const RUNS_KEY = 'the-board-runs';
 const ALERTED_KEY = 'the-board-dark-alerted';
 const POWER_ON_KEY = 'the-board-dark-powered-on';
@@ -126,20 +191,26 @@ const PAIRING_KEY = 'the-board-pairings';
 const ROUTE_BUS_KEY = 'the-board-route-buses';
 const ROUTE_WC_KEY = 'the-board-route-wheelchairs';
 const POSTED_SEED_KEY = 'the-board-posted-sheet';
+const HALLWAY_EXAMPLE_KEY = 'the-board-hallway-examples';
+const HALLWAY_EXAMPLE_VERSION = '5';
+const HALLWAY_DISPLAY_KEY = 'the-board-hallway-display';
+const ANNOUNCEMENTS_KEY = 'the-board-announcements';
+const ANNOUNCEMENT_TYPES_KEY = 'the-board-announcement-types';
 const USUAL_KEY = 'the-board-usual-starts';
 const ALERT_KEY = 'the-board-dark-alert';
 const ACK_KEY = 'the-board-dark-ack';
 const SCHOOL_VISIT_KEY = 'the-board-school-visits';
 const YARD_RETURN_KEY = 'the-board-yard-returns';
-const EARLY_KEY = 'the-board-early-minutes';
 const STUDENT_ALERT_KEY = 'the-board-student-alert';
 const STUDENT_ACK_KEY = 'the-board-student-ack';
+const STUDENT_DONE_KEY = 'the-board-student-done';
 const STUDENT_VISIT_KEY = 'the-board-student-visits';
 const STUDENT_DEPART_KEY = 'the-board-student-departures';
 const STUDENT_RETURN_KEY = 'the-board-student-returns';
 
-const oosList = document.querySelector('#oos-list');
 const absentList = document.querySelector('#absent-list');
+const driverNoteList = document.querySelector('#driver-note-list');
+const announcementList = document.querySelector('#announcement-list');
 const availableList = document.querySelector('#available-list');
 const nowEl = document.querySelector('#board-now');
 const absentDialog = document.querySelector('#absent-dialog');
@@ -148,36 +219,31 @@ const absentFormStatus = document.querySelector('#absent-form-status');
 const darkPage = document.querySelector('#dark-bus-page');
 const darkPills = document.querySelector('#dark-bus-pills');
 const darkNote = document.querySelector('#dark-bus-switch-note');
-const boardTitle = document.querySelector('.the-board-bar h1');
-const darkTitle = document.querySelector('#dark-bus-title');
 const graceInput = document.querySelector('#dark-bus-grace');
 const midAtInput = document.querySelector('#dark-bus-mid-at');
 const pmAtInput = document.querySelector('#dark-bus-pm-at');
+const earlyMidAtInput = document.querySelector('#dark-bus-early-mid-at');
+const earlyPmAtInput = document.querySelector('#dark-bus-early-pm-at');
 const soundInput = document.querySelector('#dark-bus-sound');
-const flashInput = document.querySelector('#dark-bus-flash');
 const coverInput = document.querySelector('#dark-bus-cover');
 const countEl = document.querySelector('#dark-bus-count');
 const alertButton = document.querySelector('#dark-bus-open');
 const configStatus = document.querySelector('#dark-bus-config-status');
 const oosForm = document.querySelector('#oos-form');
 const oosDialog = document.querySelector('#oos-dialog');
-const oosStatus = document.querySelector('#oos-status');
 const oosFormStatus = document.querySelector('#oos-form-status');
 const spareStatus = document.querySelector('#dark-bus-spare-status');
 const studentPage = document.querySelector('#student-check-page');
 const studentPills = document.querySelector('#student-check-pills');
 const studentNote = document.querySelector('#student-check-switch-note');
-const studentTitle = document.querySelector('#student-check-title');
 const studentGraceInput = document.querySelector('#student-check-grace');
 const studentSoundInput = document.querySelector('#student-check-sound');
-const studentFlashInput = document.querySelector('#student-check-flash');
 const studentCoverInput = document.querySelector('#student-check-cover');
 const studentCountEl = document.querySelector('#student-check-count');
 const studentButton = document.querySelector('#student-check-open');
 const studentConfigStatus = document.querySelector('#student-check-config-status');
 const studentStatus = document.querySelector('#student-check-status');
 const availableSettingsDialog = document.querySelector('#available-settings-dialog');
-const availableEarlyInput = document.querySelector('#available-early-minutes');
 
 let announced = new Set();
 let latestAlerts = [];
@@ -185,7 +251,9 @@ const ABSENCE_PARTS = ['AM', 'MID', 'PM'];
 let absencePlan = {};
 let absenceAuto = { AM: { bus: false, route: false }, MID: { bus: false, route: false }, PM: { bus: false, route: false } };
 let absenceMode = 'today';
+let absenceStep = 'find';
 let absenceEdit = null;
+let phoneOnFile = '';
 let calendarYear = new Date().getFullYear();
 let calendarMonth = new Date().getMonth();
 
@@ -226,6 +294,134 @@ function routeCatalog() {
 function outOfService() {
   const rows = readJson(OOS_KEY, []);
   return Array.isArray(rows) ? rows : [];
+}
+
+let substitutionPending = 0;
+let substitutionFailed = false;
+let lastSubstitutionPublish = null;
+const routeFinderBuses = new Set();
+const substitutionQuiet = new Set();
+const substitutionPushed = new Set();
+
+function outOfServiceSignature(rows) {
+  return JSON.stringify(
+    (rows || []).map((row) => ({
+      id: row.id,
+      usual: row.usualBus || '',
+      route: row.route || '',
+      note: row.note || '',
+      run: row.run || '',
+      spareBus: row.spareBus || '',
+      spares: row.spares || null,
+      periods: row.periods || null,
+      days: row.days || null,
+      weekdaysByPortion: row.weekdaysByPortion || null,
+    }))
+  );
+}
+
+async function publishOutOfService(rows, previousBuses) {
+  const payload = { rows, previousBuses };
+  lastSubstitutionPublish = payload;
+  substitutionPending += 1;
+  substitutionFailed = false;
+  try {
+    const response = await fetch('/api/the-board/substitutions', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || 'Routefinder did not take the substitution.');
+    substitutionFailed = false;
+    for (const row of rows || []) {
+      if (outOfServiceHasSpare(row)) substitutionPushed.add(busToken(row.usualBus));
+    }
+    for (const bus of data.unmatched || []) substitutionQuiet.add(busToken(bus));
+    if (Array.isArray(data.missing) && data.missing.length) {
+      setOosStatus(`Saved on the board. ${data.missing.join(' ')}`);
+    }
+  } catch (error) {
+    substitutionFailed = true;
+    setOosStatus(`Saved on the board. Routefinder did not take the substitution. ${error.message || ''}`.trim());
+  } finally {
+    substitutionPending -= 1;
+  }
+}
+
+function commitOutOfService(next) {
+  const previousBuses = outOfService().map((row) => row.usualBus).filter(Boolean);
+  for (const row of next || []) {
+    substitutionQuiet.delete(busToken(row?.usualBus));
+    substitutionPushed.delete(busToken(row?.usualBus));
+  }
+  writeJson(OOS_KEY, next);
+  paintBoard();
+  publishOutOfService(next, previousBuses);
+}
+
+let lastSubstitutionSyncAt = null;
+let substitutionStartsKey = '';
+let substitutionStarts = [];
+
+function substitutionSegmentStarts(now = new Date()) {
+  const key = `${boardDate(now)}:${minutesNow(now)}`;
+  if (key === substitutionStartsKey) return substitutionStarts;
+  const runs = releaseWatch(watchedRuns().filter((run) => String(run?.route || '').trim()));
+  substitutionStartsKey = key;
+  substitutionStarts = routeSegmentStartMinutes(runs);
+  return substitutionStarts;
+}
+
+function substitutionSyncReady() {
+  return !(substitutionPending || oosDialog?.open || document.activeElement?.closest('#oos-manager, #oos-form'));
+}
+
+function syncSubstitutionsIfDue(now = new Date()) {
+  if (!substitutionSyncDue({ now, lastCheckAt: lastSubstitutionSyncAt, starts: substitutionSegmentStarts(now) })) return;
+  if (!substitutionSyncReady()) return;
+  lastSubstitutionSyncAt = now;
+  loadSubstitutions();
+}
+
+async function loadSubstitutions() {
+  if (!substitutionSyncReady()) return;
+  if (substitutionFailed && lastSubstitutionPublish) {
+    publishOutOfService(lastSubstitutionPublish.rows, lastSubstitutionPublish.previousBuses);
+    return;
+  }
+  try {
+    const response = await fetch('/api/the-board/substitutions');
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !Array.isArray(data.rows)) return;
+    const remoteBuses = new Set(data.rows.map((row) => busToken(row?.usualBus)).filter(Boolean));
+    const dropBuses = [...routeFinderBuses].filter((bus) => !remoteBuses.has(bus) && !substitutionPushed.has(bus));
+    const merged = mergeRoutefinderOutOfService(outOfService(), data.rows, { dropBuses });
+    for (const bus of remoteBuses) {
+      routeFinderBuses.add(bus);
+      substitutionPushed.delete(bus);
+    }
+    if (outOfServiceSignature(merged) !== outOfServiceSignature(outOfService())) {
+      writeJson(OOS_KEY, merged);
+      paintBoard();
+    }
+    const unpublished = merged.filter(
+      (row) =>
+        outOfServiceHasSpare(row) &&
+        !String(row.note || '').startsWith('Example:') &&
+        !remoteBuses.has(busToken(row.usualBus)) &&
+        !substitutionQuiet.has(busToken(row.usualBus)) &&
+        !substitutionPushed.has(busToken(row.usualBus))
+    );
+    if (unpublished.length) {
+      publishOutOfService(
+        unpublished,
+        unpublished.map((row) => row.usualBus)
+      );
+    }
+  } catch {
+    // The board keeps its list until Routefinder answers.
+  }
 }
 
 function routeBuses() {
@@ -304,9 +500,9 @@ function regularDriverName(route) {
   return String(match?.driver_name || short).trim();
 }
 
-async function loadBusZones() {
+async function loadBusZones(watch = false) {
   try {
-    const response = await fetch('/api/the-board/availability');
+    const response = await fetch(watch ? '/api/the-board/availability?watch=1' : '/api/the-board/availability');
     if (!response.ok) return;
     const data = await response.json();
     busZones = Array.isArray(data?.buses) ? data.buses : [];
@@ -320,14 +516,19 @@ async function loadBusZones() {
 // after too many buses, and then every route looks like it never powered on.
 const POWER_BUS_GROUP = 20;
 
+function powerWatchRuns() {
+  return releaseWatch(watchedRuns());
+}
+
 async function loadPowerEvents() {
-  const now = minutesNow();
-  const buses = new Set(busesStarted(watchedRuns(), now));
-  for (const row of outOfService()) {
-    const spare = String(row?.spareBus || '').trim().replace(/^0+(?=\d)/, '');
-    if (spare) buses.add(spare);
-  }
-  const names = [...buses];
+  const now = new Date();
+  const names = busesAwaitingPower(
+    powerWatchRuns(),
+    outOfService(),
+    readJson(POWER_ON_KEY, null),
+    minutesNow(now),
+    boardDate(now)
+  );
   if (!names.length) return;
   const groups = [];
   for (let i = 0; i < names.length; i += POWER_BUS_GROUP) groups.push(names.slice(i, i + POWER_BUS_GROUP));
@@ -483,7 +684,7 @@ function officeEarlyRelease() {
     const state = loadState();
     useSchoolYearCalendar(savedSchoolYear(state));
     const today = localDateString();
-    if (!isEarlyReleaseDate(today, getSchoolDays(calendarPayload()), earlyReleaseRulesForState(state))) return null;
+    if (!isOfficeEarlyReleaseDate(state, today)) return null;
     return state;
   } catch {
     return null;
@@ -500,15 +701,22 @@ function earlyPmClock(route) {
   }
 }
 
-function darkScreenSettings(settings = alertSettings()) {
-  const state = officeEarlyRelease();
-  if (!state) return settings;
-  const pmAt = earlyReleaseScreenClock(state.clockEarlyReleaseTimes);
-  return { ...settings, midAt: pmAt, pmAt, earlyRelease: true };
+function releaseWatch(runs) {
+  if (!officeEarlyRelease()) return runs;
+  const clocks = new Map();
+  for (const run of runs || []) {
+    const route = String(run?.route || '').trim().toLowerCase();
+    if (!route || clocks.has(route)) continue;
+    const next = earlyPmClock(run.route);
+    if (next) clocks.set(route, next);
+  }
+  return earlyReleaseWatch(runs, clocks, { trips: boardTrips, date: boardDate() }).runs;
 }
 
-function earlyMinutes() {
-  return normalizeEarlyMinutes(readJson(EARLY_KEY, null));
+function darkScreenSettings(settings = alertSettings()) {
+  if (!officeEarlyRelease()) return settings;
+  const runs = darkWatch.length ? darkWatch : studentWatch;
+  return earlyReleaseScreenFromRuns({ ...settings, earlyRelease: true }, runs);
 }
 
 function schoolVisits(date = new Date()) {
@@ -563,11 +771,10 @@ function writeAcknowledged(keys) {
 }
 
 function setOosStatus(message) {
-  for (const el of [oosStatus, document.querySelector('#oos-manager-status')]) {
-    if (!el) continue;
-    el.hidden = !message;
-    el.textContent = message || '';
-  }
+  const el = document.querySelector('#oos-manager-status');
+  if (!el) return;
+  el.hidden = !message;
+  el.textContent = message || '';
 }
 
 function alarmTones(key) {
@@ -578,6 +785,7 @@ function alarmTones(key) {
 }
 
 function playAlertSound(key) {
+  if (!isBoardBack()) return;
   const AudioCtx = window.AudioContext || window.webkitAudioContext;
   if (!AudioCtx) return;
   try {
@@ -605,13 +813,24 @@ function playAlertSound(key) {
 
 function paintClock(date = new Date()) {
   if (!nowEl) return;
-  nowEl.textContent = date.toLocaleString('en-US', {
+  const day = date.toLocaleDateString('en-US', {
     weekday: 'long',
     month: 'long',
     day: 'numeric',
+  });
+  const time = date.toLocaleTimeString('en-US', {
     hour: 'numeric',
     minute: '2-digit',
+    second: '2-digit',
   });
+  const dateEl = nowEl.querySelector('.the-board-date');
+  const clockEl = nowEl.querySelector('.the-board-clock');
+  if (!dateEl || !clockEl) {
+    nowEl.textContent = `${day} ${time}`;
+    return;
+  }
+  dateEl.textContent = day;
+  clockEl.textContent = time;
 }
 
 let paintedPills = '';
@@ -630,17 +849,119 @@ function shownDarkTab(now, settings) {
   return scheduled;
 }
 
-const BOARD_PATH = '/the-board';
-const DARK_BUS_PATH = '/the-board/darkbus';
+const BOARD_FRONT_PATH = '/the-board';
+const BOARD_ADMIN_PATH = '/the-board/admin';
+const DRIVER_WINDOW_NAME = 'board-front';
 
 function cleanPath(pathname) {
   const path = String(pathname || '/');
   return path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path;
 }
 
-function isDarkBusPath() {
-  return cleanPath(location.pathname) === DARK_BUS_PATH;
+function isBoardBack() {
+  const path = cleanPath(location.pathname);
+  return path === BOARD_ADMIN_PATH || path.startsWith(`${BOARD_ADMIN_PATH}/`);
 }
+
+function boardTabTitle() {
+  return isBoardBack() ? 'Dispatch Dash' : 'The Hallway Board';
+}
+
+function boardHomePath() {
+  return isBoardBack() ? BOARD_ADMIN_PATH : BOARD_FRONT_PATH;
+}
+
+function tileTabHref(id) {
+  const hrefs = {
+    absent: `${BOARD_ADMIN_PATH}?pane=absent`,
+    notes: `${BOARD_ADMIN_PATH}?pane=notes`,
+    announcements: `${BOARD_ADMIN_PATH}?pane=announcements`,
+    available: `${BOARD_ADMIN_PATH}?pane=available`,
+    hallway: `${BOARD_ADMIN_PATH}?tool=hallway`,
+    oos: `${BOARD_ADMIN_PATH}?tool=oos`,
+    dark: darkBusPath(),
+    student: studentCheckPath(),
+  };
+  return hrefs[id] || '';
+}
+
+function openTileTab(id) {
+  const href = tileTabHref(id);
+  if (!href) return false;
+  return Boolean(window.open(new URL(href, location.origin).toString(), '_blank', 'noopener'));
+}
+
+function boardToolName() {
+  const value = new URLSearchParams(location.search).get('tool') || '';
+  return value === 'oos' || value === 'hallway' ? value : '';
+}
+
+function clearBoardToolQuery() {
+  if (!boardToolName()) return;
+  const url = new URL(location.href);
+  url.searchParams.delete('tool');
+  history.replaceState({ screen: boardHomePath() }, '', `${url.pathname}${url.search}${url.hash}`);
+}
+
+function openHallwaySettings() {
+  if (!isBoardBack()) return;
+  fillHallwayDisplayForm();
+  const dialog = document.querySelector('#hallway-display-dialog');
+  if (dialog && !dialog.open) dialog.showModal();
+}
+
+function openBoardTool(name) {
+  if (name === 'oos') openOosManager();
+  else if (name === 'hallway') openHallwaySettings();
+}
+
+function darkBusPath() {
+  return `${boardHomePath()}/darkbus`;
+}
+
+function studentCheckPath() {
+  return `${boardHomePath()}/studentcheck`;
+}
+
+function isDarkBusPath() {
+  return cleanPath(location.pathname) === darkBusPath();
+}
+
+// Beeps stay on the office board. The driver monitor never sounds.
+function alarmSoundOn(settings) {
+  if (!isBoardBack()) return false;
+  return Boolean(settings?.sound);
+}
+
+function selectedFlash(name) {
+  return normalizeFlashLevel(document.querySelector(`input[name="${name}"]:checked`)?.value, 'off');
+}
+
+function selectFlash(name, level) {
+  const input = document.querySelector(`input[name="${name}"][value="${normalizeFlashLevel(level)}"]`);
+  if (input) input.checked = true;
+}
+
+// The alert pill and the route buttons flash on their own. The Board title stays still.
+function paintAlarmChrome(button, page, level, live) {
+  button?.classList.toggle('is-live', live);
+  button?.classList.toggle('is-pill-flash', live && flashReaches(level, 'pills'));
+  page?.classList.toggle('is-flash-routes', flashReaches(level, 'buttons'));
+}
+
+function clearDriverAlarms() {
+  alertButton?.classList.remove('is-live', 'is-pill-flash');
+  studentButton?.classList.remove('is-live', 'is-pill-flash');
+  darkPage?.classList.remove('is-alarming', 'is-flash-routes');
+  studentPage?.classList.remove('is-alarming', 'is-flash-routes');
+  screenFlashFrom = '';
+  studentFrameFlash = false;
+  document.body.classList.remove('is-flashing');
+  for (const key of routeAlarms.keys()) stopRouteAlarm(key);
+  for (const key of studentAlarms.keys()) stopStudentAlarm(key);
+}
+
+let driverWindowRef = null;
 
 let boardHistoryDepth = 0;
 
@@ -655,6 +976,7 @@ function setScreenAddress(path, mode) {
 }
 
 function openDarkPage(address = 'push') {
+  if (!isBoardBack()) return;
   const manager = document.querySelector('#oos-manager');
   if (manager) manager.hidden = true;
   const editor = document.querySelector('#absent-editor');
@@ -664,14 +986,14 @@ function openDarkPage(address = 'push') {
   if (darkPage) darkPage.hidden = false;
   document.body.classList.add('is-dark-open');
   document.title = 'Dark Bus Alerts';
-  setScreenAddress(DARK_BUS_PATH, address);
+  setScreenAddress(darkBusPath(), address);
 }
 
 function closeDarkPage(address = 'push') {
   if (darkPage) darkPage.hidden = true;
   document.body.classList.remove('is-dark-open');
-  document.title = 'The Board';
-  setScreenAddress(BOARD_PATH, address);
+  document.title = boardTabTitle();
+  setScreenAddress(boardHomePath(), address);
 }
 
 function paintDarkPage(now, settings) {
@@ -704,31 +1026,50 @@ function paintAlert(alerts, settings, now = minutesNow()) {
   const pending = alerts.filter((alert) => !ackedSet.has(darkBusKey(alert)));
   const fresh = pending.filter((alert) => !announced.has(darkBusKey(alert)));
   announced = new Set(alerts.map(darkBusKey));
+  if (!isBoardBack()) {
+    clearDriverAlarms();
+    return;
+  }
   const reds = darkBusPills(darkWatch, now, settings.graceMinutes, ackedSet).filter((pill) => pill.tone === 'dark');
+  latestDarkRoutes = reds.map(routeLabelOf).filter(Boolean);
 
   if (countEl) {
     countEl.hidden = reds.length === 0;
     countEl.textContent = String(reds.length);
   }
-  alertButton?.classList.toggle('is-live', reds.length > 0);
-  darkTitle?.classList.toggle('is-dark-flash', reds.length > 0);
-  syncBoardFlash();
+  paintAlarmChrome(alertButton, darkPage, settings.flash, reds.length > 0);
 
   // Stay on the board. Dark Bus opens only from its button, the address, or Back/Forward.
   if (darkPage && !darkPage.hidden) paintDarkPage(now, settings);
   const pageOpen = Boolean(darkPage && !darkPage.hidden);
   const coverHolding = Boolean(settings.cover) && pending.length > 0;
-  if (fresh.length && settings.flash && !(coverHolding && pageOpen)) flashScreen();
+  const screen = flashReaches(settings.flash, 'screen');
+  if (isBoardBack() && fresh.length && screen && !(coverHolding && pageOpen)) flashScreen('dark');
+  else if (!screen) stopScreenFlash('dark');
   syncRouteAlarms(pending, settings);
+  paintDashTiles();
   const anyFlashing = reds.length > 0;
-  darkPage?.classList.toggle('is-alarming', anyFlashing && Boolean(settings.flash) && pageOpen);
-  if (!anyFlashing) document.body.classList.remove('is-flashing');
+  darkPage?.classList.toggle('is-alarming', anyFlashing && screen && pageOpen);
+  if (!anyFlashing) stopScreenFlash('dark');
 }
 
-function flashScreen() {
+// Which alarm started the wash across the screen. Clicking the other alarm does not cut it off.
+let screenFlashFrom = '';
+// Student Check's page border and screen wash. A click on the route that opened them turns both off
+// until a new route is late. Other routes can keep flashing their own pills.
+let studentFrameFlash = false;
+
+function flashScreen(source) {
+  screenFlashFrom = source;
   document.body.classList.remove('is-flashing');
   void document.body.offsetWidth;
   document.body.classList.add('is-flashing');
+}
+
+function stopScreenFlash(source) {
+  if (source && screenFlashFrom !== source) return;
+  screenFlashFrom = '';
+  document.body.classList.remove('is-flashing');
 }
 
 const routeAlarms = new Map();
@@ -745,11 +1086,12 @@ function stopRouteAlarm(key) {
 // Each unacknowledged route keeps its own beep. Clicking that route's pill
 // removes its key, and the other routes keep sounding.
 function syncRouteAlarms(pending, settings) {
-  const want = new Set(settings.sound ? pending.map(darkBusKey) : []);
+  const audible = alarmSoundOn(settings);
+  const want = new Set(audible ? pending.map(darkBusKey) : []);
   for (const key of routeAlarms.keys()) {
     if (!want.has(key)) stopRouteAlarm(key);
   }
-  if (!settings.sound) return;
+  if (!audible) return;
   for (const key of want) {
     if (routeAlarms.has(key)) continue;
     playAlertSound(key);
@@ -761,17 +1103,7 @@ function syncRouteAlarms(pending, settings) {
 }
 
 function rememberDarkWatch(date = new Date()) {
-  let watched = withPostedDrivers(watchedRuns());
-  if (officeEarlyRelease()) {
-    const clocks = new Map();
-    for (const run of watched) {
-      const route = String(run?.route || '').trim().toLowerCase();
-      if (!route || clocks.has(route)) continue;
-      const next = earlyPmClock(run.route);
-      if (next) clocks.set(route, next);
-    }
-    watched = earlyReleaseWatch(watched, clocks).runs;
-  }
+  const watched = releaseWatch(withPostedDrivers(watchedRuns()));
   const baseLive = liveStatus(runs());
   const now = minutesNow(date);
   const today = boardDate(date);
@@ -823,11 +1155,6 @@ function refreshDarkBus(date = new Date()) {
   const recorded = rememberAlertTimes(readJson(ALERTED_KEY, null), alerts, now, today);
   if (JSON.stringify(readJson(ALERTED_KEY, null)) !== JSON.stringify(recorded)) writeJson(ALERTED_KEY, recorded);
   paintAlert(withAlertedAt(alerts, recorded), settings, now);
-}
-
-function syncBoardFlash() {
-  const live = Boolean(alertButton?.classList.contains('is-live') || studentButton?.classList.contains('is-live'));
-  boardTitle?.classList.toggle('is-dark-flash', live);
 }
 
 let studentAnnounced = new Set();
@@ -883,7 +1210,10 @@ function rememberStudentReturns(runs, now, zones, schoolKeys, date = new Date())
   const prev = studentReturns(date);
   const same =
     next.length === prev.length &&
-    next.every((item, index) => item.key === prev[index]?.key && item.at === prev[index]?.at);
+    next.every(
+      (item, index) =>
+        item.key === prev[index]?.key && item.at === prev[index]?.at && item.firm === prev[index]?.firm
+    );
   if (!same) writeJson(STUDENT_RETURN_KEY, { date: boardDate(date), returns: next });
   return next;
 }
@@ -908,6 +1238,22 @@ function acknowledgeStudentRoute(key) {
   writeStudentAcknowledged([...acked]);
 }
 
+function studentDone() {
+  const saved = readJson(STUDENT_DONE_KEY, null);
+  if (!saved || saved.date !== boardDate() || !Array.isArray(saved.keys)) return [];
+  return saved.keys;
+}
+
+function markStudentCheckDone(key) {
+  const routeKey = String(key || '');
+  if (!routeKey) return;
+  acknowledgeStudentRoute(routeKey);
+  const done = new Set(studentDone());
+  if (done.has(routeKey)) return;
+  done.add(routeKey);
+  writeJson(STUDENT_DONE_KEY, { date: boardDate(), keys: [...done] });
+}
+
 function stopStudentAlarm(key) {
   const timer = studentAlarms.get(key);
   if (!timer) return;
@@ -916,11 +1262,12 @@ function stopStudentAlarm(key) {
 }
 
 function syncStudentAlarms(pending, settings) {
-  const want = new Set(settings.sound ? pending.map(studentCheckKey) : []);
+  const audible = alarmSoundOn(settings);
+  const want = new Set(audible ? pending.map(studentCheckKey) : []);
   for (const key of studentAlarms.keys()) {
     if (!want.has(key)) stopStudentAlarm(key);
   }
-  if (!settings.sound) return;
+  if (!audible) return;
   for (const key of want) {
     if (studentAlarms.has(key)) continue;
     playAlertSound(`student:${key}`);
@@ -939,13 +1286,12 @@ function shownStudentTab(now, screenSettings) {
   return scheduled;
 }
 
-const STUDENT_CHECK_PATH = '/the-board/studentcheck';
-
 function isStudentCheckPath() {
-  return cleanPath(location.pathname) === STUDENT_CHECK_PATH;
+  return cleanPath(location.pathname) === studentCheckPath();
 }
 
 function openStudentPage(address = 'push') {
+  if (!isBoardBack()) return;
   const manager = document.querySelector('#oos-manager');
   if (manager) manager.hidden = true;
   const editor = document.querySelector('#absent-editor');
@@ -955,14 +1301,14 @@ function openStudentPage(address = 'push') {
   if (studentPage) studentPage.hidden = false;
   document.body.classList.add('is-student-open');
   document.title = 'Student Check Alerts';
-  setScreenAddress(STUDENT_CHECK_PATH, address);
+  setScreenAddress(studentCheckPath(), address);
 }
 
 function closeStudentPage(address = 'push') {
   if (studentPage) studentPage.hidden = true;
   document.body.classList.remove('is-student-open');
-  if (!darkPage || darkPage.hidden) document.title = 'The Board';
-  setScreenAddress(BOARD_PATH, address);
+  if (!darkPage || darkPage.hidden) document.title = boardTabTitle();
+  setScreenAddress(boardHomePath(), address);
 }
 
 function paintStudentPage(now, settings, context) {
@@ -994,48 +1340,38 @@ function paintStudentAlert(alerts, settings, context, now) {
   const pending = alerts.filter((alert) => !ackedSet.has(studentCheckKey(alert)));
   const fresh = pending.filter((alert) => !studentAnnounced.has(studentCheckKey(alert)));
   studentAnnounced = new Set(alerts.map(studentCheckKey));
+  if (!isBoardBack()) {
+    clearDriverAlarms();
+    return;
+  }
   const reds = studentCheckPills(studentWatch, now, settings.graceMinutes, { ...context, acknowledged: [...ackedSet] }).filter(
     (pill) => pill.tone === 'dark'
   );
+  latestStudentRoutes = reds.map(routeLabelOf).filter(Boolean);
   if (studentCountEl) {
     studentCountEl.hidden = reds.length === 0;
     studentCountEl.textContent = String(reds.length);
   }
-  studentButton?.classList.toggle('is-live', reds.length > 0);
-  studentTitle?.classList.toggle('is-dark-flash', reds.length > 0);
-  syncBoardFlash();
-  if (fresh.length) {
-    const lines = fresh.map((alert) => {
-      const who = alert.route ? `Route ${alert.route}` : alert.bus ? `Bus ${alert.bus}` : 'A route';
-      const facts = studentCheckPillFacts(alert, now);
-      console.info(`[Student Check] ${studentCheckAlarmStatement(alert, settings.graceMinutes)} ${facts.join('. ')}.`);
-      return `${who}. ${facts.join('. ')}.`;
-    });
-    setNamedStatus(studentStatus, lines.join(' '));
-  }
+  paintAlarmChrome(studentButton, studentPage, settings.flash, reds.length > 0);
   // Stay on the board. Student Check opens only from its button, the address, or Back/Forward.
   if (studentPage && !studentPage.hidden) paintStudentPage(now, settings, { ...context, acknowledged: [...ackedSet] });
   const pageOpen = Boolean(studentPage && !studentPage.hidden);
   const coverHolding = Boolean(settings.cover) && pending.length > 0;
-  if (fresh.length && settings.flash && !(coverHolding && pageOpen)) flashScreen();
-  syncStudentAlarms(pending, settings);
   const anyFlashing = reds.length > 0;
-  studentPage?.classList.toggle('is-alarming', anyFlashing && Boolean(settings.flash) && pageOpen);
-  if (!anyFlashing && !alertButton?.classList.contains('is-live')) document.body.classList.remove('is-flashing');
+  if (fresh.length) studentFrameFlash = true;
+  if (!anyFlashing) studentFrameFlash = false;
+  const screen = flashReaches(settings.flash, 'screen');
+  if (isBoardBack() && fresh.length && screen && !(coverHolding && pageOpen)) flashScreen('student');
+  else if (!screen) stopScreenFlash('student');
+  syncStudentAlarms(pending, settings);
+  paintDashTiles();
+  const frame = studentFrameFlash && anyFlashing && screen;
+  studentPage?.classList.toggle('is-alarming', frame && pageOpen);
+  if (!frame) stopScreenFlash('student');
 }
 
 function rememberStudentWatch(date = new Date()) {
-  let watched = withRouteNotes(withPostedDrivers(watchedRuns()));
-  if (officeEarlyRelease()) {
-    const clocks = new Map();
-    for (const run of watched) {
-      const route = String(run?.route || '').trim().toLowerCase();
-      if (!route || clocks.has(route)) continue;
-      const next = earlyPmClock(run.route);
-      if (next) clocks.set(route, next);
-    }
-    watched = earlyReleaseWatch(watched, clocks).runs;
-  }
+  const watched = releaseWatch(withRouteNotes(withPostedDrivers(watchedRuns())));
   const covered = studentCheckRuns(watched, outOfService(), boardDate(date));
   studentWatch = covered.map((run) => {
     const driver = regularDriverName(run.route) || String(run.driver || '').trim();
@@ -1051,6 +1387,7 @@ function studentContext(visits, returns, departures) {
     departures,
     checks: studentChecksByRun(studentWatch, studentInspections || []),
     inspectionsKnown: studentInspections != null,
+    done: studentDone(),
   };
 }
 
@@ -1076,7 +1413,7 @@ function fillStudentForm() {
   const settings = studentSettings();
   if (studentGraceInput) studentGraceInput.value = String(settings.graceMinutes);
   if (studentSoundInput) studentSoundInput.checked = settings.sound;
-  if (studentFlashInput) studentFlashInput.checked = settings.flash;
+  selectFlash('student-check-flash', settings.flash);
   if (studentCoverInput) studentCoverInput.checked = settings.cover;
   paintStudentMute();
 }
@@ -1090,11 +1427,12 @@ function paintStudentMute() {
 }
 
 function saveStudentSettings() {
+  if (!isBoardBack()) return;
   const next = normalizeStudentCheckAlert({
     ...studentSettings(),
     graceMinutes: Number(studentGraceInput?.value),
     sound: Boolean(studentSoundInput?.checked),
-    flash: Boolean(studentFlashInput?.checked),
+    flash: selectedFlash('student-check-flash'),
     cover: Boolean(studentCoverInput?.checked),
   });
   writeJson(STUDENT_ALERT_KEY, next);
@@ -1125,24 +1463,258 @@ function withRouteNotes(runs) {
   });
 }
 
+function driverFaces(rows) {
+  const seen = new Set();
+  const faces = [];
+  for (const row of rows || []) {
+    const route = String(row?.route || '').trim();
+    const key = route.toLowerCase();
+    if (!route || seen.has(key)) continue;
+    seen.add(key);
+    const name = regularDriverName(route);
+    faces.push({ route, name, photo: name ? driverPhotoSrc(name) : '' });
+  }
+  return faces;
+}
+
+let driverNoteBox = { width: 0, height: 0 };
+
+function driverNoteBoxSize() {
+  const box = absentList?.getBoundingClientRect();
+  const width = Math.round(box?.width || 0);
+  const height = Math.round(box?.height || 0);
+  if (width > 80 && height > 80) return { width, height };
+  return {
+    width: Math.max(320, Math.round(window.innerWidth - 32)),
+    height: Math.max(240, Math.round(window.innerHeight - 120)),
+  };
+}
+
+// How many grid rows the route's notes and names need at the normal type size.
+function routeRowSpan(line, rowPx, gapPx) {
+  const body = line.querySelector('.board-route-body');
+  const content = body ? body.getBoundingClientRect().height : line.getBoundingClientRect().height;
+  const pad = 10;
+  let span = 1;
+  while (span < 6) {
+    const room = span * rowPx + Math.max(0, span - 1) * gapPx - (span > 1 ? pad : 0);
+    if (content <= room + 3) return span;
+    span += 1;
+  }
+  return span;
+}
+
+function applyRoutePlacements(lines, placed) {
+  lines.forEach((line, index) => {
+    const spot = placed.placements[index];
+    if (!spot) return;
+    line.style.gridColumn = String(spot.column);
+    line.style.gridRow = spot.span > 1 ? `${spot.row} / span ${spot.span}` : String(spot.row);
+    line.classList.toggle('is-wrapped', spot.span > 1);
+  });
+}
+
+// Keep the type size. A route that does not fit in one row takes the row below.
+// It stays in one column. A cell that would hang off the bottom of a column
+// leaves that space empty and starts at the top of the next column.
+function fitDriverNotes() {
+  if (isBoardBack() || !absentList) return;
+  const board = absentList.querySelector('.board-absent-columns');
+  if (!board) return;
+  const lines = [...board.querySelectorAll('.board-driver-line:not(.board-announcement)')];
+  if (!lines.length || lines.some((line) => line.clientHeight < 8)) return;
+  for (const line of lines) line.style.setProperty('--cell-scale', '1');
+  const rowPx = Number.parseFloat(board.style.getPropertyValue('--board-row')) || 77;
+  const gapPx = Number.parseFloat(board.style.getPropertyValue('--board-gap')) || 0;
+  const cols = Math.max(1, Number.parseInt(board.style.getPropertyValue('--board-cols'), 10) || 3);
+  const scan = board.classList.contains('is-scan-line');
+  const reserved = Boolean(board.querySelector('.board-announcement'));
+  const routeColumns = [];
+  for (let column = 1; column <= cols; column += 1) {
+    if (reserved && column === 3) continue;
+    routeColumns.push(column);
+  }
+  const laidRows = Number.parseInt(board.style.getPropertyValue('--board-lines'), 10) || 0;
+  const glass = board.parentElement?.clientHeight || 0;
+  const fromGlass = glass > 0 ? Math.floor((glass + gapPx) / (rowPx + gapPx)) : 0;
+  const glassRows = Math.max(laidRows, fromGlass);
+  const spans = lines.map((line) => routeRowSpan(line, rowPx, gapPx));
+  const placed = hallwayRoutePlacements(spans, {
+    columns: routeColumns,
+    rows: glassRows,
+    scanRow: scan ? 3 : 0,
+  });
+  if (!placed.placements.length) return;
+  applyRoutePlacements(lines, placed);
+  if (placed.rows > 0) board.style.setProperty('--board-lines', String(placed.rows));
+  if (scan && placed.rows > 0) {
+    const tracks = board.style.getPropertyValue('--board-rows').split(/\s+/).filter(Boolean);
+    while (tracks.length < placed.rows) tracks.push(`${Math.round(rowPx)}px`);
+    if (tracks.length) board.style.setProperty('--board-rows', tracks.join(' '));
+  }
+}
+
+function clockMinutes(value) {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  const match = String(value ?? '').trim().match(/^(\d{1,2}):(\d{2})/);
+  if (!match) return null;
+  const hour = Number(match[1]);
+  const minute = Number(match[2]);
+  if (hour > 23 || minute > 59) return null;
+  return hour * 60 + minute;
+}
+
+function runsForAbsenceWatch(date = new Date()) {
+  const today = boardDate(date);
+  const watched = withRouteNotes(withPostedDrivers(watchedRuns()));
+  const covered = watchOutOfService(watched, outOfService(), liveStatus(runs()), today);
+  return expandRunsWithTrips(covered, boardTrips, {
+    date: today,
+    earlyRelease: Boolean(officeEarlyRelease()),
+  });
+}
+
+function absenceRouteFacts(routeRuns) {
+  const byRoute = new Map();
+  for (const run of routeRuns || []) {
+    const portion = absencePortions(run?.run)[0];
+    const route = String(run?.route || '').trim().toLowerCase();
+    if (!portion || !route) continue;
+    const bucket = byRoute.get(route) || { stops: [], clockOuts: {}, buses: {} };
+    for (const stop of run.stops || []) {
+      const minutes = clockMinutes(stop?.depart);
+      if (minutes == null || bucket.stops.some((item) => item.portion === portion && item.minutes === minutes)) continue;
+      bucket.stops.push({ portion, minutes });
+    }
+    const end = clockMinutes(run.clockOut);
+    if (end != null) bucket.clockOuts[portion] = Math.max(bucket.clockOuts[portion] ?? 0, end);
+    if (String(run.bus || '').trim()) bucket.buses[portion] = String(run.bus).trim();
+    byRoute.set(route, bucket);
+  }
+  return byRoute;
+}
+
+function absenceFacts(date = new Date()) {
+  return absenceRouteFacts(runsForAbsenceWatch(date));
+}
+
+function factForRoute(facts, route) {
+  return facts.get(String(route || '').trim().toLowerCase()) || { stops: [], clockOuts: {}, buses: {} };
+}
+
+function speedForFleet(bus) {
+  const key = powerBusKey(bus);
+  if (!key) return null;
+  const zone = busZones.find((item) => powerBusKey(item.fleet) === key);
+  return zone && Number.isFinite(Number(zone.speed)) ? Number(zone.speed) : null;
+}
+
+function rememberAbsenceStops(date = new Date()) {
+  if (!isBoardBack()) return;
+  const now = minutesNow(date);
+  const facts = absenceFacts(date);
+  let list = absences();
+  let changed = false;
+  for (const item of absencesForDate(list, boardDate(date))) {
+    if (absenceKind(item?.kind) === 'note') continue;
+    const fact = factForRoute(facts, item.route);
+    const state = absenceStopState(item, {
+      nowMinutes: now,
+      clocks: clocksForRoute(item.route).runs,
+      stops: fact.stops,
+      clockOuts: fact.clockOuts,
+    });
+    const bus = fact.buses[state.portion] || '';
+    if (!shouldMarkAbsenceStop(state, speedForFleet(bus))) continue;
+    const marked = markAbsenceStop(list, item.id, state.portion);
+    if (marked !== list) {
+      list = marked;
+      changed = true;
+    }
+  }
+  if (changed) writeJson(ABSENCE_KEY, list);
+}
+
+function absenceNeedsCloseWatch(date = new Date()) {
+  if (!isBoardBack()) return false;
+  const now = minutesNow(date);
+  const facts = absenceFacts(date);
+  return absencesForDate(absences(), boardDate(date)).some((item) => {
+    if (absenceKind(item?.kind) === 'note') return false;
+    const fact = factForRoute(facts, item.route);
+    return absenceStopState(item, {
+      nowMinutes: now,
+      clocks: clocksForRoute(item.route).runs,
+      stops: fact.stops,
+      clockOuts: fact.clockOuts,
+    }).watch;
+  });
+}
+
 function paintBoard(date = new Date()) {
   const now = minutesNow(date);
   const today = boardDate(date);
-  if (oosList) oosList.innerHTML = outOfServiceMarkup(outOfService(), today);
   paintOosManager();
-  absentList.innerHTML = absenceMarkup(absencesForDate(absences(), today), {
-    routes: routeCatalog(),
-    outOfService: outOfService(),
-    assignments: routeBuses(),
-    date: today,
-  });
+  if (isBoardBack()) rememberAbsenceStops(date);
+  const todaysNotes = absencesForDate(absences(), today);
+  if (isBoardBack()) {
+    const facts = absenceFacts(date);
+    const clocksFor = (route) => clocksForRoute(route).runs;
+    const driverFor = (route) => regularDriverName(route);
+    absentList.innerHTML = officeTableMarkup(todaysNotes, {
+      only: 'student',
+      clocksFor,
+      driverFor,
+      nowMinutes: now,
+      stopsFor: (item) => factForRoute(facts, item.route).stops,
+      clockOutsFor: (item) => factForRoute(facts, item.route).clockOuts,
+      busFor: (item, state) => {
+        const buses = factForRoute(facts, item.route).buses;
+        return buses[state?.portion] || buses.AM || buses.MID || buses.PM || '';
+      },
+      speedFor: (item, state) => {
+        const buses = factForRoute(facts, item.route).buses;
+        return speedForFleet(buses[state?.portion] || buses.AM || buses.MID || buses.PM || '');
+      },
+    });
+    if (driverNoteList) driverNoteList.innerHTML = officeTableMarkup(todaysNotes, { only: 'note' });
+  } else {
+    const box = driverNoteBoxSize();
+    driverNoteBox = box;
+    const service = outOfService();
+    const assignments = routeBuses();
+    absentList.innerHTML = absenceMarkup(todaysNotes, {
+      routes: routeCatalog(),
+      date: today,
+      driverView: true,
+      drivers: driverFaces([...todaysNotes, ...service, ...assignments]),
+      outOfService: service,
+      assignments,
+      runsFor: (route) => clocksForRoute(route).runs,
+      width: box.width,
+      height: box.height,
+      display: hallwayDisplay(),
+      sparePools: sparePools(),
+      announcements: announcementRows(),
+      announcementTypes: announcementTypeRows(),
+      scanUrl: scanSignupUrl(),
+    });
+    fitDriverNotes();
+    void paintScanAnnouncement();
+  }
+  paintAnnouncements();
   paintAbsenceEditor();
   const watched = withRouteNotes(withPostedDrivers(watchedRuns()));
   // Out of Service names the bus that is actually on the route.
   const covered = watchOutOfService(watched, outOfService(), liveStatus(runs()), today);
+  const timed = expandRunsWithTrips(covered, boardTrips, {
+    date: today,
+    earlyRelease: Boolean(officeEarlyRelease()),
+  });
   const left = rememberSchoolVisits(covered, now, busZones, date);
-  const returns = rememberYardReturns(covered, now, busZones, left, date);
-  availableList.innerHTML = availableMarkup(availableDrivers(covered, now, busZones, left, earlyMinutes(), returns));
+  rememberYardReturns(covered, now, busZones, left, date);
+  latestAvailable = availableDrivers(timed, now, busZones, left);
+  availableList.innerHTML = availableMarkup(latestAvailable);
   paintClock(date);
   rememberDarkWatch(date);
   refreshDarkBus(date);
@@ -1151,6 +1723,400 @@ function paintBoard(date = new Date()) {
   const studentLeft = rememberStudentVisits(studentWatch, now, busZones, date);
   const studentBack = rememberStudentReturns(studentWatch, now, busZones, studentLeft, date);
   refreshStudentCheck(date, studentLeft, studentBack, studentDeparted);
+  paintDashTiles();
+}
+
+let latestAvailable = [];
+let latestDarkRoutes = [];
+let latestStudentRoutes = [];
+
+function routeLabelOf(pill) {
+  return String(pill?.route || pill?.bus || '').trim();
+}
+
+function paintDashTiles() {
+  if (!isBoardBack() || document.body.classList.contains('is-office-pane')) return;
+  const today = boardDate();
+  const rows = absencesForDate(absences(), today);
+  const copy = dispatchTileCopy({
+    students: rows.filter((row) => row?.kind !== 'note'),
+    notes: rows.filter((row) => row?.kind === 'note'),
+    announcements: announcementRows(),
+    drivers: latestAvailable,
+    buses: outOfServiceBusesOn(outOfService(), today),
+    darkRoutes: latestDarkRoutes,
+    studentRoutes: latestStudentRoutes,
+  });
+  for (const [id, fact] of Object.entries(copy)) {
+    const tile = document.querySelector(`[data-tile-open="${id}"]`);
+    const list = tile?.querySelector('[data-tile-preview]');
+    if (!list) continue;
+    const lines = fact.lines || [];
+    list.innerHTML = lines.length
+      ? lines.map((line) => `<li>${escapeText(line)}</li>`).join('')
+      : `<li class="is-empty">${escapeText(fact.empty)}</li>`;
+    const name = tile.querySelector('.board-tile-name')?.textContent?.trim() || '';
+    const spoken = lines.length
+      ? `${lines.slice(0, 6).join(', ')}${lines.length > 6 ? `, and ${lines.length - 6} more` : ''}`
+      : fact.empty;
+    if (name) tile.setAttribute('aria-label', `${name}. ${spoken}. Opens in a new tab.`);
+  }
+}
+
+let studentSearchTimer = 0;
+let studentSearchSerial = 0;
+let studentPick = '';
+let studentPickId = 0;
+const WAYFINDER_ABSENCE_KEY = 'the-board-wayfinder-absences';
+
+function clearStudentMatches() {
+  const list = document.querySelector('#absent-matches');
+  if (!list) return;
+  list.hidden = true;
+  list.innerHTML = '';
+}
+
+function formatPhone(value) {
+  const digits = String(value || '').replace(/\D/g, '').replace(/^1(\d{10})$/, '$1');
+  if (digits.length !== 10) return String(value || '').trim();
+  return `${digits.slice(0, 3)}-${digits.slice(3, 6)}-${digits.slice(6)}`;
+}
+
+function phoneKey(value) {
+  return String(value || '').replace(/\D/g, '').replace(/^1(\d{10})$/, '$1');
+}
+
+function paintStudentMatches(matches) {
+  const list = document.querySelector('#absent-matches');
+  if (!list) return;
+  if (!matches.length) {
+    clearStudentMatches();
+    return;
+  }
+  list.hidden = false;
+  list.innerHTML = matches
+    .map((match) => {
+      const school = match.school ? `<span class="board-student-school">${escapeText(match.school)}</span>` : '';
+      const phone = match.phone ? `<span class="board-student-phone">${escapeText(formatPhone(match.phone))}</span>` : '';
+      const via = match.contact
+        ? `<span class="board-student-via">${escapeText(match.contactRole || 'Contact')} ${escapeText(match.contact)}</span>`
+        : '';
+      return `<li><button type="button" class="board-student-match" data-student-id="${escapeAttr(match.id)}" data-student-name="${escapeAttr(match.name)}" data-student-school="${escapeAttr(match.school || '')}" data-contact-id="${escapeAttr(match.contactId || '')}" data-contact-phone="${escapeAttr(match.phone || '')}" data-contact-name="${escapeAttr(match.contact || '')}" data-contact-role="${escapeAttr(match.contactRole || '')}"><span class="board-student-id"><span>${escapeText(match.name)}</span>${via}</span>${phone}${school}</button></li>`;
+    })
+    .join('');
+}
+
+const PHONE_HISTORY_KEY = 'the-board-phone-history';
+
+function phoneHistory() {
+  const saved = readJson(PHONE_HISTORY_KEY, {});
+  return saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
+}
+
+// The first number kept for a contact stays put. Later numbers are added after it.
+function rememberContactPhone(contactId, phone, extra = {}) {
+  const id = String(contactId || '').trim();
+  const digits = phoneKey(phone);
+  if (!id || digits.length !== 10) return;
+  const saved = phoneHistory();
+  const prior = Array.isArray(saved[id]) ? saved[id] : [];
+  if (prior.some((item) => phoneKey(item?.phone) === digits)) return;
+  const entry = {
+    phone: formatPhone(digits),
+    contact: extra.contact || '',
+    student: extra.student || document.querySelector('#absent-name')?.value.trim() || '',
+    at: new Date().toISOString(),
+  };
+  saved[id] = prior.length ? [prior[0], entry, ...prior.slice(1)].slice(0, 20) : [entry];
+  writeJson(PHONE_HISTORY_KEY, saved);
+}
+
+function rememberShownPhone() {
+  const input = document.querySelector('#parent-phone');
+  const contactId = input?.dataset.contactId || '';
+  rememberContactPhone(contactId, phoneOnFile);
+  if (phoneKey(input?.value) !== phoneKey(phoneOnFile)) rememberContactPhone(contactId, input?.value);
+}
+
+function hideParentPhone() {
+  const row = document.querySelector('#parent-phone-row');
+  const input = document.querySelector('#parent-phone');
+  const who = document.querySelector('#parent-phone-who');
+  rememberShownPhone();
+  if (row) row.hidden = true;
+  if (who) who.textContent = '';
+  if (input) {
+    input.value = '';
+    delete input.dataset.contactId;
+  }
+  phoneOnFile = '';
+  setNamedStatus(document.querySelector('#parent-phone-status'), '');
+}
+
+function showParentPhone(contact) {
+  const row = document.querySelector('#parent-phone-row');
+  const input = document.querySelector('#parent-phone');
+  const who = document.querySelector('#parent-phone-who');
+  if (!row || !input || !contact?.id) {
+    hideParentPhone();
+    return;
+  }
+  rememberShownPhone();
+  const shown = formatPhone(contact.phone || '');
+  rememberContactPhone(contact.id, shown, {
+    contact: contact.name || '',
+    student: document.querySelector('#absent-name')?.value.trim() || '',
+  });
+  row.hidden = false;
+  input.value = shown;
+  phoneOnFile = shown;
+  input.dataset.contactId = String(contact.id);
+  if (who) {
+    const role = contact.contactRole || contact.role || 'Contact';
+    who.textContent = contact.name ? `${role} · ${contact.name}` : 'Phone on file';
+  }
+}
+
+function applyStudentRoutes(routes) {
+  let filled = 0;
+  for (const portion of ABSENCE_PARTS) {
+    const routeInput = portionField(portion, 'route');
+    const busInput = portionField(portion, 'bus');
+    if (!routeInput || !busInput) continue;
+    const route = String(routes?.[portion] || '').trim();
+    routeInput.value = route;
+    const bus = route ? pairedAbsenceBus(routeCatalog(), routeBuses(), route) : '';
+    busInput.value = bus;
+    absenceAuto[portion] = { bus: Boolean(bus), route: false };
+    if (route) filled += 1;
+  }
+  return filled;
+}
+
+function chosenContact(match) {
+  if (!match?.contactId) return null;
+  return {
+    id: match.contactId,
+    phone: match.phone || '',
+    name: match.contact || '',
+    contactRole: match.contactRole || '',
+  };
+}
+
+function absenceFindKind() {
+  const value = absentForm?.querySelector('input[name="absent-find"]:checked')?.value;
+  return ['phone', 'name', 'parent', 'address'].includes(value) ? value : 'phone';
+}
+
+function findInputSelector(kind = absenceFindKind()) {
+  if (kind === 'name') return '#absent-name';
+  if (kind === 'parent') return '#find-parent';
+  if (kind === 'address') return '#find-address';
+  return '#find-phone';
+}
+
+function paintWayfinderNote() {
+  const note = document.querySelector('#absent-wayfinder-note');
+  if (!note) return;
+  note.hidden = absenceEntryKind() === 'note';
+  note.textContent = studentPickId
+    ? 'This absence takes them off the route in Wayfinder for the days you choose. The regular route stays.'
+    : 'Choose the student from the list to take them off the route in Wayfinder. A typed name stays on this board only.';
+}
+
+function applyAbsenceFind(kind = absenceFindKind()) {
+  const value = ['phone', 'name', 'parent', 'address'].includes(kind) ? kind : 'phone';
+  const chosen = absentForm?.querySelector(`input[name="absent-find"][value="${value}"]`);
+  if (chosen) chosen.checked = true;
+  const picked = document.querySelector('#absent-picked');
+  const searching = !picked || picked.hidden;
+  const fields = {
+    phone: '#find-phone-label',
+    name: '#absent-name-label',
+    parent: '#find-parent-label',
+    address: '#find-address-label',
+  };
+  for (const [key, selector] of Object.entries(fields)) {
+    const field = document.querySelector(selector);
+    if (field) field.hidden = !searching || key !== value;
+  }
+  const search = document.querySelector('#absent-search');
+  if (search) search.hidden = !searching;
+}
+
+function paintPickedStudent(name, extra = '') {
+  const card = document.querySelector('#absent-picked');
+  const nameEl = document.querySelector('#absent-picked-name');
+  const meta = document.querySelector('#absent-picked-meta');
+  if (nameEl) nameEl.textContent = name || '';
+  if (meta) {
+    meta.hidden = !extra;
+    meta.textContent = extra || '';
+  }
+  if (card) card.hidden = !name;
+  applyAbsenceFind();
+  paintWayfinderNote();
+}
+
+function revealStudentSearch() {
+  const card = document.querySelector('#absent-picked');
+  if (card) card.hidden = true;
+  applyAbsenceFind();
+  const field = document.querySelector(findInputSelector());
+  field?.focus();
+}
+
+function pickedMeta(school, contact) {
+  return [school, contact?.name].filter(Boolean).join(' · ');
+}
+
+async function chooseStudent(match) {
+  const input = document.querySelector('#absent-name');
+  studentPick = match.name;
+  studentPickId = Number(match.id) || 0;
+  if (input) input.value = match.name;
+  paintAbsenceSubmit();
+  clearStudentMatches();
+  const picked = chosenContact(match);
+  paintPickedStudent(match.name, pickedMeta(match.school, picked));
+  if (picked) showParentPhone(picked);
+  else hideParentPhone();
+  setNamedStatus(absentFormStatus, 'Looking up routes…');
+  try {
+    const response = await fetch(`/api/the-board/students?id=${encodeURIComponent(match.id)}`);
+    const data = await response.json().catch(() => ({}));
+    if (Number(studentPickId) !== Number(match.id)) return;
+    if (!response.ok) throw new Error(data.error || 'Student routes are not available right now.');
+    const filled = absenceStep === 'find' ? applyStudentRoutes(data.routes) : filledPortionIds().length;
+    const contact = picked || data.contact;
+    if (contact) showParentPhone(contact);
+    else hideParentPhone();
+    const card = document.querySelector('#absent-picked');
+    if (!card || !card.hidden) paintPickedStudent(match.name, pickedMeta(match.school, contact));
+    setNamedStatus(absentFormStatus, filled ? '' : 'No route is on file for that student.');
+  } catch (error) {
+    if (Number(studentPickId) !== Number(match.id)) return;
+    setNamedStatus(absentFormStatus, error.message || 'Student routes are not available right now.');
+  }
+}
+
+async function loadPickedPhone(studentId) {
+  const id = Number(studentId);
+  if (!id) return;
+  try {
+    const response = await fetch(`/api/the-board/students?id=${encodeURIComponent(id)}`);
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || Number(studentPickId) !== id) return;
+    if (data.contact) {
+      showParentPhone(data.contact);
+      const card = document.querySelector('#absent-picked');
+      if (card && !card.hidden) {
+        const name = document.querySelector('#absent-name')?.value || studentPick;
+        paintPickedStudent(name, pickedMeta('', data.contact));
+      }
+    }
+  } catch {
+    // The route step is already filled. The phone can be opened from Student.
+  }
+}
+
+function findQuery(kind, value) {
+  const text = String(value || '').trim();
+  if (kind === 'phone') return text.replace(/\D/g, '').replace(/^1(\d{10})$/, '$1').length === 10 ? text : '';
+  if (kind === 'address') return /\d/.test(text) && /[a-z]/i.test(text) && text.length >= 5 ? text : '';
+  return text.length >= 2 ? text : '';
+}
+
+function findFieldValue(kind) {
+  if (kind === 'student') return document.querySelector('#absent-name')?.value || '';
+  if (kind === 'phone') return document.querySelector('#find-phone')?.value || '';
+  if (kind === 'parent') return document.querySelector('#find-parent')?.value || '';
+  return document.querySelector('#find-address')?.value || '';
+}
+
+async function runStudentSearch(kind, query) {
+  const serial = ++studentSearchSerial;
+  const param = kind === 'student' ? 'q' : kind;
+  try {
+    const response = await fetch(`/api/the-board/students?${param}=${encodeURIComponent(query)}`);
+    const data = await response.json().catch(() => ({}));
+    if (serial !== studentSearchSerial) return;
+    if (findFieldValue(kind).trim() !== query.trim()) return;
+    if (!response.ok) throw new Error(data.error || 'Student search is not available right now.');
+    const matches = Array.isArray(data.matches) ? data.matches : [];
+    paintStudentMatches(matches);
+    const empty = kind === 'phone'
+      ? 'No student uses that phone.'
+      : kind === 'address'
+        ? 'No student is at that address.'
+        : kind === 'parent'
+          ? 'No student matches that parent.'
+          : 'No student matches that name.';
+    setNamedStatus(absentFormStatus, matches.length ? '' : empty);
+  } catch (error) {
+    if (serial !== studentSearchSerial) return;
+    clearStudentMatches();
+    setNamedStatus(absentFormStatus, error.message || 'Student search is not available right now.');
+  }
+}
+
+function scheduleStudentSearch(event) {
+  clearTimeout(studentSearchTimer);
+  if (absenceEntryKind() === 'note') {
+    clearStudentMatches();
+    return;
+  }
+  const kind = event?.target?.dataset?.find || 'student';
+  const query = findFieldValue(kind);
+  if (kind === 'student' && query.trim() === studentPick) return;
+  if (kind === 'student') {
+    studentPick = '';
+    studentPickId = 0;
+    hideParentPhone();
+    paintWayfinderNote();
+  }
+  const ready = findQuery(kind, query);
+  if (!ready) {
+    studentSearchSerial += 1;
+    clearStudentMatches();
+    return;
+  }
+  studentSearchTimer = setTimeout(() => runStudentSearch(kind, ready), 300);
+}
+
+async function saveParentPhone() {
+  const input = document.querySelector('#parent-phone');
+  const status = document.querySelector('#parent-phone-status');
+  const contactId = input?.dataset.contactId || '';
+  const phone = input?.value || '';
+  if (!contactId) return false;
+  rememberShownPhone();
+  setNamedStatus(status, 'Saving phone…');
+  try {
+    const response = await fetch('/api/the-board/students', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ contactId, phone }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || 'The phone could not be updated.');
+    const shown = formatPhone(data.phone || phone);
+    if (input) input.value = shown;
+    phoneOnFile = shown;
+    setNamedStatus(status, 'Phone updated.');
+    return true;
+  } catch (error) {
+    setNamedStatus(status, error.message || 'The phone could not be updated.');
+    return false;
+  }
+}
+
+async function savePhoneIfChanged() {
+  const row = document.querySelector('#parent-phone-row');
+  const input = document.querySelector('#parent-phone');
+  if (!row || row.hidden || !input?.dataset.contactId) return true;
+  if (phoneKey(input.value) === phoneKey(phoneOnFile)) return true;
+  return saveParentPhone();
 }
 
 function fillRememberedNames() {
@@ -1183,8 +2149,10 @@ function fillSettingsForm() {
   if (graceInput) graceInput.value = String(settings.graceMinutes);
   if (midAtInput) midAtInput.value = settings.midAt;
   if (pmAtInput) pmAtInput.value = settings.pmAt;
+  if (earlyMidAtInput) earlyMidAtInput.value = settings.earlyMidAt;
+  if (earlyPmAtInput) earlyPmAtInput.value = settings.earlyPmAt;
   if (soundInput) soundInput.checked = settings.sound;
-  if (flashInput) flashInput.checked = settings.flash;
+  selectFlash('dark-bus-flash', settings.flash);
   if (coverInput) coverInput.checked = settings.cover;
   paintMuteButton();
 }
@@ -1200,6 +2168,19 @@ function paintMuteButton() {
 function pendingAlerts() {
   const acked = new Set(acknowledged());
   return latestAlerts.filter((alert) => !acked.has(darkBusKey(alert)));
+}
+
+function moveTab(event, selector) {
+  if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+  const list = event.currentTarget;
+  const buttons = [...list.querySelectorAll(selector)];
+  const index = buttons.findIndex((button) => button.getAttribute('aria-selected') === 'true');
+  const step = event.key === 'ArrowRight' ? 1 : -1;
+  const next = buttons[(index + step + buttons.length) % buttons.length];
+  if (!next) return;
+  next.click();
+  next.focus();
+  event.preventDefault();
 }
 
 document.querySelector('#dark-bus-page')?.addEventListener('click', (event) => {
@@ -1227,6 +2208,10 @@ document.querySelector('#dark-bus-page')?.addEventListener('click', (event) => {
   refreshDarkBus();
 });
 
+document.querySelector('#dark-bus-page .board-dark-tabs')?.addEventListener('keydown', (event) => {
+  moveTab(event, '[data-dark-tab]');
+});
+
 function tryCloseDarkPage() {
   if (alertSettings().cover && pendingAlerts().length) {
     setNamedStatus(spareStatus, 'Click a flashing route to stop its alarm.');
@@ -1251,15 +2236,27 @@ document.querySelector('#dark-bus-close')?.addEventListener('click', () => {
 
 document.body.addEventListener('animationend', (event) => {
   if (event.target === document.body && event.animationName === 'board-dark-flash') {
+    screenFlashFrom = '';
     document.body.classList.remove('is-flashing');
   }
 });
 
 function saveDarkSettings() {
+  if (!isBoardBack()) return;
   const midAt = midAtInput?.value || '';
   const pmAt = pmAtInput?.value || '';
+  const earlyMidAt = earlyMidAtInput?.value || '';
+  const earlyPmAt = earlyPmAtInput?.value || '';
   if (!midAt || !pmAt || midAt >= pmAt) {
-    setNamedStatus(configStatus, 'MID has to start before PM.');
+    setNamedStatus(configStatus, 'On a regular day, MID has to start before PM.');
+    return;
+  }
+  if (!earlyPmAt) {
+    setNamedStatus(configStatus, 'Enter the early release PM time.');
+    return;
+  }
+  if (earlyMidAt && earlyMidAt >= earlyPmAt) {
+    setNamedStatus(configStatus, 'On an early release day, MID has to start before PM.');
     return;
   }
   const before = darkBusScreen(minutesNow(), darkScreenSettings());
@@ -1268,12 +2265,16 @@ function saveDarkSettings() {
     graceMinutes: Number(graceInput?.value),
     midAt,
     pmAt,
+    earlyMidAt,
+    earlyPmAt,
     sound: Boolean(soundInput?.checked),
-    flash: Boolean(flashInput?.checked),
+    flash: selectedFlash('dark-bus-flash'),
     cover: Boolean(coverInput?.checked),
   });
   writeJson(ALERT_KEY, next);
   if (document.activeElement !== graceInput && graceInput) graceInput.value = String(next.graceMinutes);
+  if (document.activeElement !== earlyMidAtInput && earlyMidAtInput) earlyMidAtInput.value = next.earlyMidAt;
+  if (document.activeElement !== earlyPmAtInput && earlyPmAtInput) earlyPmAtInput.value = next.earlyPmAt;
   if (before !== darkBusScreen(minutesNow(), darkScreenSettings())) {
     pinnedDarkTab = '';
     pinnedDuring = '';
@@ -1284,6 +2285,7 @@ function saveDarkSettings() {
 }
 
 document.querySelector('#dark-bus-mute')?.addEventListener('click', () => {
+  if (!isBoardBack()) return;
   const next = normalizeDarkBusAlert({ ...alertSettings(), sound: !alertSettings().sound });
   writeJson(ALERT_KEY, next);
   if (soundInput) soundInput.checked = next.sound;
@@ -1301,11 +2303,25 @@ document.querySelector('#dark-bus-config-form')?.addEventListener('change', () =
 });
 
 document.querySelector('#student-check-page')?.addEventListener('click', (event) => {
+  const done = event.target.closest('[data-student-done]');
+  if (done) {
+    markStudentCheckDone(done.dataset.studentDone);
+    studentFrameFlash = false;
+    studentPage?.classList.remove('is-alarming');
+    stopScreenFlash('student');
+    refreshStudentCheck();
+    return;
+  }
   const pill = event.target.closest('[data-student-key]');
   if (pill) {
     acknowledgeStudentRoute(pill.dataset.studentKey);
     const route = pill.querySelector('.board-dark-route')?.textContent || 'That route';
     setNamedStatus(studentStatus, `${route} is quiet. It stays red until Zonar has the Student Check.`);
+    // This route opened the page border and the screen wash. Stop both now.
+    // A later route that turns up late starts them again.
+    studentFrameFlash = false;
+    studentPage?.classList.remove('is-alarming');
+    stopScreenFlash('student');
     refreshStudentCheck();
     return;
   }
@@ -1325,6 +2341,10 @@ document.querySelector('#student-check-page')?.addEventListener('click', (event)
   refreshStudentCheck();
 });
 
+document.querySelector('#student-check-page .board-dark-tabs')?.addEventListener('keydown', (event) => {
+  moveTab(event, '[data-student-tab]');
+});
+
 studentButton?.addEventListener('click', () => {
   if (studentPage && !studentPage.hidden) {
     tryCloseStudentPage();
@@ -1339,6 +2359,7 @@ document.querySelector('#student-check-close')?.addEventListener('click', () => 
 });
 
 document.querySelector('#student-check-mute')?.addEventListener('click', () => {
+  if (!isBoardBack()) return;
   const next = normalizeStudentCheckAlert({ ...studentSettings(), sound: !studentSettings().sound });
   writeJson(STUDENT_ALERT_KEY, next);
   if (studentSoundInput) studentSoundInput.checked = next.sound;
@@ -1357,15 +2378,91 @@ document.querySelector('#student-check-config-form')?.addEventListener('change',
 
 function applyAbsenceMode(mode) {
   absenceMode = mode === 'calendar' ? 'calendar' : 'today';
-  const panel = document.querySelector('#absent-calendar-panel');
-  if (panel) panel.hidden = absenceMode !== 'calendar';
   const chosen = absentForm?.querySelector(`input[name="absent-span"][value="${absenceMode}"]`);
   if (chosen) chosen.checked = true;
-  const submit = document.querySelector('#absent-submit');
   const title = document.querySelector('#absent-dialog-title');
-  if (submit) submit.textContent = absenceEdit ? 'Save' : 'Put on the board';
   if (title) title.textContent = absenceDialogTitle();
   paintCalendar();
+  showAbsenceStep(absenceStep);
+}
+
+function showAbsenceStep(step) {
+  absenceStep = step === 'route' || step === 'finish' ? step : 'find';
+  for (const panel of absentForm?.querySelectorAll('.board-absent-step') || []) {
+    panel.hidden = panel.dataset.step !== absenceStep;
+  }
+  for (const button of absentForm?.querySelectorAll('[data-absence-step]') || []) {
+    if (button.dataset.absenceStep === absenceStep) button.setAttribute('aria-current', 'step');
+    else button.removeAttribute('aria-current');
+  }
+  const back = document.querySelector('#absent-back');
+  const next = document.querySelector('#absent-next');
+  const submit = document.querySelector('#absent-submit');
+  if (back) back.hidden = absenceStep === 'find';
+  if (next) {
+    next.hidden = absenceStep === 'finish';
+    next.textContent = absenceStep === 'find' ? 'Next: route' : 'Next: finish';
+  }
+  if (submit) submit.hidden = absenceStep !== 'finish';
+  const calendar = document.querySelector('#absent-calendar-panel');
+  if (calendar) calendar.hidden = absenceStep !== 'route' || absenceMode !== 'calendar';
+  paintAbsenceSubmit();
+}
+
+function findStepProblem() {
+  const name = document.querySelector('#absent-name')?.value.trim() || '';
+  if (!name) return 'Enter a student name, or choose a student from the list.';
+  return '';
+}
+
+function routeStepProblem() {
+  if (absenceEdit) return '';
+  if (absenceMode === 'calendar' && !absencePlanDays().length) return 'Choose at least one day.';
+  if (absenceMode !== 'calendar' && !filledPortionIds().length) return 'Choose a bus or route for AM, mid day, or PM.';
+  return '';
+}
+
+async function advanceAbsenceStep() {
+  if (absenceStep === 'find') {
+    const problem = findStepProblem();
+    if (problem) {
+      setNamedStatus(absentFormStatus, problem);
+      return false;
+    }
+    const saved = await savePhoneIfChanged();
+    if (!saved) return false;
+    setNamedStatus(absentFormStatus, '');
+    showAbsenceStep('route');
+    portionField('AM', 'bus')?.focus();
+    return true;
+  }
+  if (absenceStep === 'route') {
+    const problem = routeStepProblem();
+    if (problem) {
+      setNamedStatus(absentFormStatus, problem);
+      return false;
+    }
+    setNamedStatus(absentFormStatus, '');
+    showAbsenceStep('finish');
+    document.querySelector('#absent-admin-note')?.focus();
+    return true;
+  }
+  return false;
+}
+
+async function goToAbsenceStep(target) {
+  const order = ['find', 'route', 'finish'];
+  const to = order.indexOf(target);
+  if (to < 0 || target === absenceStep) return;
+  if (to < order.indexOf(absenceStep)) {
+    setNamedStatus(absentFormStatus, '');
+    showAbsenceStep(target);
+    return;
+  }
+  while (order.indexOf(absenceStep) < to) {
+    const moved = await advanceAbsenceStep();
+    if (!moved) return;
+  }
 }
 
 function absencePlanDays() {
@@ -1424,7 +2521,23 @@ function absenceEntryKind() {
 
 function absenceDialogTitle(note = absenceEntryKind() === 'note') {
   if (absenceEdit) return note ? 'Edit note' : 'Edit absence';
-  return note ? 'Board note' : 'Absent student';
+  return note ? 'Other note' : 'Add Absent Student';
+}
+
+function paintAbsenceSubmit() {
+  const submit = document.querySelector('#absent-submit');
+  if (!submit) return;
+  if (absenceEdit) {
+    submit.textContent = 'Save';
+    return;
+  }
+  if (absenceEntryKind() === 'note') {
+    submit.textContent = 'Put on the board';
+    return;
+  }
+  const name = document.querySelector('#absent-name')?.value.trim() || '';
+  const shown = name ? escapeText(name) : '____________';
+  submit.innerHTML = `<span class="board-add-absent-line">Add <span id="absent-submit-name">${shown}</span></span><span class="board-add-absent-line">as an absent student</span>`;
 }
 
 function applyAbsenceEntry(kind) {
@@ -1434,11 +2547,12 @@ function applyAbsenceEntry(kind) {
   const caption = document.querySelector('#absent-name-caption');
   if (caption) caption.textContent = note ? 'Note' : 'Student';
   const input = document.querySelector('#absent-name');
-  if (input) {
-    input.placeholder = note ? 'Note for this route' : '';
-    if (note) input.removeAttribute('list');
-    else input.setAttribute('list', 'absent-names');
+  if (input) input.placeholder = note ? 'Note for this route' : 'Student name';
+  if (note) {
+    clearStudentMatches();
+    hideParentPhone();
   }
+  paintWayfinderNote();
   const title = document.querySelector('#absent-dialog-title');
   if (title) title.textContent = absenceDialogTitle(note);
 }
@@ -1593,7 +2707,9 @@ function paintDaySelection(cell, day) {
   if (count) count.textContent = absenceDayLabel(absencePlanDays().length);
 }
 
-function openAbsenceForm() {
+function openAbsenceForm(kind = 'student') {
+  if (!isBoardBack()) return;
+  const note = kind === 'note';
   fillRememberedNames();
   absenceEdit = null;
   absenceAuto = freshAbsenceAuto();
@@ -1602,34 +2718,71 @@ function openAbsenceForm() {
   calendarYear = today.getFullYear();
   calendarMonth = today.getMonth();
   absentForm?.reset();
-  applyAbsenceEntry('student');
+  applyAbsenceEntry(note ? 'note' : 'student');
   setNamedStatus(absentFormStatus, '');
   applyAbsenceMode('today');
+  clearTimeout(studentSearchTimer);
+  studentSearchSerial += 1;
+  studentPick = '';
+  studentPickId = 0;
+  clearStudentMatches();
+  hideParentPhone();
+  paintPickedStudent('');
+  applyAbsenceFind(note ? 'name' : 'phone');
+  showAbsenceStep('find');
   absentDialog?.showModal();
-  portionField('AM', 'bus')?.focus();
+  document.querySelector(note ? '#absent-name' : '#find-phone')?.focus();
 }
 
 function openAbsenceEditor(id) {
+  if (!isBoardBack()) return;
   const row = absences().find((item) => item.id === id);
   if (!row) return;
+  if (row.kind === 'note') {
+    openNoteForm(row);
+    return;
+  }
   const schedule = absenceSchedules(absences(), row);
   fillRememberedNames();
+  const ids = [
+    ...new Set(schedule.map((item) => Number(item.studentId)).filter((studentId) => studentId > 0)),
+  ];
   absenceEdit = {
     name: row.name,
-    kind: row.kind === 'note' ? 'note' : 'student',
+    kind: 'student',
     routes: routesFromSchedule(schedule),
+    studentId: ids.length === 1 ? ids[0] : 0,
   };
   absenceAuto = freshAbsenceAuto();
   absencePlan = planFromSchedule(schedule);
   absentForm?.reset();
-  applyAbsenceEntry(absenceEdit.kind);
+  applyAbsenceEntry('student');
+  studentPick = row.name;
+  studentPickId = absenceEdit.studentId;
   const nameInput = document.querySelector('#absent-name');
   if (nameInput) nameInput.value = row.name;
   fillPortionRows(schedule);
   setNamedStatus(absentFormStatus, '');
+  hideParentPhone();
+  paintPickedStudent(row.name);
   showCalendarPlan();
+  showAbsenceStep('route');
   absentDialog?.showModal();
-  nameInput?.focus();
+  portionField('AM', 'bus')?.focus();
+  if (studentPickId) void loadPickedPhone(studentPickId);
+}
+
+let editorOnly = 'student';
+
+function openBoardEditor(only) {
+  if (!isBoardBack()) return;
+  editorOnly = only === 'note' ? 'note' : 'student';
+  const editor = document.querySelector('#absent-editor');
+  const title = document.querySelector('#board-editor-title');
+  if (title) title.textContent = editorOnly === 'note' ? 'Edit route-specific notes' : 'Edit absent students';
+  if (!editor) return;
+  editor.hidden = false;
+  paintAbsenceEditor();
 }
 
 function paintAbsenceEditor() {
@@ -1637,17 +2790,581 @@ function paintAbsenceEditor() {
   if (!editor || editor.hidden) return;
   const list = document.querySelector('#absent-editor-list');
   if (list) {
-    list.innerHTML = absenceMarkup(absencesForDate(absences(), boardDate()), {
-      routes: routeCatalog(),
+    const now = new Date();
+    const facts = absenceFacts(now);
+    list.innerHTML = officeTableMarkup(absencesForDate(absences(), boardDate()), {
+      only: editorOnly,
       controls: true,
-      outOfService: outOfService(),
-      assignments: routeBuses(),
-      date: boardDate(),
+      clocksFor: (route) => clocksForRoute(route).runs,
+      driverFor: (route) => regularDriverName(route),
+      nowMinutes: minutesNow(now),
+      stopsFor: (item) => factForRoute(facts, item.route).stops,
+      clockOutsFor: (item) => factForRoute(facts, item.route).clockOuts,
+      busFor: (item, state) => {
+        const buses = factForRoute(facts, item.route).buses;
+        return buses[state?.portion] || buses.AM || buses.MID || buses.PM || '';
+      },
+      speedFor: (item, state) => {
+        const buses = factForRoute(facts, item.route).buses;
+        return speedForFleet(buses[state?.portion] || buses.AM || buses.MID || buses.PM || '');
+      },
     });
   }
 }
 
-document.querySelector('#absent-add')?.addEventListener('click', openAbsenceForm);
+document.querySelector('#absent-add')?.addEventListener('click', () => openAbsenceForm('student'));
+document.querySelector('#note-add')?.addEventListener('click', () => openNoteForm());
+
+const noteDialog = document.querySelector('#note-dialog');
+const noteForm = document.querySelector('#note-form');
+let noteEdit = null;
+let noteDays = [];
+let noteYear = new Date().getFullYear();
+let noteMonth = new Date().getMonth();
+
+function noteSpan() {
+  return noteForm?.querySelector('input[name="note-span"]:checked')?.value || 'today';
+}
+
+function notePortions() {
+  return [...(noteForm?.querySelectorAll('input[name="note-portion"]:checked') || [])].map((box) => box.value);
+}
+
+function setNoteStatus(message) {
+  const el = document.querySelector('#note-form-status');
+  setNamedStatus(el, message);
+  el?.classList.toggle('is-error', Boolean(message));
+}
+
+const noteRoutesDialog = document.querySelector('#note-routes-dialog');
+let noteRoutes = [];
+
+function allNoteRoutes() {
+  const names = [];
+  const seen = new Set();
+  const add = (route) => {
+    const label = String(route || '').trim().replace(/\s+/g, ' ');
+    const key = label.toLowerCase();
+    if (!label || seen.has(key)) return;
+    seen.add(key);
+    names.push(label);
+  };
+  for (const row of POSTED_ROUTE_BUSES) add(row.route);
+  for (const row of routeBuses()) add(row.route);
+  for (const name of routeCatalog()) add(name);
+  for (const name of noteRoutes) add(name);
+  names.sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
+  return names;
+}
+
+function paintNoteRouteSummary() {
+  const summary = document.querySelector('#note-route-summary');
+  const button = document.querySelector('#note-routes-open');
+  if (summary) summary.textContent = noteRoutes.length ? noteRoutes.join(', ') : 'No routes chosen.';
+  if (button) button.textContent = noteRoutes.length ? 'Change routes' : 'Choose routes';
+}
+
+function paintNoteRouteList() {
+  const list = document.querySelector('#note-route-list');
+  if (!list) return;
+  const selected = new Set(noteRoutes.map((name) => name.toLowerCase()));
+  list.replaceChildren(
+    ...allNoteRoutes().map((name) => {
+      const label = document.createElement('label');
+      label.className = 'board-note-route';
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.value = name;
+      box.checked = selected.has(name.toLowerCase());
+      const text = document.createElement('span');
+      text.textContent = name;
+      label.append(box, text);
+      return label;
+    })
+  );
+}
+
+function openNoteRoutes() {
+  paintNoteRouteList();
+  if (noteRoutesDialog && !noteRoutesDialog.open) noteRoutesDialog.showModal();
+}
+
+function commitNoteRoutes() {
+  noteRoutes = [...document.querySelectorAll('#note-route-list input:checked')].map((box) => box.value);
+  paintNoteRouteSummary();
+  noteRoutesDialog?.close();
+}
+
+function applyNoteSpan(mode) {
+  const span = mode === 'indefinitely' || mode === 'calendar' ? mode : 'today';
+  const chosen = noteForm?.querySelector(`input[name="note-span"][value="${span}"]`);
+  if (chosen) chosen.checked = true;
+  const panel = document.querySelector('#note-calendar-panel');
+  if (panel) panel.hidden = span !== 'calendar';
+  const hint = document.querySelector('#note-span-hint');
+  if (hint) {
+    hint.textContent =
+      span === 'indefinitely'
+        ? 'Stays on the board every day until you delete it.'
+        : span === 'calendar'
+          ? 'On the days you pick. Each day uses the AM, mid day, and PM marks above.'
+          : 'On the board today.';
+  }
+  if (span === 'calendar' && !noteDays.length) noteDays = [boardDate()];
+  paintNoteCalendar();
+}
+
+function paintNoteCalendar() {
+  const root = document.querySelector('#note-cal');
+  const title = document.querySelector('#note-cal-title');
+  const count = document.querySelector('#note-day-count');
+  if (title) {
+    title.textContent = new Date(noteYear, noteMonth, 1).toLocaleString('en-US', { month: 'long', year: 'numeric' });
+  }
+  if (count) count.textContent = absenceDayLabel(noteDays.length);
+  if (!root) return;
+  const today = boardDate();
+  const heads = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa']
+    .map((label) => `<span class="board-cal-dow">${label}</span>`)
+    .join('');
+  const boxes = calendarCells(noteYear, noteMonth, noteDays)
+    .map((cell) => {
+      const classes = ['board-cal-day', cell.inMonth ? '' : 'is-out', cell.selected ? 'is-selected' : '', cell.date === today ? 'is-today' : '']
+        .filter(Boolean)
+        .join(' ');
+      const pressed = cell.selected ? 'true' : 'false';
+      return `<button type="button" class="${classes}" data-note-day="${cell.date}" aria-pressed="${pressed}" aria-label="${cell.date}"><span class="board-cal-num">${cell.day}</span></button>`;
+    })
+    .join('');
+  root.innerHTML = heads + boxes;
+}
+
+function noteScheduleFor(row) {
+  return absenceSchedules(absences(), { name: row.name, kind: 'note' }).filter(
+    (item) => String(item.route || '').trim().toLowerCase() === String(row.route || '').trim().toLowerCase()
+  );
+}
+
+function openNoteForm(row = null) {
+  if (!isBoardBack()) return;
+  const schedule = row ? noteScheduleFor(row) : [];
+  const indefinite = schedule.find((item) => item.until === 'indefinitely');
+  const dates = [...new Set(schedule.map((item) => item.date).filter((day) => day && !indefinite))].sort();
+  const today = boardDate();
+  const span = !row ? 'today' : indefinite ? 'indefinitely' : dates.length === 1 && dates[0] === today ? 'today' : 'calendar';
+  noteEdit = row ? { name: row.name, routes: [String(row.route || '').trim()].filter(Boolean), start: indefinite?.date || '' } : null;
+  noteRoutes = noteEdit ? [...noteEdit.routes] : [];
+  noteDays = span === 'calendar' ? (dates.length ? dates : [today]) : [today];
+  const focus = noteDays[0] || today;
+  const [year, month] = focus.split('-').map(Number);
+  noteYear = year || new Date().getFullYear();
+  noteMonth = month ? month - 1 : new Date().getMonth();
+  noteForm?.reset();
+  const title = document.querySelector('#note-dialog-title');
+  const submit = document.querySelector('#note-submit');
+  if (title) title.textContent = noteEdit ? 'Edit note' : 'Add note';
+  if (submit) submit.textContent = noteEdit ? 'Save note' : 'Put on the board';
+  const text = document.querySelector('#note-text');
+  if (text) text.value = row?.name || '';
+  paintNoteRouteSummary();
+  const portions = noteWhenParts(schedule.map((item) => item.when));
+  for (const box of noteForm?.querySelectorAll('input[name="note-portion"]') || []) {
+    box.checked = portions.includes(box.value);
+  }
+  setNoteStatus('');
+  applyNoteSpan(span);
+  if (!noteDialog?.open) noteDialog?.showModal();
+  text?.focus();
+}
+
+function saveNote(event) {
+  event.preventDefault();
+  if (!isBoardBack()) return;
+  const name = document.querySelector('#note-text')?.value || '';
+  const portions = notePortions();
+  const span = noteSpan();
+  if (!name.trim()) {
+    setNoteStatus('Write the note.');
+    return;
+  }
+  if (!noteRoutes.length) {
+    setNoteStatus('Choose at least one route.');
+    openNoteRoutes();
+    return;
+  }
+  if (!portions.length) {
+    setNoteStatus('Choose AM, PM, MID, or Other.');
+    return;
+  }
+  if (span === 'calendar' && !noteDays.length) {
+    setNoteStatus('Choose at least one day.');
+    return;
+  }
+  try {
+    let next = absences();
+    if (noteEdit) {
+      for (const route of noteEdit.routes) {
+        next = replaceAbsenceSchedule(next, {
+          name: noteEdit.name,
+          route,
+          dates: [],
+          kind: 'note',
+          previousName: noteEdit.name,
+          previousRoute: route,
+          previousKind: 'note',
+        });
+      }
+    }
+    const start = span === 'indefinitely' && noteEdit?.start ? noteEdit.start : boardDate();
+    next = postRouteNotes(next, {
+      name,
+      routes: noteRoutes,
+      when: portions,
+      span,
+      dates: noteDays,
+      start,
+    });
+    writeJson(ABSENCE_KEY, next);
+    noteDialog?.close();
+    paintBoard();
+    paintAbsenceEditor();
+  } catch (error) {
+    setNoteStatus(error.message);
+  }
+}
+
+noteForm?.addEventListener('submit', saveNote);
+noteForm?.addEventListener('change', (event) => {
+  if (event.target?.name === 'note-span') applyNoteSpan(event.target.value);
+});
+document.querySelector('#note-cancel')?.addEventListener('click', () => noteDialog?.close());
+document.querySelector('#note-cal-prev')?.addEventListener('click', () => {
+  noteMonth -= 1;
+  if (noteMonth < 0) {
+    noteMonth = 11;
+    noteYear -= 1;
+  }
+  paintNoteCalendar();
+});
+document.querySelector('#note-cal-next')?.addEventListener('click', () => {
+  noteMonth += 1;
+  if (noteMonth > 11) {
+    noteMonth = 0;
+    noteYear += 1;
+  }
+  paintNoteCalendar();
+});
+document.querySelector('#note-cal')?.addEventListener('click', (event) => {
+  const button = event.target.closest?.('[data-note-day]');
+  if (!button) return;
+  noteDays = toggleAbsenceDay(noteDays, button.dataset.noteDay);
+  paintNoteCalendar();
+});
+document.querySelector('#note-routes-open')?.addEventListener('click', () => openNoteRoutes());
+document.querySelector('#note-routes-form')?.addEventListener('submit', (event) => {
+  event.preventDefault();
+  commitNoteRoutes();
+});
+document.querySelector('#note-routes-cancel')?.addEventListener('click', () => noteRoutesDialog?.close());
+document.querySelector('#note-routes-all')?.addEventListener('click', () => {
+  for (const box of document.querySelectorAll('#note-route-list input')) box.checked = true;
+});
+document.querySelector('#note-routes-none')?.addEventListener('click', () => {
+  for (const box of document.querySelectorAll('#note-route-list input')) box.checked = false;
+});
+noteDialog?.addEventListener('close', () => {
+  if (noteRoutesDialog?.open) noteRoutesDialog.close();
+});
+
+const ANNOUNCEMENT_PAPER = '#fff4d6';
+const ANNOUNCEMENT_EDGE = '#8a6a2f';
+const announcementDialog = document.querySelector('#announcement-dialog');
+const announcementForm = document.querySelector('#announcement-form');
+const announcementTypeDialog = document.querySelector('#announcement-type-dialog');
+const announcementTypeForm = document.querySelector('#announcement-type-form');
+let announcementEdit = null;
+let announcementTypeEdit = null;
+
+function announcementRows() {
+  const rows = readJson(ANNOUNCEMENTS_KEY, []);
+  return Array.isArray(rows) ? rows : [];
+}
+
+function announcementTypeRows() {
+  const rows = readJson(ANNOUNCEMENT_TYPES_KEY, []);
+  return Array.isArray(rows) ? rows : [];
+}
+
+function setAnnouncementStatus(message) {
+  const el = document.querySelector('#announcement-form-status');
+  setNamedStatus(el, message);
+  el?.classList.toggle('is-error', Boolean(message));
+}
+
+function setAnnouncementTypeStatus(message) {
+  const el = document.querySelector('#announcement-type-status');
+  setNamedStatus(el, message);
+  el?.classList.toggle('is-error', Boolean(message));
+}
+
+function paintAnnouncements() {
+  if (announcementList) announcementList.innerHTML = announcementTableMarkup(announcementRows(), announcementTypeRows());
+  paintAnnouncementTypes();
+}
+
+function paintAnnouncementTypes() {
+  const list = document.querySelector('#announcement-type-list');
+  if (list) list.innerHTML = announcementTypeMarkup(announcementTypeRows());
+}
+
+function paintAnnouncementTypePreview() {
+  const preview = document.querySelector('#announcement-type-preview');
+  const background = document.querySelector('#announcement-type-background')?.value || ANNOUNCEMENT_PAPER;
+  const border = document.querySelector('#announcement-type-border')?.value || ANNOUNCEMENT_EDGE;
+  const name = document.querySelector('#announcement-type-name')?.value.trim() || 'Preview';
+  if (!preview) return;
+  preview.textContent = name;
+  preview.style.backgroundColor = background;
+  preview.style.borderColor = border;
+  preview.style.color = announcementInk(background);
+}
+
+function setLabeledButton(button, label, { make = false } = {}) {
+  if (!button) return;
+  button.classList.toggle('board-make', make);
+  const icon = button.querySelector('svg');
+  button.replaceChildren();
+  if (make) button.append(icon || plusIcon());
+  button.append(document.createTextNode(label));
+}
+
+function plusIcon() {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  for (const d of ['M12 5v14', 'M5 12h14']) {
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', d);
+    svg.append(path);
+  }
+  return svg;
+}
+
+function resetAnnouncementTypeForm() {
+  announcementTypeEdit = null;
+  announcementTypeForm?.reset();
+  const background = document.querySelector('#announcement-type-background');
+  const border = document.querySelector('#announcement-type-border');
+  if (background) background.value = ANNOUNCEMENT_PAPER;
+  if (border) border.value = ANNOUNCEMENT_EDGE;
+  setLabeledButton(document.querySelector('#announcement-type-submit'), 'Add type', { make: true });
+  const cancel = document.querySelector('#announcement-type-cancel-edit');
+  if (cancel) cancel.hidden = true;
+  setAnnouncementTypeStatus('');
+  paintAnnouncementTypePreview();
+}
+
+function fillAnnouncementTypeSelect(selected = '') {
+  const select = document.querySelector('#announcement-type');
+  if (!select) return 0;
+  const types = announcementTypes(announcementTypeRows());
+  select.replaceChildren(
+    ...types.map((item) => {
+      const option = document.createElement('option');
+      option.value = item.id;
+      option.textContent = item.name;
+      if (item.id === selected) option.selected = true;
+      return option;
+    })
+  );
+  return types.length;
+}
+
+function openAnnouncementTypes(message = '') {
+  if (!isBoardBack()) return;
+  resetAnnouncementTypeForm();
+  paintAnnouncementTypes();
+  if (message) setAnnouncementTypeStatus(message);
+  if (!announcementTypeDialog?.open) announcementTypeDialog?.showModal();
+  document.querySelector('#announcement-type-name')?.focus();
+}
+
+function openAnnouncementForm(row = null) {
+  if (!isBoardBack()) return;
+  const count = fillAnnouncementTypeSelect(row?.typeId || '');
+  if (!count) {
+    openAnnouncementTypes('Add a type first. A type sets the border and the background.');
+    return;
+  }
+  announcementEdit = row?.id ? { id: row.id } : null;
+  const title = document.querySelector('#announcement-dialog-title');
+  const submit = document.querySelector('#announcement-submit');
+  if (title) title.textContent = announcementEdit ? 'Edit announcement' : 'Add announcement';
+  if (submit) submit.textContent = announcementEdit ? 'Save announcement' : 'Put on the board';
+  const text = document.querySelector('#announcement-text');
+  if (text) text.value = row?.text || '';
+  const look = announcementLook(row || {});
+  const size = document.querySelector('#announcement-size');
+  const font = document.querySelector('#announcement-font');
+  const color = document.querySelector('#announcement-color');
+  const auto = document.querySelector('#announcement-color-auto');
+  const bold = document.querySelector('#announcement-bold');
+  const italic = document.querySelector('#announcement-italic');
+  if (size) size.value = String(look.size);
+  if (font) font.value = look.font;
+  if (bold) bold.checked = row ? look.bold : false;
+  if (italic) italic.checked = row ? look.italic : false;
+  if (auto) auto.checked = !look.color;
+  if (color) color.value = look.color || '#1c1814';
+  const typeGone = row?.typeId && !announcementTypes(announcementTypeRows()).some((item) => item.id === row.typeId);
+  setAnnouncementStatus(typeGone ? 'That type was deleted. Choose a type.' : '');
+  paintAnnouncementPreview();
+  if (!announcementDialog?.open) announcementDialog?.showModal();
+  text?.focus();
+}
+
+function selectedAnnouncementType() {
+  const id = document.querySelector('#announcement-type')?.value || '';
+  return announcementTypes(announcementTypeRows()).find((item) => item.id === id) || null;
+}
+
+function paintAnnouncementPreview() {
+  const preview = document.querySelector('#announcement-preview');
+  if (!preview) return;
+  const type = selectedAnnouncementType();
+  const background = type?.background || ANNOUNCEMENT_PAPER;
+  const border = type?.border || ANNOUNCEMENT_EDGE;
+  const auto = document.querySelector('#announcement-color-auto');
+  const colorInput = document.querySelector('#announcement-color');
+  const matchCard = auto?.checked !== false;
+  if (colorInput) colorInput.disabled = matchCard;
+  if (matchCard && colorInput) colorInput.value = announcementInk(background);
+  const look = announcementLook({
+    size: document.querySelector('#announcement-size')?.value,
+    color: matchCard ? '' : colorInput?.value,
+    font: document.querySelector('#announcement-font')?.value,
+    bold: document.querySelector('#announcement-bold')?.checked,
+    italic: document.querySelector('#announcement-italic')?.checked,
+  });
+  preview.textContent = document.querySelector('#announcement-text')?.value.trim() || 'Preview';
+  preview.className = ['board-announcement-preview', announcementTextClass(look)].filter(Boolean).join(' ');
+  preview.style.backgroundColor = background;
+  preview.style.borderColor = border;
+  preview.style.color = look.color || announcementInk(background);
+  preview.style.fontSize = look.size === 100 ? '' : `${look.size}%`;
+}
+
+function editAnnouncementType(id) {
+  const row = announcementTypes(announcementTypeRows()).find((item) => item.id === id);
+  if (!row) return;
+  announcementTypeEdit = row.id;
+  const name = document.querySelector('#announcement-type-name');
+  const background = document.querySelector('#announcement-type-background');
+  const border = document.querySelector('#announcement-type-border');
+  if (name) name.value = row.name;
+  if (background) background.value = row.background;
+  if (border) border.value = row.border;
+  setLabeledButton(document.querySelector('#announcement-type-submit'), 'Save type');
+  const cancel = document.querySelector('#announcement-type-cancel-edit');
+  if (cancel) cancel.hidden = false;
+  setAnnouncementTypeStatus('');
+  paintAnnouncementTypePreview();
+  name?.focus();
+}
+
+function saveAnnouncement(event) {
+  event.preventDefault();
+  if (!isBoardBack()) return;
+  const text = document.querySelector('#announcement-text')?.value || '';
+  const typeId = document.querySelector('#announcement-type')?.value || '';
+  const matchCard = document.querySelector('#announcement-color-auto')?.checked !== false;
+  if (!announcementTypes(announcementTypeRows()).length) {
+    setAnnouncementStatus('Add a type first. A type sets the border and the background.');
+    return;
+  }
+  if (!text.trim()) {
+    setAnnouncementStatus('Write the announcement.');
+    return;
+  }
+  if (!typeId) {
+    setAnnouncementStatus('Choose a type.');
+    return;
+  }
+  try {
+    writeJson(
+      ANNOUNCEMENTS_KEY,
+      postAnnouncement(announcementRows(), {
+        id: announcementEdit?.id || '',
+        text,
+        typeId,
+        size: document.querySelector('#announcement-size')?.value,
+        color: matchCard ? '' : document.querySelector('#announcement-color')?.value,
+        font: document.querySelector('#announcement-font')?.value,
+        bold: document.querySelector('#announcement-bold')?.checked,
+        italic: document.querySelector('#announcement-italic')?.checked,
+      })
+    );
+    announcementDialog?.close();
+    paintBoard();
+  } catch (error) {
+    setAnnouncementStatus(error.message);
+  }
+}
+
+function submitAnnouncementType(event) {
+  event.preventDefault();
+  if (!isBoardBack()) return;
+  try {
+    writeJson(
+      ANNOUNCEMENT_TYPES_KEY,
+      saveAnnouncementType(announcementTypeRows(), {
+        id: announcementTypeEdit || '',
+        name: document.querySelector('#announcement-type-name')?.value,
+        background: document.querySelector('#announcement-type-background')?.value,
+        border: document.querySelector('#announcement-type-border')?.value,
+      })
+    );
+    resetAnnouncementTypeForm();
+    paintBoard();
+  } catch (error) {
+    setAnnouncementTypeStatus(error.message);
+  }
+}
+
+document.querySelector('#announcement-add')?.addEventListener('click', () => openAnnouncementForm());
+document.querySelector('#announcement-types-open')?.addEventListener('click', () => openAnnouncementTypes());
+announcementForm?.addEventListener('submit', saveAnnouncement);
+announcementForm?.addEventListener('input', paintAnnouncementPreview);
+document.querySelector('#announcement-cancel')?.addEventListener('click', () => announcementDialog?.close());
+announcementTypeForm?.addEventListener('submit', submitAnnouncementType);
+announcementTypeForm?.addEventListener('input', paintAnnouncementTypePreview);
+document.querySelector('#announcement-type-close')?.addEventListener('click', () => announcementTypeDialog?.close());
+document.querySelector('#announcement-type-cancel-edit')?.addEventListener('click', resetAnnouncementTypeForm);
+announcementList?.addEventListener('click', (event) => {
+  if (!isBoardBack()) return;
+  const edit = event.target.closest('[data-announcement-edit]');
+  if (edit) {
+    openAnnouncementForm(announcementRows().find((item) => item.id === edit.dataset.announcementEdit));
+    return;
+  }
+  const button = event.target.closest('[data-announcement-delete]');
+  if (!button) return;
+  writeJson(ANNOUNCEMENTS_KEY, removeAnnouncement(announcementRows(), button.dataset.announcementDelete));
+  paintBoard();
+});
+announcementTypeDialog?.addEventListener('click', (event) => {
+  if (!isBoardBack()) return;
+  const edit = event.target.closest('[data-announcement-type-edit]');
+  if (edit) {
+    editAnnouncementType(edit.dataset.announcementTypeEdit);
+    return;
+  }
+  const button = event.target.closest('[data-announcement-type-delete]');
+  if (!button) return;
+  writeJson(ANNOUNCEMENT_TYPES_KEY, removeAnnouncementType(announcementTypeRows(), button.dataset.announcementTypeDelete));
+  if (announcementTypeEdit === button.dataset.announcementTypeDelete) resetAnnouncementTypeForm();
+  paintBoard();
+});
 document.querySelector('#absent-portions')?.addEventListener('input', (event) => {
   const row = event.target.closest?.('[data-absence-portion]');
   const field = event.target?.dataset?.absenceField;
@@ -1662,6 +3379,13 @@ document.querySelector('#absent-portions')?.addEventListener('click', (event) =>
 });
 
 absentForm?.addEventListener('change', (event) => {
+  if (event.target?.name === 'absent-find') {
+    applyAbsenceFind(event.target.value);
+    clearStudentMatches();
+    setNamedStatus(absentFormStatus, '');
+    document.querySelector(findInputSelector(event.target.value))?.focus();
+    return;
+  }
   if (event.target?.name === 'absent-entry') {
     applyAbsenceEntry(event.target.value === 'note' ? 'note' : 'student');
     return;
@@ -1707,19 +3431,292 @@ document.querySelector('#absent-cal-next')?.addEventListener('click', () => {
   paintCalendar();
 });
 
+const routefinderDialog = document.querySelector('#routefinder-dialog');
+const routefinderUser = document.querySelector('#routefinder-user');
+const routefinderPassword = document.querySelector('#routefinder-password');
+const routefinderState = document.querySelector('#routefinder-state');
+const routefinderStatus = document.querySelector('#routefinder-status');
+const routefinderSignOut = document.querySelector('#routefinder-sign-out');
+
+function paintRoutefinder(login) {
+  const connected = Boolean(login?.connected);
+  const account = document.querySelector('#board-routefinder');
+  const name = document.querySelector('#routefinder-name');
+  const opener = document.querySelector('#routefinder-open');
+  const label = connected ? `Routefinder: ${login.user}` : 'Routefinder is not connected';
+  const who = connected ? String(login.user || '').trim() : 'Sign in';
+  if (routefinderState) {
+    routefinderState.textContent = connected
+      ? `Signed in as ${login.user}.`
+      : 'Routefinder is not connected.';
+  }
+  if (account) {
+    account.textContent = label;
+    account.hidden = false;
+  }
+  if (name) name.textContent = who;
+  if (opener) {
+    const accessible = connected ? `Routefinder, signed in as ${who}` : 'Routefinder sign-in';
+    opener.title = accessible;
+    opener.setAttribute('aria-label', accessible);
+  }
+  if (routefinderSignOut) routefinderSignOut.hidden = !login?.saved;
+  if (routefinderUser && login?.user) routefinderUser.value = login.user;
+}
+
+async function loadRoutefinder() {
+  try {
+    const response = await fetch('/api/the-board/routefinder');
+    const data = await response.json().catch(() => ({}));
+    if (response.ok) paintRoutefinder(data);
+  } catch {
+    paintRoutefinder({ connected: false });
+  }
+}
+
+document.querySelector('#routefinder-open')?.addEventListener('click', () => {
+  if (!isBoardBack()) return;
+  if (routefinderPassword) routefinderPassword.value = '';
+  setNamedStatus(routefinderStatus, '');
+  loadRoutefinder();
+  if (!routefinderDialog?.open) routefinderDialog?.showModal();
+  routefinderUser?.focus();
+});
+
+document.querySelector('#routefinder-cancel')?.addEventListener('click', () => routefinderDialog?.close());
+
+document.querySelector('#routefinder-form')?.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  if (!isBoardBack()) return;
+  setNamedStatus(routefinderStatus, 'Signing in…');
+  try {
+    const response = await fetch('/api/the-board/routefinder', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        user: routefinderUser?.value || '',
+        password: routefinderPassword?.value || '',
+      }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || 'That Routefinder sign-in was not accepted.');
+    if (routefinderPassword) routefinderPassword.value = '';
+    paintRoutefinder(data);
+    setNamedStatus(routefinderStatus, 'Signed in.');
+    loadBoardTrips();
+  } catch (error) {
+    setNamedStatus(routefinderStatus, error.message || 'That Routefinder sign-in was not accepted.');
+  }
+});
+
+routefinderSignOut?.addEventListener('click', async () => {
+  if (!isBoardBack()) return;
+  setNamedStatus(routefinderStatus, 'Signing out…');
+  try {
+    const response = await fetch('/api/the-board/routefinder', { method: 'DELETE' });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || 'Routefinder could not be signed out.');
+    if (routefinderPassword) routefinderPassword.value = '';
+    paintRoutefinder(data);
+    setNamedStatus(
+      routefinderStatus,
+      data.connected ? `Signed in as ${data.user}.` : 'Signed out.'
+    );
+  } catch (error) {
+    setNamedStatus(routefinderStatus, error.message || 'Routefinder could not be signed out.');
+  }
+});
+
+function hallwayDisplay() {
+  const settings = hallwayDisplaySettings(readJson(HALLWAY_DISPLAY_KEY, null));
+  if (!TEXTING_IN_RELEASE) return { ...settings, scan: false };
+  return settings;
+}
+
+function scanSignupUrl() {
+  try {
+    return new URL('/sms/signup.html', window.location.origin).href;
+  } catch {
+    return '/sms/signup.html';
+  }
+}
+
+let scanPaintSerial = 0;
+
+async function paintScanAnnouncement() {
+  if (!TEXTING_IN_RELEASE) return;
+  const canvas = absentList?.querySelector('.board-scan-qr');
+  if (!(canvas instanceof HTMLCanvasElement)) return;
+  const url = canvas.dataset.scanUrl || scanSignupUrl();
+  const size = Number(canvas.dataset.scanSize) || 160;
+  const serial = ++scanPaintSerial;
+  try {
+    await QRCode.toCanvas(canvas, url, {
+      width: size,
+      margin: 1,
+      color: { dark: '#1c1814', light: '#ffffff' },
+    });
+  } catch {
+    if (serial !== scanPaintSerial) return;
+  }
+}
+
+function fillHallwayScanNote() {
+  const note = document.querySelector('#hallway-scan-note');
+  if (!note) return;
+  const url = scanSignupUrl();
+  const local = /^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname);
+  note.textContent = local
+    ? `The code opens ${url}. A phone cannot open localhost. Open Dispatch Dash from the office address, then print the flyer.`
+    : `The code opens ${url}.`;
+}
+
+function fillHallwayDisplayForm() {
+  const settings = hallwayDisplay();
+  const fields = [
+    ['#hallway-columns', settings.columns],
+    ['#hallway-max-row', settings.maxRow],
+    ['#hallway-min-row', settings.minRow],
+    ['#hallway-gap', settings.gap],
+    ['#hallway-badge', settings.badge],
+    ['#hallway-text', settings.text],
+    ['#hallway-scan-size', settings.scanSize],
+  ];
+  for (const [selector, value] of fields) {
+    const input = document.querySelector(selector);
+    if (input && document.activeElement !== input) input.value = String(value);
+  }
+  const scan = document.querySelector('#hallway-scan');
+  if (scan && document.activeElement !== scan) scan.checked = settings.scan;
+  fillHallwayScanNote();
+}
+
+function saveHallwayDisplay() {
+  if (!isBoardBack()) return;
+  const next = hallwayDisplaySettings({
+    columns: document.querySelector('#hallway-columns')?.value,
+    maxRow: document.querySelector('#hallway-max-row')?.value,
+    minRow: document.querySelector('#hallway-min-row')?.value,
+    gap: document.querySelector('#hallway-gap')?.value,
+    badge: document.querySelector('#hallway-badge')?.value,
+    text: document.querySelector('#hallway-text')?.value,
+    scan: document.querySelector('#hallway-scan')?.checked,
+    scanSize: document.querySelector('#hallway-scan-size')?.value,
+  });
+  writeJson(HALLWAY_DISPLAY_KEY, next);
+  fillHallwayDisplayForm();
+  setNamedStatus(document.querySelector('#hallway-display-status'), 'Saved. The hallway screen uses this layout.');
+}
+
+function scanFlyerMarkup(url, svg) {
+  const safeUrl = escapeText(url);
+  const copy = `
+    <p class="brand">MeepleUp, LLC</p>
+    <h1>Scan to get text notifications</h1>
+    <p class="lede">Optional texts for drivers at Bellingham Transportation. A message says a rider on your route is absent, or that your usual bus is out and which spare covers it.</p>
+    <p class="fine">Message frequency varies. Msg &amp; data rates may apply. Reply HELP for help, STOP to cancel.</p>
+    <p class="url">${safeUrl}</p>`;
+  const half = `<section class="flyer"><div class="copy">${copy}</div><div class="code">${svg}</div></section>`;
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Scan to get text notifications</title>
+  <style>
+    @page { size: letter portrait; margin: 0.4in; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; background: #fff; color: #1c1814; }
+    body { font-family: "Iowan Old Style", Palatino, Georgia, serif; }
+    .flyer {
+      display: grid;
+      grid-template-columns: 1fr 3.15in;
+      gap: 0.28in;
+      align-items: center;
+      width: 7.7in;
+      height: 4.85in;
+      padding: 0.28in;
+      background: #f6f3ec;
+    }
+    .flyer + .flyer { border-top: 1px dashed #6d675c; }
+    .brand { margin: 0 0 0.08in; color: #1f5c4a; font-size: 12pt; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+    h1 { margin: 0 0 0.12in; font-size: 28pt; line-height: 1.05; }
+    .lede, .fine, .url { margin: 0 0 0.1in; font-size: 13pt; line-height: 1.35; }
+    .fine { color: #3d3832; font-size: 11pt; }
+    .url { font-family: "Avenir Next", "Helvetica Neue", Helvetica, Arial, sans-serif; font-size: 10pt; word-break: break-all; }
+    .code svg { display: block; width: 3in; height: 3in; }
+  </style>
+</head>
+<body>${half}${half}</body>
+</html>`;
+}
+
+async function printScanFlyer() {
+  const url = scanSignupUrl();
+  const status = document.querySelector('#hallway-display-status');
+  let svg = '';
+  try {
+    svg = await QRCode.toString(url, {
+      type: 'svg',
+      margin: 1,
+      errorCorrectionLevel: 'M',
+      color: { dark: '#1c1814', light: '#ffffff' },
+    });
+  } catch {
+    setNamedStatus(status, 'The flyer could not be made.');
+    return;
+  }
+  svg = String(svg).replace(/<\?xml[^>]*>\s*/i, '');
+  const frame = document.createElement('iframe');
+  frame.title = 'Scan to get text notifications';
+  frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
+  document.body.append(frame);
+  const doc = frame.contentDocument;
+  doc.open();
+  doc.write(scanFlyerMarkup(url, svg));
+  doc.close();
+  frame.contentWindow?.focus();
+  frame.contentWindow?.print();
+  window.setTimeout(() => frame.remove(), 1000);
+}
+
+document.querySelector('#hallway-display-open')?.addEventListener('click', (event) => {
+  if (event.target.closest('a')) return;
+  if (!isBoardBack()) return;
+  fillHallwayDisplayForm();
+  const dialog = document.querySelector('#hallway-display-dialog');
+  if (dialog && !dialog.open) dialog.showModal();
+});
+
+document.querySelector('#hallway-display-cancel')?.addEventListener('click', () => {
+  document.querySelector('#hallway-display-dialog')?.close();
+});
+
+document.querySelector('#hallway-display-dialog')?.addEventListener('close', () => {
+  if (boardToolName() === 'hallway') clearBoardToolQuery();
+});
+
+document.querySelector('#hallway-display-form')?.addEventListener('submit', (event) => {
+  event.preventDefault();
+});
+
+document.querySelector('#hallway-display-form')?.addEventListener('input', () => {
+  saveHallwayDisplay();
+});
+
+document.querySelector('#hallway-display-form')?.addEventListener('change', () => {
+  saveHallwayDisplay();
+});
+
+document.querySelector('#hallway-scan-print')?.addEventListener('click', () => {
+  void printScanFlyer();
+});
+
 document.querySelector('#available-settings')?.addEventListener('click', () => {
-  if (availableEarlyInput) availableEarlyInput.value = String(earlyMinutes());
+  if (!isBoardBack()) return;
   if (!availableSettingsDialog?.open) availableSettingsDialog?.showModal();
 });
 
 document.querySelector('#available-settings-cancel')?.addEventListener('click', () => availableSettingsDialog?.close());
-
-document.querySelector('#available-settings-form')?.addEventListener('submit', (event) => {
-  event.preventDefault();
-  writeJson(EARLY_KEY, { minutes: normalizeEarlyMinutes(availableEarlyInput?.value) });
-  paintBoard();
-  availableSettingsDialog?.close();
-});
 
 document.querySelector('#absent-cancel')?.addEventListener('click', () => absentDialog?.close());
 
@@ -1740,9 +3737,494 @@ function clearNamedAbsences(list, { name, kind, routes }) {
   );
 }
 
-absentForm?.addEventListener('submit', (event) => {
+for (const field of document.querySelectorAll('[data-find]')) {
+  field.addEventListener('input', scheduleStudentSearch);
+  field.addEventListener('keydown', (event) => {
+    const list = document.querySelector('#absent-matches');
+    if (event.key === 'Escape') {
+      clearStudentMatches();
+      return;
+    }
+    if (event.key !== 'Enter' || !list || list.hidden) return;
+    const button = list.querySelector('.board-student-match');
+    if (!button) return;
+    event.preventDefault();
+    chooseStudent(matchFromButton(button));
+  });
+}
+document.querySelector('#parent-phone')?.addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter') return;
   event.preventDefault();
+  saveParentPhone();
+});
+document.querySelector('#parent-phone-save')?.addEventListener('click', saveParentPhone);
+document.querySelector('#absent-matches')?.addEventListener('click', (event) => {
+  const button = event.target.closest?.('.board-student-match');
+  if (!button) return;
+  chooseStudent(matchFromButton(button));
+});
+document.querySelector('#absent-next')?.addEventListener('click', () => {
+  void advanceAbsenceStep();
+});
+document.querySelector('#absent-back')?.addEventListener('click', () => {
+  setNamedStatus(absentFormStatus, '');
+  showAbsenceStep(absenceStep === 'finish' ? 'route' : 'find');
+});
+document.querySelector('.board-absent-steps')?.addEventListener('click', (event) => {
+  const button = event.target.closest('[data-absence-step]');
+  if (!button) return;
+  void goToAbsenceStep(button.dataset.absenceStep);
+});
+document.querySelector('#absent-picked-clear')?.addEventListener('click', () => {
+  revealStudentSearch();
+});
+absentDialog?.addEventListener('close', () => {
+  clearTimeout(studentSearchTimer);
+  studentSearchSerial += 1;
+  clearStudentMatches();
+  hideParentPhone();
+});
+
+function textAssignments() {
+  const saved = routeBuses();
+  const source = saved.length ? saved : POSTED_ROUTE_BUSES;
+  return source
+    .map((row) => ({
+      route: String(row?.route || '').trim(),
+      bus: String(row?.bus || '').trim(),
+      run: String(row?.run || '').trim(),
+      clockIn: row?.clockIn || '',
+      driver: regularDriverName(row?.route) || String(row?.driver || '').trim(),
+    }))
+    .filter((row) => row.route);
+}
+
+function textClockRows() {
+  const rows = textAssignments();
+  const covered = new Set(
+    rows.filter((row) => row.run && row.clockIn).map((row) => `${row.route.toLowerCase()}|${row.run.toUpperCase()}`)
+  );
+  const extra = [];
+  for (const route of new Set(rows.map((row) => row.route))) {
+    for (const run of clocksForRoute(route).runs || []) {
+      const key = `${route.toLowerCase()}|${String(run.run || '').toUpperCase()}`;
+      if (!run.clockIn || covered.has(key)) continue;
+      covered.add(key);
+      extra.push({ route, run: run.run, clockIn: run.clockIn });
+    }
+  }
+  return [...rows, ...extra];
+}
+
+function textOptIns() {
+  const rows = readJson(TEXT_OPT_IN_KEY, []);
+  return Array.isArray(rows) ? rows : [];
+}
+
+function textSentIds() {
+  const rows = readJson(TEXT_SENT_KEY, []);
+  return Array.isArray(rows) ? rows : [];
+}
+
+async function loadTextOptIns() {
+  try {
+    const response = await fetch('/api/the-board/text-opt-ins');
+    if (response.ok) {
+      const data = await response.json();
+      const rows = Array.isArray(data?.optIns) ? data.optIns : [];
+      writeJson(TEXT_OPT_IN_KEY, rows);
+      return rows;
+    }
+  } catch {
+    // The board keeps the sign-ups saved on this computer.
+  }
+  return textOptIns();
+}
+
+function queueTextMessages(messages) {
+  const fresh = freshAlerts(textSentIds(), messages);
+  if (!fresh.length) return fresh;
+  writeJson(TEXT_SENT_KEY, rememberAlerts(textSentIds(), fresh));
+  const log = readJson(TEXT_LOG_KEY, []);
+  writeJson(TEXT_LOG_KEY, [...(Array.isArray(log) ? log : []), ...fresh].slice(-40));
+  return fresh;
+}
+
+function textResultSentence(fresh, reasons) {
+  const sent = fresh.map((row) => `${row.driver}: ${row.body}`);
+  const notes = [...sent, ...reasons.filter(Boolean)];
+  if (!notes.length) return '';
+  return ` ${notes.join(' ')}`;
+}
+
+function textAlertSettings() {
+  return normalizeTextAlertSettings(readJson(TEXT_SETTINGS_KEY, null));
+}
+
+function textPending() {
+  const rows = readJson(TEXT_PENDING_KEY, []);
+  return Array.isArray(rows) ? rows : [];
+}
+
+function reminderStillPosted(item) {
+  const rider = normalizeStudentName(item?.rider).toLowerCase();
+  const route = String(item?.route || '').trim().toLowerCase();
+  const portion = String(item?.portion || '').toUpperCase();
+  if (!rider || !route || !portion || !item?.date) return false;
+  return absences().some((row) => {
+    if (absenceKind(row?.kind) === 'note') return false;
+    if (String(row?.date || '') !== item.date) return false;
+    if (normalizeStudentName(row?.name).toLowerCase() !== rider) return false;
+    if (String(row?.route || '').trim().toLowerCase() !== route) return false;
+    return absencePortions(row?.when).includes(portion);
+  });
+}
+
+function pruneAbsenceReminders() {
+  const today = boardDate();
+  const next = textPending().filter((item) => String(item?.date || '') >= today && reminderStillPosted(item));
+  if (next.length !== textPending().length) writeJson(TEXT_PENDING_KEY, next);
+  return next;
+}
+
+function forgetAbsenceReminders(rider, routes) {
+  const name = normalizeStudentName(rider).toLowerCase();
+  const keys = new Set((routes || []).map((route) => String(route || '').trim().toLowerCase()).filter(Boolean));
+  if (!name) return;
+  const next = textPending().filter((item) => {
+    if (normalizeStudentName(item?.rider).toLowerCase() !== name) return true;
+    if (!keys.size) return false;
+    return !keys.has(String(item?.route || '').trim().toLowerCase());
+  });
+  writeJson(TEXT_PENDING_KEY, next);
+}
+
+async function messagesForReminders(items) {
+  const optIns = await loadTextOptIns();
+  const assignments = textAssignments();
+  const messages = [];
+  const reasons = [];
+  const sentIds = [];
+  for (const item of items || []) {
+    const result = alertsForAbsence(
+      { rider: item.rider, route: item.route, portions: [item.portion], date: item.date },
+      assignments,
+      optIns
+    );
+    messages.push(...result.messages);
+    if (result.messages.length) sentIds.push(item.id);
+    else if (result.reason) reasons.push(result.reason);
+  }
+  return { fresh: queueTextMessages(messages), reasons, sentIds };
+}
+
+async function queueAbsenceTexts(posts, rider) {
+  if (!TEXTING_IN_RELEASE) return '';
+  const settings = textAlertSettings();
+  if (!settings.absentAtClockIn) {
+    const optIns = await loadTextOptIns();
+    const assignments = textAssignments();
+    const grouped = new Map();
+    for (const post of posts || []) {
+      const byPortion = grouped.get(post.route) || new Map();
+      for (const portion of post.portions || []) {
+        const days = byPortion.get(portion) || [];
+        const day = String(post.date || '').trim();
+        if (day && !days.includes(day)) days.push(day);
+        byPortion.set(portion, days);
+      }
+      grouped.set(post.route, byPortion);
+    }
+    const messages = [];
+    const reasons = [];
+    for (const [route, byPortion] of grouped) {
+      for (const [portion, dates] of byPortion) {
+        const result = alertsForAbsence({ rider, route, portions: [portion], dates }, assignments, optIns);
+        messages.push(...result.messages);
+        if (result.reason && !reasons.includes(result.reason)) reasons.push(result.reason);
+      }
+    }
+    forgetAbsenceReminders(rider, [...grouped.keys()]);
+    return textResultSentence(queueTextMessages(messages), reasons);
+  }
+  const pending = pruneAbsenceReminders();
+  const plan = planAbsenceReminders({
+    rider,
+    posts,
+    assignments: textClockRows(),
+    today: boardDate(),
+    nowMinutes: minutesNow(),
+    pending,
+  });
+  writeJson(TEXT_PENDING_KEY, plan.pending);
+  const ready = [];
+  for (const post of plan.sendNow) {
+    for (const portion of post.portions) {
+      ready.push({ rider, route: post.route, portion, date: post.date });
+    }
+  }
+  const sent = await messagesForReminders(ready);
+  if (sent.sentIds.length) {
+    const done = new Set(sent.sentIds);
+    writeJson(
+      TEXT_PENDING_KEY,
+      textPending().filter((item) => !done.has(item.id))
+    );
+  }
+  return textResultSentence(sent.fresh, [...plan.notes, ...sent.reasons]);
+}
+
+let textReleaseStamp = '';
+let textReleaseRunning = false;
+
+async function releaseDueAbsenceTexts(date = new Date()) {
+  if (!TEXTING_IN_RELEASE) return;
+  if (textReleaseRunning || !textAlertSettings().absentAtClockIn) return;
+  const stamp = `${boardDate(date)}:${minutesNow(date)}`;
+  if (stamp === textReleaseStamp) return;
+  const pending = pruneAbsenceReminders();
+  if (!pending.length) {
+    textReleaseStamp = stamp;
+    return;
+  }
+  const split = dueAbsenceReminders(pending, {
+    today: boardDate(date),
+    nowMinutes: minutesNow(date),
+    assignments: textClockRows(),
+  });
+  if (!split.due.length) {
+    textReleaseStamp = stamp;
+    return;
+  }
+  textReleaseRunning = true;
+  try {
+    const sent = await messagesForReminders(split.due);
+    const done = new Set(sent.sentIds);
+    writeJson(TEXT_PENDING_KEY, [...split.waiting, ...split.due.filter((item) => !done.has(item.id))]);
+    textReleaseStamp = stamp;
+    if (document.querySelector('#text-alerts')?.open) paintTextAlerts();
+  } catch {
+    // The next minute tries again.
+  } finally {
+    textReleaseRunning = false;
+  }
+}
+
+async function queueOutOfServiceText(bus) {
+  if (!TEXTING_IN_RELEASE) return '';
+  const optIns = await loadTextOptIns();
+  const result = alertsForOutOfService(bus, textAssignments(), optIns, boardDate());
+  return textResultSentence(queueTextMessages(result.messages), [result.reason]);
+}
+
+function paintTextAlerts() {
+  const waiting = document.querySelector('#text-alert-waiting');
+  const log = document.querySelector('#text-alert-log');
+  if (!waiting || !log) return;
+  const today = boardDate();
+  const clocks = textClockRows();
+  const held = pruneAbsenceReminders();
+  waiting.innerHTML = held.length
+    ? held
+        .map((item) => `<p>${escapeText(absenceReminderLabel(item, clocks, today))}</p>`)
+        .join('')
+    : '<p class="board-cal-note">No reminders are waiting for a clock-in.</p>';
+  const sent = readJson(TEXT_LOG_KEY, []);
+  const rows = Array.isArray(sent) ? sent : [];
+  log.innerHTML = rows.length
+    ? rows
+        .slice(-12)
+        .reverse()
+        .map((row) => `<p>${escapeText(row.driver)} · ${escapeText(row.body)}</p>`)
+        .join('')
+    : '<p class="board-cal-note">No texts are queued.</p>';
+}
+
+function fillTextAlertSettings() {
+  const box = document.querySelector('#text-absent-at-clock-in');
+  if (box) box.checked = textAlertSettings().absentAtClockIn;
+}
+
+document.querySelector('#text-alerts-open')?.addEventListener('click', () => {
+  if (!isBoardBack()) return;
+  fillTextAlertSettings();
+  paintTextAlerts();
+  setNamedStatus(document.querySelector('#text-alert-settings-status'), '');
+  document.querySelector('#text-alerts')?.showModal();
+});
+
+document.querySelector('#text-alerts-close')?.addEventListener('click', () => {
+  document.querySelector('#text-alerts')?.close();
+});
+
+document.querySelector('#text-alert-settings-form')?.addEventListener('submit', (event) => {
+  event.preventDefault();
+});
+
+document.querySelector('#text-absent-at-clock-in')?.addEventListener('change', async () => {
+  if (!isBoardBack()) return;
+  const next = normalizeTextAlertSettings({
+    absentAtClockIn: Boolean(document.querySelector('#text-absent-at-clock-in')?.checked),
+  });
+  writeJson(TEXT_SETTINGS_KEY, next);
+  textReleaseStamp = '';
+  let note = '';
+  if (!next.absentAtClockIn) {
+    const pending = pruneAbsenceReminders();
+    const sent = await messagesForReminders(pending);
+    writeJson(TEXT_PENDING_KEY, []);
+    note = textResultSentence(sent.fresh, sent.reasons).trim();
+  }
+  paintTextAlerts();
+  setNamedStatus(document.querySelector('#text-alert-settings-status'), note ? `Saved. ${note}` : 'Saved.');
+});
+
+function wayfinderAbsenceIds() {
+  const saved = readJson(WAYFINDER_ABSENCE_KEY, {});
+  return saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
+}
+
+function stampStudentId(list, name, studentId) {
+  const id = Number(studentId);
+  const student = normalizeStudentName(name).toLowerCase();
+  if (!id || !student) return list;
+  return (list || []).map((item) => {
+    if (absenceKind(item?.kind) === 'note') return item;
+    if (normalizeStudentName(item?.name).toLowerCase() !== student) return item;
+    return { ...item, studentId: id };
+  });
+}
+
+function sameStudentName(left, right) {
+  const student = normalizeStudentName(left).toLowerCase();
+  return Boolean(student) && student === normalizeStudentName(right).toLowerCase();
+}
+
+async function pushWayfinderAbsence(studentId) {
+  const id = Number(studentId);
+  if (!id) return '';
+  const saved = wayfinderAbsenceIds();
+  const previous = Array.isArray(saved[id]) ? saved[id] : [];
+  const days = absences()
+    .filter((item) => Number(item?.studentId) === id && absenceKind(item?.kind) !== 'note')
+    .map((item) => ({ date: item.date, when: item.when }));
+  const response = await fetch('/api/the-board/absences', {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ studentId: id, days, requirementIds: previous }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || 'Wayfinder did not take the absence.');
+  const ids = Array.isArray(data.requirementIds) ? data.requirementIds : [];
+  if (ids.length) saved[id] = ids;
+  else delete saved[id];
+  writeJson(WAYFINDER_ABSENCE_KEY, saved);
+  if (data.pendingRemoval) return 'Wayfinder still has an older absence for this student. Saving the student again tries to remove it.';
+  if (days.length) return 'Wayfinder has this student off the route for those days.';
+  if (previous.length) return 'Wayfinder has this student back on the route.';
+  return '';
+}
+
+async function reportWayfinderAbsence(studentIds) {
+  const sentences = [];
+  const failures = [];
+  for (const studentId of [...new Set(studentIds.map((id) => Number(id)).filter((id) => id > 0))]) {
+    try {
+      const sentence = await pushWayfinderAbsence(studentId);
+      if (sentence) sentences.push(sentence);
+    } catch (error) {
+      failures.push(error.message || 'Wayfinder did not take the absence.');
+    }
+  }
+  const saved = failures.length ? `Saved on the board. Wayfinder did not take the absence. ${failures[0]}` : '';
+  return [saved, ...sentences].filter(Boolean).join(' ');
+}
+
+document.querySelector('#absent-name')?.addEventListener('input', () => {
+  paintAbsenceSubmit();
+});
+
+function adminNotes() {
+  return normalizeAdminAbsenceNotes(readJson(ADMIN_NOTES_KEY, []));
+}
+
+function paintAdminNotes() {
+  const list = document.querySelector('#admin-notes-list');
+  if (!list) return;
+  list.innerHTML = adminAbsenceNotesMarkup(adminNotes(), {
+    query: document.querySelector('#admin-notes-find')?.value || '',
+  });
+}
+
+function saveAdminAbsenceNote(name, studentId) {
+  if (absenceEntryKind() === 'note') return;
+  const note = document.querySelector('#absent-admin-note')?.value || '';
+  if (!String(note).trim() || !String(name || '').trim()) return;
+  const routes = absencePortionFields()
+    .filter((row) => row.bus.trim() || row.route.trim())
+    .map((row) => ({ portion: row.portion, bus: row.bus.trim(), route: row.route.trim() }));
+  const days = absenceMode === 'today' ? (filledPortionIds().length ? [boardDate()] : []) : absencePlanDays();
+  writeJson(
+    ADMIN_NOTES_KEY,
+    recordAdminAbsenceNote(adminNotes(), {
+      name,
+      note,
+      routes,
+      days,
+      studentId,
+    })
+  );
+}
+
+document.querySelector('#admin-notes-open')?.addEventListener('click', () => {
+  if (!isBoardBack()) return;
+  const find = document.querySelector('#admin-notes-find');
+  if (find) find.value = '';
+  paintAdminNotes();
+  document.querySelector('#admin-notes-dialog')?.showModal();
+  find?.focus();
+});
+
+document.querySelector('#admin-notes-close')?.addEventListener('click', () => {
+  document.querySelector('#admin-notes-dialog')?.close();
+});
+
+document.querySelector('#admin-notes-find')?.addEventListener('input', () => {
+  paintAdminNotes();
+});
+
+document.querySelector('#admin-notes-list')?.addEventListener('click', (event) => {
+  const button = event.target.closest?.('[data-admin-note-delete]');
+  if (!button || !isBoardBack()) return;
+  writeJson(ADMIN_NOTES_KEY, removeAdminAbsenceNote(adminNotes(), button.dataset.adminNoteDelete));
+  paintAdminNotes();
+});
+
+function matchFromButton(button) {
+  return {
+    id: button?.dataset.studentId,
+    name: button?.dataset.studentName,
+    school: button?.dataset.studentSchool,
+    contactId: button?.dataset.contactId,
+    phone: button?.dataset.contactPhone,
+    contact: button?.dataset.contactName,
+    contactRole: button?.dataset.contactRole,
+  };
+}
+
+absentForm?.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  if (!isBoardBack()) return;
+  if (absenceStep !== 'finish') {
+    await advanceAbsenceStep();
+    return;
+  }
   const name = document.querySelector('#absent-name')?.value || '';
+  if (!name.trim()) {
+    showAbsenceStep('find');
+    setNamedStatus(absentFormStatus, 'Enter a student name, or choose a student from the list.');
+    return;
+  }
   const kind = absenceEntryKind();
   const rows = absencePortionFields();
   const filled = filledPortionIds();
@@ -1752,6 +4234,9 @@ absentForm?.addEventListener('submit', (event) => {
   try {
     let nextAbsences = absences();
     let nextRoster = roster();
+    const previousStudentId = Number(absenceEdit?.studentId) || 0;
+    const editingSame = absenceEdit && sameStudentName(absenceEdit.name, name);
+    const studentId = kind === 'note' ? 0 : studentPickId || (editingSame ? previousStudentId : 0);
     if (!plan.length) {
       if (!absenceEdit) {
         throw new Error(absenceMode === 'today' ? 'Choose a bus or route for AM, mid day, or PM.' : 'Choose at least one day.');
@@ -1759,9 +4244,13 @@ absentForm?.addEventListener('submit', (event) => {
       nextAbsences = clearNamedAbsences(nextAbsences, absenceEdit);
       writeJson(ABSENCE_KEY, nextAbsences);
       writeJson(ROSTER_KEY, nextRoster);
+      saveAdminAbsenceNote(name, previousStudentId);
+      pruneAbsenceReminders();
       absentForm.reset();
       absentDialog?.close();
       paintBoard();
+      const sentence = await reportWayfinderAbsence([previousStudentId]);
+      if (sentence) setNamedStatus(document.querySelector('#absent-text-status'), sentence);
       return;
     }
     const grouped = new Map();
@@ -1778,11 +4267,34 @@ absentForm?.addEventListener('submit', (event) => {
       nextAbsences = postAbsenceDays(nextAbsences, { name, route: postRoute, days, kind });
       if (kind !== 'note') nextRoster = rememberStudent(nextRoster, { name, route: postRoute });
     }
+    if (kind !== 'note') nextAbsences = carryAbsenceNotices(absences(), nextAbsences);
+    if (studentId) nextAbsences = stampStudentId(nextAbsences, name, studentId);
     writeJson(ABSENCE_KEY, nextAbsences);
     writeJson(ROSTER_KEY, nextRoster);
+    saveAdminAbsenceNote(name, studentId);
+    const textDriver = kind !== 'note' && absentForm.querySelector('input[name="absent-text"]:checked')?.value !== 'no';
+    const posts = [...grouped.entries()].flatMap(([route, days]) =>
+      days.map((day) => ({
+        route,
+        date: day.date,
+        portions: absencePortions(day.when),
+      }))
+    );
+    if (!textDriver) {
+      pruneAbsenceReminders();
+      forgetAbsenceReminders(name, [...grouped.keys()]);
+    }
     absentForm.reset();
     absentDialog?.close();
     paintBoard();
+    const wayfinderIds = kind === 'note' ? [] : [studentId, previousStudentId];
+    const wayfinder = await reportWayfinderAbsence(wayfinderIds);
+    const text = textDriver ? await queueAbsenceTexts(posts, name) : '';
+    const missed = kind !== 'note' && !studentId
+      ? 'Saved on the board. Choose the student from the list to take them off the route in Wayfinder.'
+      : '';
+    const sentence = [wayfinder, missed, text.trim()].filter(Boolean).join(' ');
+    if (sentence) setNamedStatus(document.querySelector('#absent-text-status'), sentence);
   } catch (error) {
     setNamedStatus(absentFormStatus, error.message);
   }
@@ -1849,6 +4361,18 @@ function routeIsSped(route) {
   return isSpedRoute(routeProfile(route)?.name || '');
 }
 
+function fleetOptionKind(item) {
+  return (item?.routes || [])
+    .map((job) => {
+      const route = String(job?.route || '').trim();
+      const portions = OOS_PORTIONS.filter((part) => (job?.portions || []).includes(part));
+      if (!route) return portions.join(', ');
+      return portions.length ? `Route ${route} · ${portions.join(', ')}` : `Route ${route}`;
+    })
+    .filter(Boolean)
+    .join(' · ');
+}
+
 function spareBusChoices() {
   const pools = sparePools();
   const seen = new Set();
@@ -1861,34 +4385,215 @@ function spareBusChoices() {
   };
   for (const row of pools.sped || []) push(row.bus, row.kind, 'Sped spare buses');
   for (const row of pools.reg || []) push(row.bus, row.kind, 'Reg ed spares');
+  for (const item of currentMainFleet()) push(item.bus, fleetOptionKind(item), 'Main Fleet');
   return choices;
 }
 
-function spareOptionMarkup(selected, { mixed = false } = {}) {
-  const want = busToken(selected);
+// Standard handicap mark. Public-domain figure from the US accessible-parking sign.
+const CHAIR_ICON =
+  '<svg class="board-chair-icon" viewBox="0 0 483.22 551.43" aria-hidden="true"><path fill="currentColor" d="M161.99 98.12c24.96-2.3 44.36-23.81 44.36-48.97C206.35 22.08 184.26 0 157.19 0S108.03 22.08 108.03 49.16c0 8.26 2.3 16.71 6.14 23.81l17.52 246.47 180.4.05 73.99 173.37 97.14-38.1-15.04-35.82-54.37 19.63-71.59-165.28-167.73 1.13-2.3-31.21 121.42.05v-46.18l-126.05-.05L161.99 98.12z"/><path fill="currentColor" d="M343.42 451.59c-30.45 60.19-94.17 99.84-162.15 99.84C81.43 551.43 0 470 0 370.16 0 300.06 42.49 234.92 105.88 206.04l4.1 53.54c-37.5 23.63-60.61 66.26-60.61 110.95 0 72.43 59.07 131.5 131.5 131.5 66.26 0 122.76-50.85 130.47-116.09l32.08 65.65z"/></svg>';
+
+const PORTION_WORD = { AM: 'morning', MID: 'midday', PM: 'afternoon' };
+
+function spareKindText(kind) {
+  return String(kind || '')
+    .replace(/wc\s*\(\s*\d+\s*\)/gi, '')
+    .replace(/^[\s·]+|[\s·]+$/g, '')
+    .trim();
+}
+
+function wheelchairBays(kind) {
+  if (!/wc\s*\(/i.test(String(kind || ''))) return null;
+  return wheelchairCount(kind);
+}
+
+function chairMarkup(kind) {
+  const count = wheelchairBays(kind);
+  if (!count) return '';
+  const shown = Math.min(count, 8);
+  const extra = count > shown ? `<span class="board-chair-more">+${count - shown}</span>` : '';
+  const label = count === 1 ? '1 wheelchair bay' : `${count} wheelchair bays`;
+  return `<span class="board-chair-row" title="${escapeAttr(label)}" aria-label="${escapeAttr(label)}">${CHAIR_ICON.repeat(shown)}${extra}</span>`;
+}
+
+function portionPhrase(portions) {
+  const words = OOS_PORTIONS.filter((part) => (portions || []).includes(part)).map((part) => PORTION_WORD[part]);
+  if (words.length <= 1) return words[0] || '';
+  if (words.length === 2) return `${words[0]} and ${words[1]}`;
+  return `${words.slice(0, -1).join(', ')}, and ${words.at(-1)}`;
+}
+
+function spareMenuContext() {
+  return {
+    periods: readOosPeriods(),
+    outOfService: outOfService(),
+    ignoreId: oosEditId,
+    usualBus: document.querySelector('#oos-usual')?.value || '',
+    fleet: currentMainFleet(),
+  };
+}
+
+function factsForSpare(bus, portions, context) {
+  return spareBusyFacts({ bus, portions, ...context });
+}
+
+function busyLine(facts, menuPortions) {
+  const covering = (facts.substitutions || []).map((sub) => {
+    const all = menuPortions.every((part) => sub.portions.includes(part));
+    return all ? `bus ${sub.usualBus}` : `bus ${sub.usualBus} in the ${portionPhrase(sub.portions)}`;
+  });
+  const routes = (facts.routes || []).map((job) => {
+    const all = menuPortions.every((part) => job.portions.includes(part));
+    return all ? `route ${job.route}` : `route ${job.route} in the ${portionPhrase(job.portions)}`;
+  });
+  const parts = [];
+  if (covering.length) parts.push(`Covering ${covering.join(', ')}`);
+  if (routes.length) parts.push(`On ${routes.join(', ')}`);
+  return parts.join(' · ');
+}
+
+function spareDetailMarkup(bus, kind, facts) {
+  const sections = ['<p class="board-spare-detail-note">You can still assign this bus.</p>'];
+  const bays = wheelchairBays(kind);
+  if (bays != null) {
+    sections.push(`<p>${bays === 0 ? 'No wheelchair bays.' : bays === 1 ? '1 wheelchair bay.' : `${bays} wheelchair bays.`}</p>`);
+  }
+  const aside = spareKindText(kind);
+  if (aside) sections.push(`<p>${escapeText(aside)}</p>`);
+  for (const sub of facts.substitutions || []) {
+    const people = driversForOutOfService(sub.usualBus, sub.route);
+    const driver = people.map((person) => person.driverName).filter(Boolean).join(', ');
+    const when = (sub.periods || []).map(outOfServicePeriodLabel).filter(Boolean).join('; ') || 'Until someone takes it down';
+    const plan = OOS_PORTIONS.map((part) => `${part} ${sub.spares?.[part] || 'no spare'}`).join(', ');
+    const needed = sub.route ? routeWheelchairNeed(routeWheelchairs(), sub.route) : null;
+    const chairs = needed ? `<p>Route ${escapeText(sub.route)} needs ${needed === 1 ? '1 wheelchair' : `${needed} wheelchairs`}.</p>` : '';
+    const note = sub.note ? `<p>Note: ${escapeText(sub.note)}</p>` : '';
+    const dayLines = Object.entries(sub.days || [])
+      .map(([day, map]) => {
+        const bits = OOS_PORTIONS.filter((part) => map?.[part]).map((part) => `${part} bus ${map[part]}`);
+        return bits.length ? `${outOfServiceDateLabel(day)}: ${bits.join(', ')}` : '';
+      })
+      .filter(Boolean);
+    const days = dayLines.length ? `<p>Different on ${escapeText(dayLines.join('; '))}.</p>` : '';
+    const route = sub.route ? `Route ${escapeText(sub.route)}` : 'No route listed';
+    sections.push(
+      `<section><h3>Covering bus ${escapeText(sub.usualBus)}</h3><p>${route}${driver ? ` · ${escapeText(driver)}` : ''}</p><p>${escapeText(portionPhrase(sub.portions) || 'That part of the day')}</p><p>${escapeText(when)}</p><p>Spares on that bus: ${escapeText(plan)}</p>${chairs}${note}${days}</section>`
+    );
+  }
+  for (const job of facts.routes || []) {
+    const driver = regularDriverName(job.route);
+    const when = portionPhrase(job.portions) || 'that part of the day';
+    sections.push(
+      `<section><h3>Already on route ${escapeText(job.route)}</h3><p>Runs ${escapeText(when)}.${driver ? ` Driver: ${escapeText(driver)}.` : ''}</p></section>`
+    );
+  }
+  return sections.join('');
+}
+
+function spareChoiceFace(choice, facts, menuPortions) {
+  const busy = Boolean(facts.substitutions?.length || facts.routes?.length);
+  const kind = spareKindText(choice.kind);
+  const showKind = kind && !(busy && choice.group === 'Main Fleet');
+  const why = busy ? busyLine(facts, menuPortions) : '';
+  return `<span class="board-spare-option-bus${busy ? ' is-struck' : ''}">${escapeText(choice.bus)}</span>${chairMarkup(choice.kind)}${showKind ? `<span class="board-spare-option-kind${busy ? ' is-struck' : ''}">${escapeText(kind)}</span>` : ''}${why ? `<span class="board-spare-option-why">${escapeText(why)}</span>` : ''}`;
+}
+
+function spareMenuChoices(selected) {
   const choices = spareBusChoices();
-  if (want && !choices.some((choice) => busToken(choice.bus) === want) && selected !== '__mixed__') {
+  const want = busToken(selected);
+  if (want && selected !== '__mixed__' && !choices.some((choice) => busToken(choice.bus) === want)) {
     choices.push({ bus: String(selected).trim(), kind: '', group: 'Other bus' });
   }
+  return choices;
+}
+
+function spareButtonMarkup(selected, menuPortions, context, { mixed = false } = {}) {
+  if (mixed) return '<span class="board-spare-option-bus">Different spares</span>';
+  if (!String(selected || '').trim()) return '<span class="board-spare-option-bus">No spare</span>';
+  const choice = spareMenuChoices(selected).find((item) => busToken(item.bus) === busToken(selected)) || {
+    bus: String(selected).trim(),
+    kind: '',
+    group: '',
+  };
+  const facts = factsForSpare(choice.bus, menuPortions, context);
+  return spareChoiceFace(choice, facts, menuPortions);
+}
+
+function spareMenuPanelMarkup(selected, menuPortions, context, { mixed = false } = {}) {
+  const choices = spareMenuChoices(selected);
   const groups = new Map();
   for (const choice of choices) {
     const list = groups.get(choice.group) || [];
     list.push(choice);
     groups.set(choice.group, list);
   }
-  const option = (bus, label, picked) =>
-    `<option value="${escapeAttr(bus)}"${picked ? ' selected' : ''}>${escapeText(label)}</option>`;
-  const mixedOption = mixed ? option('__mixed__', 'Different spares', true) : '';
-  const blank = option('', 'No spare', !mixed && !want);
+  const noneSelected = !mixed && !String(selected || '').trim();
+  const none = `<button type="button" class="board-spare-pick board-spare-none${noneSelected ? ' is-selected' : ''}" data-spare-pick="" role="option" aria-selected="${noneSelected ? 'true' : 'false'}">No spare</button>`;
   const body = [...groups.entries()]
     .map(([label, list]) => {
       const items = list
-        .map((choice) => option(choice.bus, choice.kind ? `${choice.bus} · ${choice.kind}` : choice.bus, !mixed && busToken(choice.bus) === want))
+        .map((choice) => {
+          const facts = factsForSpare(choice.bus, menuPortions, context);
+          const busy = Boolean(facts.substitutions.length || facts.routes.length);
+          const picked = !mixed && busToken(choice.bus) === busToken(selected);
+          const info = busy
+            ? `<button type="button" class="board-spare-info" data-spare-info aria-expanded="false" aria-label="More about bus ${escapeAttr(choice.bus)}">i</button>`
+            : '';
+          const detail = busy ? `<div class="board-spare-detail" hidden>${spareDetailMarkup(choice.bus, choice.kind, facts)}</div>` : '';
+          return `<div class="board-spare-option${busy ? ' is-unavailable' : ''}${picked ? ' is-selected' : ''}" role="option" aria-selected="${picked ? 'true' : 'false'}"><div class="board-spare-option-line"><button type="button" class="board-spare-pick" data-spare-pick="${escapeAttr(choice.bus)}">${spareChoiceFace(choice, facts, menuPortions)}</button>${info}</div>${detail}</div>`;
+        })
         .join('');
-      return `<optgroup label="${escapeAttr(label)}">${items}</optgroup>`;
+      return `<section class="board-spare-group"><h3>${escapeText(label)}</h3>${items}</section>`;
     })
     .join('');
-  return `${mixedOption}${blank}${body}`;
+  return `${none}${body}`;
+}
+
+function closeSpareMenus() {
+  for (const menu of document.querySelectorAll('.board-spare-menu.is-open')) {
+    menu.classList.remove('is-open');
+    const panel = menu.querySelector('.board-spare-menu-panel');
+    if (panel) panel.hidden = true;
+    menu.querySelector('[data-spare-toggle]')?.setAttribute('aria-expanded', 'false');
+  }
+}
+
+function openSpareMenu(menu) {
+  const panel = menu.querySelector('.board-spare-menu-panel');
+  const button = menu.querySelector('[data-spare-toggle]');
+  if (!panel || !button) return;
+  menu.classList.add('is-open');
+  panel.hidden = false;
+  button.setAttribute('aria-expanded', 'true');
+  const rect = button.getBoundingClientRect();
+  const room = Math.max(160, window.innerWidth - 16);
+  const width = Math.min(Math.max(rect.width, Math.min(320, room)), room);
+  const left = Math.min(Math.max(8, rect.left), Math.max(8, window.innerWidth - width - 8));
+  panel.style.position = 'fixed';
+  panel.style.width = `${Math.round(width)}px`;
+  panel.style.left = `${Math.round(left)}px`;
+  let top = rect.bottom + 6;
+  panel.style.top = `${Math.round(top)}px`;
+  const height = panel.offsetHeight;
+  if (top + height > window.innerHeight - 8 && rect.top > height + 12) {
+    top = rect.top - height - 6;
+    panel.style.top = `${Math.round(top)}px`;
+  }
+}
+
+function chooseSpare(menu, value) {
+  const portion = String(menu || '');
+  if (portion === 'all') {
+    const input = document.querySelector('#oos-spare-all');
+    if (!input) return;
+    input.value = value;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    return;
+  }
+  const input = document.querySelector(`#oos-spare-${portion.toLowerCase()}`);
+  if (!input) return;
+  input.value = value;
+  input.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
 function readOosSpares() {
@@ -1899,16 +4604,29 @@ function readOosSpares() {
   });
 }
 
+function paintSpareMenu(which, selected, menuPortions, context, { mixed = false } = {}) {
+  const root = document.querySelector(`[data-spare-menu="${which}"]`);
+  if (!root) return;
+  const button = root.querySelector('[data-spare-toggle]');
+  const panel = root.querySelector('.board-spare-menu-panel');
+  if (button) button.innerHTML = spareButtonMarkup(selected, menuPortions, context, { mixed });
+  if (panel && panel.hidden) panel.innerHTML = spareMenuPanelMarkup(selected, menuPortions, context, { mixed });
+}
+
 function paintOosPortions(map = readOosSpares()) {
+  closeSpareMenus();
   const spares = portionSpareMap(map);
+  const context = spareMenuContext();
   for (const portion of OOS_PORTIONS) {
-    const select = document.querySelector(`#oos-spare-${portion.toLowerCase()}`);
-    if (select) select.innerHTML = spareOptionMarkup(spares[portion]);
+    const input = document.querySelector(`#oos-spare-${portion.toLowerCase()}`);
+    if (input) input.value = spares[portion];
+    paintSpareMenu(portion, spares[portion], [portion], context);
   }
   const all = document.querySelector('#oos-spare-all');
   if (!all) return;
   const same = OOS_PORTIONS.every((portion) => busToken(spares[portion]) === busToken(spares.AM));
-  all.innerHTML = spareOptionMarkup(same ? spares.AM : '', { mixed: !same });
+  all.value = same ? spares.AM : '__mixed__';
+  paintSpareMenu('all', same ? spares.AM : '', OOS_PORTIONS, context, { mixed: !same });
 }
 
 function periodSelectOptions(selected, { indefinite = false } = {}) {
@@ -1984,64 +4702,6 @@ function paintSpareLists() {
   if (reg) reg.innerHTML = sparePoolMarkup(pools.reg, 'reg');
 }
 
-const oosSpareEditing = { sped: false, reg: false };
-
-function spareMenuRoot(pool) {
-  return document.querySelector(pool === 'reg' ? '#oos-reg-spares' : '#oos-sped-spares');
-}
-
-function readSpareRows(root) {
-  return [...(root?.querySelectorAll('.board-spare-edit') || [])].map((row) => ({
-    bus: row.querySelector('[data-spare-field="bus"]')?.value || '',
-    kind: row.querySelector('[data-spare-field="kind"]')?.value || '',
-  }));
-}
-
-function readOosSpareEditor() {
-  const stored = sparePools();
-  const read = (pool) => {
-    const root = spareMenuRoot(pool);
-    if (!oosSpareEditing[pool] || !root?.querySelector('.board-spare-edit, [data-spare-add]')) return stored[pool];
-    return readSpareRows(root);
-  };
-  return { sped: read('sped'), reg: read('reg') };
-}
-
-function selectedSpareBus() {
-  const spares = readOosSpares();
-  const same = OOS_PORTIONS.every((portion) => busToken(spares[portion]) === busToken(spares.AM));
-  return same ? spares.AM : '';
-}
-
-function spareEditLabel(pool, editing) {
-  const name = pool === 'reg' ? 'regular-ed spares' : 'sped spare buses';
-  return editing ? `Done editing ${name}` : `Edit ${name}`;
-}
-
-function paintOosSparePool(pool) {
-  const root = spareMenuRoot(pool);
-  if (!root) return;
-  const pools = sparePools();
-  const editing = Boolean(oosSpareEditing[pool]);
-  root.innerHTML = editing
-    ? sparePoolMarkup(pools[pool], pool)
-    : sparePoolChoiceMarkup(pools[pool], pool, selectedSpareBus());
-  const button = oosForm?.querySelector(`[data-spare-edit="${pool}"]`);
-  if (!button) return;
-  const label = spareEditLabel(pool, editing);
-  button.setAttribute('aria-pressed', editing ? 'true' : 'false');
-  button.title = label;
-  button.setAttribute('aria-label', label);
-}
-
-function paintOosSpareMenus() {
-  for (const pool of ['sped', 'reg']) {
-    if (oosSpareEditing[pool] && spareMenuRoot(pool)?.contains(document.activeElement)) continue;
-    paintOosSparePool(pool);
-  }
-  paintMainFleet();
-}
-
 let mainFleetCache = null;
 
 function currentMainFleet() {
@@ -2070,12 +4730,6 @@ function currentMainFleet() {
   return mainFleetCache;
 }
 
-function paintMainFleet() {
-  const root = document.querySelector('#oos-fleet-spares');
-  if (!root || root.contains(document.activeElement)) return;
-  root.innerHTML = mainFleetMarkup(currentMainFleet(), selectedSpareBus());
-}
-
 function fleetWarningsFor(spares, fleet) {
   const grouped = new Map();
   for (const portion of OOS_PORTIONS) {
@@ -2099,18 +4753,21 @@ function afterSparePoolChange() {
 }
 
 function syncOpenSpareMenus() {
-  paintOosSpareMenus();
   paintOosPortions();
   refreshSpareWarning();
 }
 
-function assignSpareToAllPortions(bus) {
+function paintOosBus(bus, routeName = '') {
   const value = String(bus || '').trim();
-  const map = { AM: value, MID: value, PM: value };
-  paintOosPortions(map);
-  paintOosSpareMenus();
-  refreshOosConfirm();
-  refreshSpareWarning();
+  const usual = document.querySelector('#oos-usual');
+  if (usual) usual.value = value;
+  const num = document.querySelector('#oos-bus-num');
+  if (num) num.textContent = value;
+  const route = document.querySelector('#oos-bus-route');
+  if (!route) return;
+  const names = value ? routesForBusNotice(value, routeName) : [];
+  route.textContent = names.map((name) => `Route ${name}`).join(' · ');
+  route.hidden = names.length === 0;
 }
 
 function usualBusContext(bus) {
@@ -2169,46 +4826,89 @@ function refreshSpareWarning() {
 
 let paintedOosManager = '';
 
-function oosManagerOptions() {
+function busRoutesByPortion() {
+  const posted = POSTED_ROUTE_BUSES;
+  const saved = routeBuses();
+  const map = {};
+  for (const run of ['AM', 'MID', 'PM']) {
+    map[run] = { ...routesByBus(posted, run), ...routesByBus(saved, run) };
+  }
+  return map;
+}
+
+function oosManagerOptions(date = new Date()) {
   const pools = sparePools();
+  const portion = darkBusScreen(minutesNow(date), darkScreenSettings());
+  const byPortion = busRoutesByPortion();
+  const today = boardDate(date);
   return {
     sped: pools.sped,
     reg: pools.reg,
     spedRoutes: routeCatalog().filter((name) => routeIsSped(name)),
     wheelchairs: routeWheelchairs(),
+    date: today,
+    portion,
+    screen: darkScreenSettings(),
+    busRoutes: byPortion[portion] || {},
+    busRoutesByPortion: byPortion,
   };
 }
 
 function paintOosManager(force = false) {
   const manager = document.querySelector('#oos-manager');
   if (!manager || manager.hidden) return;
-  const view = outOfServiceManagerView(outOfService(), oosManagerOptions());
+  const rows = outOfService();
+  const view = outOfServiceManagerView(rows, oosManagerOptions());
   const signature = JSON.stringify(view);
-  if (!force && signature === paintedOosManager) return;
-  paintedOosManager = signature;
-  closeKeyPanel();
-  const suggestions = document.querySelector('#oos-manager-suggestions');
-  const rack = document.querySelector('#oos-manager-rack');
-  const spares = document.querySelector('#oos-manager-spares');
-  if (suggestions) suggestions.innerHTML = view.suggestions;
-  if (rack) rack.innerHTML = view.rack || keyRackMarkup(outOfService());
-  if (spares) spares.innerHTML = view.spares;
+  if (force || signature !== paintedOosManager) {
+    paintedOosManager = signature;
+    closeKeyPanel();
+    const suggestions = document.querySelector('#oos-manager-suggestions');
+    const rack = document.querySelector('#oos-manager-rack');
+    const reminders = document.querySelector('#oos-tag-reminders');
+    const grids = document.querySelector('#oos-logic-grids');
+    const spares = document.querySelector('#oos-manager-spares');
+    if (suggestions) suggestions.innerHTML = view.suggestions;
+    if (rack) rack.innerHTML = view.rack || keyRackMarkup(rows);
+    if (reminders) reminders.innerHTML = view.reminders || '';
+    if (grids) grids.innerHTML = view.logic || '';
+    if (spares) spares.innerHTML = view.spares;
+    const rackLive = document.querySelector('#oos-rack-live');
+    if (rackLive) rackLive.textContent = view.currentPortion ? `On the hooks now · ${view.currentPortion}` : 'On the hooks now';
+  }
+}
+
+function showOosScreen(view) {
+  const screen = view === 'charts' ? 'charts' : 'hooks';
+  const hooks = document.querySelector('#oos-hooks-panel');
+  const charts = document.querySelector('#oos-logic-stage');
+  if (hooks) hooks.hidden = screen !== 'hooks';
+  if (charts) charts.hidden = screen !== 'charts';
+  for (const button of document.querySelectorAll('[data-oos-view]')) {
+    const selected = button.dataset.oosView === screen;
+    button.setAttribute('aria-selected', selected ? 'true' : 'false');
+    button.tabIndex = selected ? 0 : -1;
+  }
+  if (screen !== 'hooks') closeKeyPanel();
 }
 
 function openOosManager() {
+  if (!isBoardBack()) return;
   const manager = document.querySelector('#oos-manager');
   if (!manager) return;
   const fold = document.querySelector('#oos-spares-fold');
   if (fold) fold.open = false;
   closeKeyPanel();
   manager.hidden = false;
-  paintOosManager();
+  paintOosManager(true);
   document.querySelector('#oos-manager-title')?.focus();
 }
 
 function closeOosManager() {
   const manager = document.querySelector('#oos-manager');
   if (manager) manager.hidden = true;
+  closeKeyPanel();
+  if (boardToolName() === 'oos') clearBoardToolQuery();
 }
 
 function referrerIsThisSite() {
@@ -2237,8 +4937,24 @@ document.addEventListener('click', (event) => {
   if (editor) editor.hidden = true;
 });
 
-document.querySelector('#oos-manager-open')?.addEventListener('click', openOosManager);
+document.querySelector('#oos-open')?.addEventListener('click', openOosManager);
 document.querySelector('#oos-manager-close')?.addEventListener('click', closeOosManager);
+document.querySelector('.board-oos-switch')?.addEventListener('click', (event) => {
+  const button = event.target.closest('[data-oos-view]');
+  if (!button) return;
+  showOosScreen(button.dataset.oosView);
+});
+document.querySelector('.board-oos-switch')?.addEventListener('keydown', (event) => {
+  if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+  const buttons = [...document.querySelectorAll('[data-oos-view]')];
+  const index = buttons.findIndex((button) => button.getAttribute('aria-selected') === 'true');
+  const step = event.key === 'ArrowRight' ? 1 : -1;
+  const next = buttons[(index + step + buttons.length) % buttons.length];
+  if (!next) return;
+  showOosScreen(next.dataset.oosView);
+  next.focus();
+  event.preventDefault();
+});
 
 function hideKeyTip() {
   const tip = document.querySelector('#oos-key-tip');
@@ -2317,9 +5033,8 @@ document.querySelector('#oos-manager')?.addEventListener('change', (event) => {
     const next = assign
       ? assignOutOfServiceSpare(outOfService(), assign.dataset.oosAssign, assign.value, assign.dataset.oosPortion || '')
       : placeOutOfServiceSpare(outOfService(), place.dataset.sparePlace, place.value);
-    writeJson(OOS_KEY, next);
+    commitOutOfService(next);
     setOosStatus('');
-    paintBoard();
   } catch (error) {
     setOosStatus(error.message);
     paintOosManager(true);
@@ -2335,16 +5050,15 @@ document.querySelector('#oos-manager')?.addEventListener('click', (event) => {
     return;
   }
   if (event.target.closest('[data-oos-apply]')) {
-    writeJson(OOS_KEY, applyOutOfServiceSpares(outOfService(), oosManagerOptions()));
+    commitOutOfService(applyOutOfServiceSpares(outOfService(), oosManagerOptions()));
     setOosStatus('');
-    paintBoard();
     return;
   }
   const hook = event.target.closest('[data-oos-hook]');
   if (hook) {
     const bus = hook.dataset.oosHook || '';
-    const matches = outOfService().filter((row) => busToken(row.usualBus) === busToken(bus));
-    if (matches.length) openKeyPanel(hook, outOfService());
+    const markup = keyRackPanelMarkup(outOfService(), bus);
+    if (markup) openKeyPanel(hook, outOfService());
     else {
       closeKeyPanel();
       openOosForm({ usualBus: bus });
@@ -2353,33 +5067,32 @@ document.querySelector('#oos-manager')?.addEventListener('click', (event) => {
   }
   const button = event.target.closest('[data-oos-id]');
   if (!button) return;
-  writeJson(OOS_KEY, removeOutOfService(outOfService(), button.dataset.oosId));
+  commitOutOfService(removeOutOfService(outOfService(), button.dataset.oosId));
   setOosStatus('Back in service.');
-  paintBoard();
 });
 
 document.querySelector('#oos-manager')?.addEventListener('mouseover', (event) => {
-  const hook = event.target.closest('.board-key.is-out');
+  const hook = event.target.closest('.board-key.is-out, .board-key.is-later, .board-key.is-remembered, .board-key.is-assigned');
   if (hook) showKeyTip(hook);
 });
 
 document.querySelector('#oos-manager')?.addEventListener('mouseout', (event) => {
-  const hook = event.target.closest('.board-key.is-out');
+  const hook = event.target.closest('.board-key.is-out, .board-key.is-later, .board-key.is-remembered, .board-key.is-assigned');
   if (!hook) return;
-  const next = event.relatedTarget?.closest?.('.board-key.is-out');
+  const next = event.relatedTarget?.closest?.('.board-key.is-out, .board-key.is-later, .board-key.is-remembered, .board-key.is-assigned');
   if (next === hook) return;
   hideKeyTip();
 });
 
 document.querySelector('#oos-manager')?.addEventListener('focusin', (event) => {
-  const hook = event.target.closest('.board-key.is-out');
+  const hook = event.target.closest('.board-key.is-out, .board-key.is-later, .board-key.is-remembered, .board-key.is-assigned');
   if (hook) showKeyTip(hook);
 });
 
 document.querySelector('#oos-manager')?.addEventListener('focusout', (event) => {
-  const hook = event.target.closest('.board-key.is-out');
+  const hook = event.target.closest('.board-key.is-out, .board-key.is-later, .board-key.is-remembered, .board-key.is-assigned');
   if (!hook) return;
-  const next = event.relatedTarget?.closest?.('.board-key.is-out');
+  const next = event.relatedTarget?.closest?.('.board-key.is-out, .board-key.is-later, .board-key.is-remembered, .board-key.is-assigned');
   if (next === hook) return;
   hideKeyTip();
 });
@@ -2395,7 +5108,7 @@ document.querySelector('.board-key-stage')?.addEventListener('scroll', () => {
 document.addEventListener('click', (event) => {
   const panel = document.querySelector('#oos-key-panel');
   if (!panel || panel.hidden) return;
-  if (event.target.closest('#oos-key-panel') || event.target.closest('.board-key.is-out')) return;
+  if (event.target.closest('#oos-key-panel') || event.target.closest('[data-oos-hook]')) return;
   closeKeyPanel();
 });
 
@@ -2510,11 +5223,10 @@ function spareStatusPhrase(spares) {
 }
 
 function openOosForm({ row = null, usualBus = '' } = {}) {
+  if (!isBoardBack()) return;
   oosEditId = row?.id || '';
   oosForm?.reset();
-  const usual = document.querySelector('#oos-usual');
   const note = document.querySelector('#oos-note');
-  if (usual) usual.value = row?.usualBus || usualBus || '';
   if (note) note.value = row?.note || '';
   paintOosPeriods(periodsForRow(row));
   const spares = portionSpareMap(row?.spares);
@@ -2524,11 +5236,9 @@ function openOosForm({ row = null, usualBus = '' } = {}) {
     spares.MID = !row.run || row.run === 'MID' ? spare : '';
     spares.PM = !row.run || row.run === 'PM' ? spare : '';
   }
-  oosSpareEditing.sped = false;
-  oosSpareEditing.reg = false;
   mainFleetCache = null;
+  paintOosBus(row?.usualBus || usualBus || '', row?.route || '');
   paintOosPortions(spares);
-  paintOosSpareMenus();
   paintOosEmailTemplate();
   refreshOosConfirm();
   refreshSpareWarning();
@@ -2537,7 +5247,7 @@ function openOosForm({ row = null, usualBus = '' } = {}) {
   const title = document.querySelector('#oos-dialog-title');
   if (title) title.textContent = row ? 'Update out of service' : 'Out of Service';
   oosDialog?.showModal();
-  usual?.focus();
+  document.querySelector('#oos-spare-all-button')?.focus();
 }
 
 function openOosEditor(id) {
@@ -2552,92 +5262,88 @@ document.querySelector('#oos-cancel')?.addEventListener('click', () => oosDialog
 
 document.querySelector('#oos-period-add')?.addEventListener('click', () => {
   paintOosPeriods([...readOosPeriods(), { start: boardDate(), end: 'indefinitely' }]);
+  paintOosPortions();
 });
 
 oosForm?.addEventListener('click', (event) => {
+  const info = event.target.closest('[data-spare-info]');
+  if (info) {
+    const option = info.closest('.board-spare-option');
+    const detail = option?.querySelector('.board-spare-detail');
+    const wasHidden = !detail || detail.hidden;
+    for (const other of document.querySelectorAll('.board-spare-detail')) other.hidden = true;
+    for (const other of document.querySelectorAll('[data-spare-info]')) other.setAttribute('aria-expanded', 'false');
+    if (detail && wasHidden) {
+      detail.hidden = false;
+      info.setAttribute('aria-expanded', 'true');
+      detail.scrollIntoView({ block: 'nearest' });
+    }
+    return;
+  }
+  const pick = event.target.closest('[data-spare-pick]');
+  if (pick) {
+    chooseSpare(pick.closest('[data-spare-menu]')?.dataset.spareMenu, pick.dataset.sparePick || '');
+    return;
+  }
+  const toggle = event.target.closest('[data-spare-toggle]');
+  if (toggle) {
+    const menu = toggle.closest('.board-spare-menu');
+    const willOpen = menu?.querySelector('.board-spare-menu-panel')?.hidden !== false;
+    closeSpareMenus();
+    if (willOpen && menu) openSpareMenu(menu);
+    return;
+  }
   const periodRemove = event.target.closest('[data-oos-period-remove]');
   if (periodRemove) {
     const rows = [...document.querySelectorAll('#oos-period-list .board-oos-period')];
     const index = rows.indexOf(periodRemove.closest('.board-oos-period'));
     paintOosPeriods(readOosPeriods().filter((_, item) => item !== index));
+    paintOosPortions();
     return;
   }
-  const edit = event.target.closest('[data-spare-edit]');
-  if (edit) {
-    const pool = edit.dataset.spareEdit === 'reg' ? 'reg' : 'sped';
-    if (oosSpareEditing[pool]) writeSparePools(readOosSpareEditor());
-    oosSpareEditing[pool] = !oosSpareEditing[pool];
-    paintOosSparePool(pool);
-    afterSparePoolChange();
-    return;
-  }
-  const add = event.target.closest('#oos-sped-spares [data-spare-add], #oos-reg-spares [data-spare-add]');
-  if (add) {
-    const pools = readOosSpareEditor();
-    const pool = add.dataset.spareAdd === 'reg' ? 'reg' : 'sped';
-    pools[pool] = [...pools[pool], { bus: '', kind: '' }];
-    writeSparePools(pools);
-    paintOosSparePool(pool);
-    afterSparePoolChange();
-    spareMenuRoot(pool)?.querySelector('.board-spare-edit:last-of-type [data-spare-field="bus"]')?.focus();
-    return;
-  }
-  const remove = event.target.closest('#oos-sped-spares [data-spare-remove], #oos-reg-spares [data-spare-remove]');
-  if (remove) {
-    const row = remove.closest('.board-spare-edit');
-    const pool = row?.parentElement?.id === 'oos-reg-spares' ? 'reg' : 'sped';
-    const pools = readOosSpareEditor();
-    const index = [...(row?.parentElement?.querySelectorAll('.board-spare-edit') || [])].indexOf(row);
-    pools[pool] = pools[pool].filter((_, item) => item !== index);
-    writeSparePools(pools);
-    paintOosSparePool(pool);
-    afterSparePoolChange();
-    return;
-  }
-  const use = event.target.closest('#oos-sped-spares [data-spare-use], #oos-reg-spares [data-spare-use], #oos-fleet-spares [data-spare-use]');
-  if (use) {
-    const row = use.closest('.board-spare-edit');
-    const bus = row?.querySelector('[data-spare-field="bus"]')?.value || use.dataset.spareUse || '';
-    assignSpareToAllPortions(bus);
-    return;
-  }
-});
-
-oosForm?.addEventListener('input', (event) => {
-  if (event.target?.dataset?.spareField && event.target.closest('#oos-sped-spares, #oos-reg-spares')) {
-    writeSparePools(readOosSpareEditor());
-    afterSparePoolChange();
-    return;
-  }
-  if (event.target?.id !== 'oos-usual') return;
-  refreshOosConfirm();
-  refreshSpareWarning();
+  if (!event.target.closest('.board-spare-menu')) closeSpareMenus();
 });
 
 oosForm?.addEventListener('change', (event) => {
-  const portion = event.target?.dataset?.oosPortion;
-  if (!portion || event.target.dataset.oosDay) return;
-  if (event.target.id === 'oos-spare-all') {
-    const value = event.target.value === '__mixed__' ? '' : event.target.value;
+  if (event.target?.dataset?.oosDay) return;
+  if (event.target?.closest('#oos-period-list')) {
+    paintOosPortions();
+    return;
+  }
+  if (event.target?.id === 'oos-spare-all') {
     if (event.target.value !== '__mixed__') {
+      const value = event.target.value;
       for (const part of OOS_PORTIONS) {
-        const select = document.querySelector(`#oos-spare-${part.toLowerCase()}`);
-        if (select) select.value = value;
+        const input = document.querySelector(`#oos-spare-${part.toLowerCase()}`);
+        if (input) input.value = value;
       }
     }
+    paintOosPortions();
+    refreshOosConfirm();
+    refreshSpareWarning();
+    return;
   }
+  if (!event.target?.dataset?.oosPortion) return;
   paintOosPortions();
-  paintOosSpareMenus();
   refreshOosConfirm();
   refreshSpareWarning();
+});
+
+oosForm?.addEventListener('scroll', () => closeSpareMenus());
+
+oosDialog?.addEventListener('click', (event) => {
+  if (event.target.closest('.board-spare-menu')) return;
+  closeSpareMenus();
+});
+
+oosDialog?.addEventListener('cancel', (event) => {
+  if (!document.querySelector('.board-spare-menu.is-open')) return;
+  event.preventDefault();
+  closeSpareMenus();
 });
 
 oosForm?.addEventListener('keydown', (event) => {
   if (event.key !== 'Enter') return;
-  if (event.target.closest('.board-spare-edit')) {
-    event.preventDefault();
-    return;
-  }
   if (event.target.closest('button, textarea, #oos-email-template')) return;
   event.preventDefault();
   oosForm.requestSubmit();
@@ -2653,11 +5359,12 @@ document.querySelector('#oos-email-reset')?.addEventListener('click', () => {
   setNamedStatus(document.querySelector('#oos-email-status'), '');
 });
 
-oosForm?.addEventListener('submit', (event) => {
+oosForm?.addEventListener('submit', async (event) => {
   event.preventDefault();
+  if (!isBoardBack()) return;
   const usualBus = document.querySelector('#oos-usual')?.value || '';
   if (!usualBus.trim()) {
-    setNamedStatus(oosFormStatus, 'Enter the usual bus.');
+    setNamedStatus(oosFormStatus, 'Choose a bus from the key rack.');
     return;
   }
   const periods = normalizeOutOfServicePeriods(readOosPeriods());
@@ -2670,11 +5377,11 @@ oosForm?.addEventListener('submit', (event) => {
   const match = usualBusContext(usualBus);
   const note = document.querySelector('#oos-note')?.value || '';
   const emailDriver = oosForm.querySelector('input[name="oos-email"]:checked')?.value === 'yes';
+  const textDriver = oosForm.querySelector('input[name="oos-text"]:checked')?.value !== 'no';
   refreshSpareWarning();
   const warnings = oosSpareWarning && !oosSpareWarning.hidden ? oosSpareWarning.textContent : '';
   try {
-    writeJson(
-      OOS_KEY,
+    commitOutOfService(
       addOutOfService(outOfService(), {
         route: match.route,
         usualBus,
@@ -2687,18 +5394,19 @@ oosForm?.addEventListener('submit', (event) => {
     const mailed = emailDriver
       ? ` ${emailOutOfServiceDriver({ usualBus, spares, periods, route: match.route, note })}`
       : '';
+    const texted = textDriver ? await queueOutOfServiceText(usualBus) : '';
     oosForm.reset();
     oosDialog?.close();
     const length = periods.map(outOfServicePeriodLabel).join(', ');
     const warning = warnings ? ` ${warnings}` : '';
-    setOosStatus(`Bus ${usualBus.trim()} is on the board. ${spareStatusPhrase(spares)} ${length}.${warning}${mailed}`);
-    paintBoard();
+    setOosStatus(`Bus ${usualBus.trim()} is on the board. ${spareStatusPhrase(spares)} ${length}.${warning}${texted}${mailed}`);
   } catch (error) {
     setNamedStatus(oosFormStatus, error.message);
   }
 });
 
 function openSpareLists() {
+  if (!isBoardBack()) return;
   paintSpareLists();
   setNamedStatus(document.querySelector('#spare-lists-status'), '');
   spareListsDialog?.showModal();
@@ -2747,19 +5455,27 @@ spareListsForm?.addEventListener('input', (event) => {
   if (oosDialog?.open) syncOpenSpareMenus();
 });
 
-document.querySelector('#absent-edit-open')?.addEventListener('click', () => {
-  const editor = document.querySelector('#absent-editor');
-  if (!editor) return;
-  editor.hidden = false;
-  paintAbsenceEditor();
-});
+function onDriverContacted(event) {
+  if (!isBoardBack()) return;
+  const box = event.target.closest?.('[data-absence-contacted]');
+  if (!box || box.disabled) return;
+  writeJson(ABSENCE_KEY, setDriverContacted(absences(), box.dataset.absenceContacted, box.checked));
+  paintBoard();
+}
+
+absentList?.addEventListener('change', onDriverContacted);
+document.querySelector('#absent-editor')?.addEventListener('change', onDriverContacted);
+
+document.querySelector('#absent-edit-open')?.addEventListener('click', () => openBoardEditor('student'));
+document.querySelector('#note-edit-open')?.addEventListener('click', () => openBoardEditor('note'));
 
 document.querySelector('#absent-editor-close')?.addEventListener('click', () => {
   const editor = document.querySelector('#absent-editor');
   if (editor) editor.hidden = true;
 });
 
-document.querySelector('#absent-editor')?.addEventListener('click', (event) => {
+document.querySelector('#absent-editor')?.addEventListener('click', async (event) => {
+  if (!isBoardBack()) return;
   const edit = event.target.closest('[data-absence-edit]');
   if (edit) {
     openAbsenceEditor(edit.dataset.absenceEdit);
@@ -2767,25 +5483,38 @@ document.querySelector('#absent-editor')?.addEventListener('click', (event) => {
   }
   const button = event.target.closest('[data-absence-delete]');
   if (!button) return;
-  const row = absences().find((item) => item.id === button.dataset.absenceDelete);
-  if (!row) return;
-  writeJson(
-    ABSENCE_KEY,
-    removeAbsencePortion(absences(), {
-      name: row.name,
-      route: row.route,
-      portion: button.dataset.absencePortion,
-      kind: row.kind,
-    })
-  );
+  const existing = absences().find((item) => item.id === button.dataset.absenceDelete);
+  const studentId = Number(existing?.studentId) || 0;
+  if (!button.dataset.absencePortion) {
+    writeJson(ABSENCE_KEY, removeAbsence(absences(), button.dataset.absenceDelete));
+  } else {
+    if (!existing) return;
+    writeJson(
+      ABSENCE_KEY,
+      removeAbsencePortion(absences(), {
+        name: existing.name,
+        route: existing.route,
+        portion: button.dataset.absencePortion,
+        kind: existing.kind,
+      })
+    );
+  }
+  pruneAbsenceReminders();
   paintBoard();
+  if (!studentId || absenceKind(existing?.kind) === 'note') return;
+  const sentence = await reportWayfinderAbsence([studentId]);
+  if (sentence) setNamedStatus(document.querySelector('#absent-text-status'), sentence);
 });
 
 window.addEventListener('storage', (event) => {
   if (event.key === STORAGE_KEY) refreshScheduleClocks();
   if (event.key === ALERT_KEY && document.activeElement?.closest('#dark-bus-config-form') == null) fillSettingsForm();
   if (event.key === STUDENT_ALERT_KEY && document.activeElement?.closest('#student-check-config-form') == null) fillStudentForm();
-  if ([ROSTER_KEY, ABSENCE_KEY, RUNS_KEY, OOS_KEY, PAIRING_KEY, ROUTE_BUS_KEY, USUAL_KEY, ALERT_KEY, ACK_KEY, ALERTED_KEY, POWER_ON_KEY, SCHOOL_VISIT_KEY, YARD_RETURN_KEY, EARLY_KEY, STUDENT_ALERT_KEY, STUDENT_ACK_KEY, STUDENT_VISIT_KEY, STUDENT_DEPART_KEY, STUDENT_RETURN_KEY, STORAGE_KEY].includes(event.key)) {
+  if (event.key === HALLWAY_DISPLAY_KEY && document.activeElement?.closest('#hallway-display-form') == null) {
+    fillHallwayDisplayForm();
+  }
+  if (event.key === ADMIN_NOTES_KEY && document.querySelector('#admin-notes-dialog')?.open) paintAdminNotes();
+  if ([ROSTER_KEY, ABSENCE_KEY, RUNS_KEY, OOS_KEY, PAIRING_KEY, ROUTE_BUS_KEY, USUAL_KEY, ALERT_KEY, ACK_KEY, ALERTED_KEY, POWER_ON_KEY, SCHOOL_VISIT_KEY, YARD_RETURN_KEY, STUDENT_ALERT_KEY, STUDENT_ACK_KEY, STUDENT_DONE_KEY, STUDENT_VISIT_KEY, STUDENT_DEPART_KEY, STUDENT_RETURN_KEY, STORAGE_KEY, HALLWAY_DISPLAY_KEY, ANNOUNCEMENTS_KEY, ANNOUNCEMENT_TYPES_KEY].includes(event.key)) {
     paintBoard();
   }
 });
@@ -2802,6 +5531,53 @@ function seedPostedAssignments() {
   localStorage.setItem(POSTED_SEED_KEY, POSTED_ROUTE_SHEET);
 }
 
+const HALLWAY_EXAMPLE_NAMES = new Set([
+  'Owen Price',
+  'Lila Nguyen',
+  'Samir Patel',
+  'Elena Brooks',
+  'Nora Blake',
+  'Theo Ward',
+  'Priya Shah',
+  'Caleb Ortiz',
+  'June Park',
+  'Maya Chen',
+  'Jonah Hale',
+  'Miles Grant',
+  'Aisha Rahman',
+  'Ben Cho',
+  'Clara Voss',
+  'Diego Alvarez',
+  'Hannah Brooks',
+  'Felix Meyer',
+  'Gate code is on the clipboard.',
+]);
+
+function previousHallwayExamples(rows, out) {
+  const names = (rows || []).map((row) => row?.name);
+  return (
+    names.length > 0 &&
+    names.every((name) => HALLWAY_EXAMPLE_NAMES.has(name)) &&
+    (out || []).length === 1 &&
+    String(out[0]?.route || '') === '15' &&
+    String(out[0]?.note || '').startsWith('Example:')
+  );
+}
+
+function seedHallwayExamples() {
+  const stored = localStorage.getItem(HALLWAY_EXAMPLE_KEY);
+  if (stored === HALLWAY_EXAMPLE_VERSION) return;
+  const currentAbsences = absences();
+  const currentOut = outOfService();
+  const empty = !currentAbsences.length && !currentOut.length;
+  const replaceExamples = ['1', '2', '3', '4'].includes(stored) && previousHallwayExamples(currentAbsences, currentOut);
+  localStorage.setItem(HALLWAY_EXAMPLE_KEY, HALLWAY_EXAMPLE_VERSION);
+  if (!empty && !replaceExamples) return;
+  const sample = hallwayExamples(boardDate());
+  writeJson(ABSENCE_KEY, sample.absences);
+  writeJson(OOS_KEY, sample.outOfService);
+}
+
 window.addEventListener('popstate', () => {
   boardHistoryDepth = Math.max(0, boardHistoryDepth - 1);
   if (isDarkBusPath()) {
@@ -2816,27 +5592,460 @@ window.addEventListener('popstate', () => {
   refreshStudentCheck();
 });
 
+function setDriverScreenStatus(message, isError = false) {
+  const node = document.querySelector('#board-driver-screen-status');
+  if (!node) return;
+  node.hidden = !message;
+  node.textContent = message || '';
+  node.classList.toggle('is-error', Boolean(message) && isError);
+}
+
+function placeDriverWindow(win, screen) {
+  if (!win || win.closed) return;
+  const bounds = timeclockWindowBounds(screen);
+  if (bounds) {
+    try {
+      win.moveTo(bounds.left, bounds.top);
+      win.resizeTo(bounds.width, bounds.height);
+    } catch {
+      // The browser can refuse to move a window until it allows screen placement.
+    }
+  }
+  try {
+    win.focus();
+  } catch {
+    // The window is open. The person can move it from here.
+  }
+}
+
+function openDriverPopup(screen) {
+  if (driverWindowRef && !driverWindowRef.closed) {
+    placeDriverWindow(driverWindowRef, screen);
+    return driverWindowRef;
+  }
+  const opened = window.open(BOARD_FRONT_PATH, DRIVER_WINDOW_NAME, timeclockWindowFeatures(screen));
+  if (!opened) return null;
+  driverWindowRef = opened;
+  try {
+    const path = cleanPath(opened.location.pathname);
+    if (opened.location.href === 'about:blank' || path !== BOARD_FRONT_PATH) {
+      opened.location.href = BOARD_FRONT_PATH;
+    }
+  } catch {
+    // The named window is already open. Focusing it is enough.
+  }
+  placeDriverWindow(opened, screen);
+  return opened;
+}
+
+function showDriverOnExternal() {
+  setDriverScreenStatus('');
+  const alreadyOpen = Boolean(driverWindowRef && !driverWindowRef.closed);
+  const opened = openDriverPopup(null);
+  if (!opened) {
+    setDriverScreenStatus('Allow pop-up windows for this site, then try again.', true);
+    return;
+  }
+  void placeBoardDriverOnExternal(opened, alreadyOpen);
+}
+
+async function placeBoardDriverOnExternal(opened, alreadyOpen) {
+  const keepHere = (message) => {
+    setDriverScreenStatus(message);
+  };
+  const giveUp = (message) => {
+    if (!alreadyOpen && opened && !opened.closed) {
+      opened.close();
+      driverWindowRef = null;
+    }
+    setDriverScreenStatus(message, true);
+  };
+  if (window.screen?.isExtended === false) {
+    giveUp(
+      'This computer is using one screen. Connect the external monitor, set it to extend this desktop, then try again.'
+    );
+    return;
+  }
+  if (typeof window.getScreenDetails !== 'function') {
+    keepHere('The hallway screen opened in a window. Drag it onto the external monitor.');
+    return;
+  }
+  let details;
+  try {
+    details = await window.getScreenDetails();
+  } catch {
+    keepHere('The hallway screen opened in a window. Drag it onto the external monitor.');
+    return;
+  }
+  const screen = externalTimeclockScreens(details)[0] || null;
+  if (!screen) {
+    giveUp('No external monitor is connected. Connect it, set the desktop to extend, then try again.');
+    return;
+  }
+  placeDriverWindow(opened, screen);
+  const where = timeclockScreenLabel(screen);
+  setDriverScreenStatus(
+    where ? `The hallway screen is open on ${where}.` : 'The hallway screen is open on the external monitor.'
+  );
+}
+
+function showDriverTab() {
+  const opened = window.open(BOARD_FRONT_PATH, 'board-front-tab');
+  if (!opened) {
+    setDriverScreenStatus('Allow pop-up windows for this site, then try again.', true);
+    return;
+  }
+  opened.focus();
+  setDriverScreenStatus('The hallway screen is open in a new tab.');
+}
+
+document.querySelector('#board-show-driver')?.addEventListener('click', () => {
+  if (!isBoardBack()) return;
+  showDriverOnExternal();
+});
+
+document.querySelector('#board-show-driver-tab')?.addEventListener('click', () => {
+  if (!isBoardBack()) return;
+  showDriverTab();
+});
+
+if (!isBoardBack()) {
+  if (absentList && typeof ResizeObserver !== 'undefined') {
+    const notesBox = new ResizeObserver(() => {
+      const box = driverNoteBoxSize();
+      if (box.width === driverNoteBox.width && box.height === driverNoteBox.height) {
+        fitDriverNotes();
+        return;
+      }
+      paintBoard();
+    });
+    notesBox.observe(absentList);
+  }
+}
+
 migratePairings();
 fillSettingsForm();
 fillStudentForm();
 seedPostedAssignments();
+seedHallwayExamples();
 refreshScheduleClocks();
+document.title = boardTabTitle();
 if (isDarkBusPath()) {
   openDarkPage(false);
 } else if (isStudentCheckPath()) {
   openStudentPage(false);
+} else {
+  openBoardTool(boardToolName());
+}
+let boardTrips = [];
+
+async function loadBoardTrips() {
+  try {
+    const response = await fetch('/api/the-board/trips');
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !Array.isArray(data.trips)) return;
+    boardTrips = data.trips;
+    paintBoard();
+  } catch {
+    // The Time Changes windows stay in place until Routefinder answers.
+  }
+}
+
+const OFFICE_LAYOUT_KEY = 'the-board-office-layout';
+const OFFICE_PANE_FIELDS = [
+  ['absent', '.the-board-absent', 'Absent Students'],
+  ['notes', '.the-board-notes', 'Route-specific notes'],
+  ['announcements', '.the-board-announcements', 'Announcements'],
+  ['available', '.the-board-clear', 'Available Drivers'],
+];
+const OFFICE_TOOL_FIELDS = [
+  ['hallway', '#hallway-display-open'],
+  ['oos', '#oos-open'],
+  ['dark', '#dark-bus-open'],
+  ['student', '#student-check-open'],
+];
+
+function addTileCorners(pane, id) {
+  if (!pane || pane.querySelector('.board-tile-corner')) return;
+  const name = pane.querySelector('.board-tile-name')?.textContent?.trim() || id;
+  for (const corner of ['nw', 'ne', 'sw', 'se']) {
+    const handle = document.createElement('span');
+    handle.className = `board-tile-corner is-${corner}`;
+    handle.dataset.paneDrag = id;
+    handle.title = 'Drag to move this tile';
+    handle.setAttribute('aria-label', `Drag the ${name} tile`);
+    pane.appendChild(handle);
+  }
+}
+
+function mountOfficeWindows() {
+  if (!isBoardBack()) return;
+  const canvas = document.querySelector('.the-board-columns');
+  if (!canvas) return;
+  const panes = {};
+  for (const [id, selector] of OFFICE_PANE_FIELDS) {
+    const pane = document.querySelector(selector);
+    if (pane) panes[id] = pane;
+  }
+  for (const [id, selector] of OFFICE_TOOL_FIELDS) {
+    const pane = document.querySelector(selector);
+    if (pane) panes[id] = pane;
+  }
+  if (!OFFICE_TILE_IDS.every((id) => panes[id])) return;
+
+  const popIcon =
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6"/><path d="M20 4 10 14"/><path d="M18 13v6a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h6"/></svg>';
+  for (const [id, , label] of OFFICE_PANE_FIELDS) {
+    const pane = panes[id];
+    pane.classList.add('board-pane');
+    pane.dataset.pane = id;
+    const head = pane.querySelector('.board-absent-head');
+    if (head && !head.querySelector('[data-pane-pop]')) {
+      head.dataset.paneDrag = id;
+      const heading = head.querySelector('h2');
+      if (heading && !heading.querySelector('.board-pane-grip')) {
+        heading.title = 'Drag to move this tile';
+        const grip = document.createElement('span');
+        grip.className = 'board-pane-grip';
+        grip.setAttribute('aria-hidden', 'true');
+        grip.innerHTML = '<svg viewBox="0 0 24 24"><circle cx="9" cy="7" r="1.35"/><circle cx="15" cy="7" r="1.35"/><circle cx="9" cy="12" r="1.35"/><circle cx="15" cy="12" r="1.35"/><circle cx="9" cy="17" r="1.35"/><circle cx="15" cy="17" r="1.35"/></svg>';
+        heading.prepend(grip);
+      }
+      const pop = document.createElement('button');
+      pop.type = 'button';
+      pop.className = 'board-pane-pop';
+      pop.dataset.panePop = id;
+      pop.title = 'Open in a new tab';
+      pop.setAttribute('aria-label', `Open ${label} in a new tab`);
+      pop.innerHTML = popIcon;
+      head.appendChild(pop);
+    }
+  }
+  for (const [id] of OFFICE_TOOL_FIELDS) {
+    const pane = panes[id];
+    pane.classList.add('board-pane', 'board-tool-tile');
+    pane.dataset.pane = id;
+    pane.dataset.tileOpen = id;
+  }
+  for (const id of OFFICE_TILE_IDS) addTileCorners(panes[id], id);
+
+  canvas.addEventListener('click', (event) => {
+    const pop = event.target.closest('[data-pane-pop]');
+    if (!pop) return;
+    event.preventDefault();
+    openTileTab(pop.dataset.panePop);
+  });
+
+  const focus = officePaneFocus(location.search);
+  if (focus) {
+    document.body.classList.add('is-office-pane');
+    for (const id of OFFICE_TILE_IDS) {
+      if (id !== focus) panes[id].hidden = true;
+    }
+    document.body.classList.remove('is-board-pending');
+    return;
+  }
+
+  let order = readOfficeTileOrder();
+  let boxes = {};
+  let stack = 2;
+  let drag = null;
+
+  function readOfficeTileOrder() {
+    const saved = readJson(OFFICE_LAYOUT_KEY, null);
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved) || 'home' in saved) {
+      if (saved) localStorage.removeItem(OFFICE_LAYOUT_KEY);
+      return [...OFFICE_TILE_IDS];
+    }
+    if (Array.isArray(saved.order)) return normalizeOfficeTileOrder(saved.order);
+    const layoutReady = OFFICE_TILE_IDS.every((id) => {
+      const part = saved[id];
+      return part && Number.isFinite(Number(part.x)) && Number.isFinite(Number(part.y));
+    });
+    if (!layoutReady) {
+      localStorage.removeItem(OFFICE_LAYOUT_KEY);
+      return [...OFFICE_TILE_IDS];
+    }
+    return officeTileOrderFromFractions(saved);
+  }
+
+  function canvasBox() {
+    const rect = canvas.getBoundingClientRect();
+    return { width: rect.width, height: rect.height };
+  }
+
+  function placeAll() {
+    const { width, height } = canvasBox();
+    if (width < 40 || height < 40) return false;
+    boxes = layoutOfficeTiles(order, width, height);
+    for (const id of OFFICE_TILE_IDS) {
+      const box = boxes[id];
+      const pane = panes[id];
+      pane.style.left = `${box.x}px`;
+      pane.style.top = `${box.y}px`;
+      pane.style.width = `${box.w}px`;
+      pane.style.height = `${box.h}px`;
+    }
+    document.body.classList.remove('is-board-pending');
+    return true;
+  }
+
+  function raise(pane) {
+    stack += 1;
+    pane.style.zIndex = String(stack);
+  }
+
+  function remember() {
+    writeJson(OFFICE_LAYOUT_KEY, { order });
+  }
+
+  function settleDrag(clientX, clientY) {
+    const { width, height } = canvasBox();
+    const dx = clientX - drag.x;
+    const dy = clientY - drag.y;
+    const cx = drag.origin.x + dx + drag.origin.w / 2;
+    const cy = drag.origin.y + dy + drag.origin.h / 2;
+    const next = moveOfficeTile(order, drag.id, officeTileIndexAt(cx, cy, width, height, order.length));
+    if (next.every((id, index) => id === order[index])) return;
+    order = next;
+    placeAll();
+  }
+
+  let swallowClick = false;
+  canvas.addEventListener(
+    'click',
+    (event) => {
+      if (swallowClick) {
+        swallowClick = false;
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+      if (document.body.classList.contains('is-office-pane')) return;
+      if (event.target.closest('.board-tile-corner')) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+      if (event.target.closest('a.board-tile-open')) {
+        event.stopPropagation();
+        return;
+      }
+      const tile = event.target.closest('[data-tile-open]');
+      if (!tile || !canvas.contains(tile)) return;
+      if (!openTileTab(tile.dataset.tileOpen)) return;
+      event.preventDefault();
+      event.stopPropagation();
+    },
+    true
+  );
+
+  canvas.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0) return;
+    const handle = event.target.closest('.board-tile-corner');
+    if (!handle || !canvas.contains(handle)) return;
+    const id = handle.dataset.paneDrag;
+    if (!id || !boxes[id]) return;
+    event.preventDefault();
+    const pane = panes[id];
+    raise(pane);
+    drag = {
+      id,
+      mode: 'arm',
+      tool: true,
+      pointer: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      origin: { ...boxes[id] },
+    };
+  });
+
+  canvas.addEventListener('pointermove', (event) => {
+    if (!drag || event.pointerId !== drag.pointer) return;
+    const dx = event.clientX - drag.x;
+    const dy = event.clientY - drag.y;
+    if (drag.mode === 'arm') {
+      if (Math.hypot(dx, dy) < 6) return;
+      drag.mode = 'move';
+      panes[drag.id].classList.add('is-dragging');
+      canvas.setPointerCapture?.(event.pointerId);
+    }
+    settleDrag(event.clientX, event.clientY);
+  });
+
+  const endDrag = (event) => {
+    if (!drag) return;
+    if (event && event.pointerId !== drag.pointer && event.type === 'pointermove') return;
+    let movedTile = false;
+    if (event) {
+      const dx = event.clientX - drag.x;
+      const dy = event.clientY - drag.y;
+      if (Math.hypot(dx, dy) >= 6) {
+        settleDrag(event.clientX, event.clientY);
+        movedTile = true;
+      }
+    }
+    const tool = drag.tool;
+    panes[drag.id].classList.remove('is-dragging', 'is-resizing');
+    drag = null;
+    if (!movedTile) return;
+    if (tool) swallowClick = true;
+    remember();
+  };
+  canvas.addEventListener('pointerup', endDrag);
+  canvas.addEventListener('pointercancel', endDrag);
+
+  placeAll();
+  if (typeof ResizeObserver !== 'undefined') {
+    const watcher = new ResizeObserver(() => {
+      if (drag) return;
+      placeAll();
+    });
+    watcher.observe(canvas);
+  }
+}
+
+mountOfficeWindows();
+if (
+  !isBoardBack() ||
+  document.body.classList.contains('is-office-pane') ||
+  document.body.classList.contains('is-dark-open') ||
+  document.body.classList.contains('is-student-open') ||
+  document.querySelector('#oos-manager')?.hidden === false
+) {
+  document.body.classList.remove('is-board-pending');
 }
 paintBoard();
+loadBoardTrips();
+if (isBoardBack()) loadRoutefinder();
+syncSubstitutionsIfDue();
 loadBusZones();
 loadPowerEvents();
 loadInspections();
-setInterval(() => {
-  paintBoard();
-  loadBusZones();
-}, 30 * 1000);
+let zoneTimer = 0;
+let zoneWatch = false;
+function scheduleZonePoll() {
+  const watch = absenceNeedsCloseWatch();
+  if (zoneTimer && watch === zoneWatch) return;
+  const closingIn = watch && !zoneWatch;
+  zoneWatch = watch;
+  window.clearInterval(zoneTimer);
+  zoneTimer = window.setInterval(() => {
+    paintBoard();
+    loadBusZones(zoneWatch);
+    scheduleZonePoll();
+  }, watch ? 5_000 : 30_000);
+  if (closingIn) loadBusZones(true);
+}
+scheduleZonePoll();
 setInterval(loadPowerEvents, 60 * 1000);
-setInterval(loadInspections, 60 * 1000);
+setInterval(loadInspections, 5 * 60 * 1000);
+setInterval(loadBoardTrips, 5 * 60 * 1000);
 setInterval(() => {
+  paintClock();
   refreshDarkBus();
   refreshStudentCheck();
+  syncSubstitutionsIfDue();
+  releaseDueAbsenceTexts();
+  scheduleZonePoll();
 }, 1000);

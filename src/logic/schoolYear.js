@@ -3,7 +3,7 @@
 // No saved year means the built-in Bellingham Public Schools 2026–2027 year.
 
 import { BELLINGHAM_2026_2027_INPUT } from '../../employee-tracker/src/bellinghamCalendar2026.js';
-import { EARLY_RELEASE_EXTRA_DATES } from './earlyRelease.js';
+import { EARLY_RELEASE_EXTRA_DAYS } from './earlyRelease.js';
 import { defaultCoverageWindow, generateSchoolYearCalendar } from './schoolCalendarGenerate.js';
 
 const LABEL_MAX = 80;
@@ -137,7 +137,8 @@ function yearLabel(startYear, endYear) {
 }
 
 // The Bellingham Public Schools year shipped with the app.
-// Early dismissal is every Thursday that school is in session, plus June 11, 2027.
+// Early dismissal is every Thursday that school is in session, the day before
+// Thanksgiving, and June 11, 2027.
 export function builtinSchoolYear() {
   const year = normalizeSchoolYear({
     school_year: BELLINGHAM_2026_2027_INPUT.school_year,
@@ -146,7 +147,7 @@ export function builtinSchoolYear() {
     holidays: BELLINGHAM_2026_2027_INPUT.holidays,
     breaks: BELLINGHAM_2026_2027_INPUT.breaks,
     no_school: [],
-    early_release: EARLY_RELEASE_EXTRA_DATES.map((date) => ({ date, label: '' })),
+    early_release: EARLY_RELEASE_EXTRA_DAYS.map((day) => ({ date: day.date, label: day.label })),
     early_release_thursdays: true,
   });
   if (!year) throw new Error('The built-in school year is unreadable.');
@@ -640,6 +641,14 @@ export function earlyReleaseRulesForState(state) {
     thursdays: year.early_release_thursdays,
     dates: year.early_release.map((item) => item.date),
   };
+}
+
+// True when the school-year calendar paints this day as early release.
+// Dark Bus and the PM clock-in follow these same days.
+export function isOfficeEarlyReleaseDate(state, date) {
+  const iso = String(date ?? '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return false;
+  return schoolYearMarks(savedSchoolYear(state)).early.includes(iso);
 }
 
 // Full civil-day calendar for an imported year.

@@ -16,6 +16,11 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Permanent+Marker&display=swap" rel="stylesheet" />
+    <style>
+      body.is-booting {
+        visibility: hidden;
+      }
+    </style>
     <link rel="stylesheet" href="./styles.css" />
     <link rel="stylesheet" href="./office.css" />
   </head>
@@ -83,7 +88,7 @@
             </svg>
             <span class="brand">Clocking</span>
           </button>
-          <button type="button" class="brand-block app-launch app-launch-board" id="the-board-tab" title="Staff display for buses out of service, absent students, and drivers who are clear. Dark Bus Alert pops up when a bus has not powered on. Student Check Alert pops up when a bus is back from a school without a Student Check.">
+          <button type="button" class="brand-block app-launch app-launch-board" id="the-board-tab" title="Dispatch Dash. Mark absent students, notes, and buses out of service, then show the driver view on another screen.">
             <svg class="brand-mark" viewBox="0 0 21 21" shape-rendering="crispEdges" aria-hidden="true">
               <g class="px-board-shadow">
                 <rect x="4" y="2" width="14" height="18" />
@@ -102,7 +107,7 @@
               <rect class="px-board-clear" x="12" y="7" width="2" height="6" />
               <rect class="px-board-hot" x="14" y="3" width="1" height="1" />
             </svg>
-            <span class="brand">The Board</span>
+            <span class="brand">Dispatch Dash</span>
           </button>
           <button type="button" class="brand-block app-launch app-launch-genie" id="timecard-genie-tab" title="Photograph paper timecards, then build the constructed cards and the monthly time summary.">
             <svg class="brand-mark" viewBox="0 0 21 21" shape-rendering="crispEdges" aria-hidden="true">
@@ -1451,6 +1456,8 @@
             <h1 class="panel-title">Clocking</h1>
             <p class="lead">
               Start Timeclock opens the driver screen on this tablet or laptop and keeps it there.
+              Show driver screen on external monitor opens it on a second display and leaves this window free.
+              Show driver screen in new tab opens it in another browser tab.
               Clock records opens the name list so you can add, change, or remove a clock in or clock out, and print paper records.
             </p>
           </div>
@@ -1463,6 +1470,26 @@
                 </svg>
                 Start Timeclock
               </button>
+              <button type="button" class="secondary timeclock-driver-launch" id="start-timeclock-external">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="2" y="3" width="20" height="14" rx="2" />
+                  <path d="M8 21h8" />
+                  <path d="M12 17v4" />
+                </svg>
+                Show driver screen on external monitor
+              </button>
+              <button type="button" class="secondary timeclock-driver-launch" id="start-timeclock-tab">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M14 4h6v6" />
+                  <path d="M20 4 10 14" />
+                  <rect x="4" y="8" width="12" height="12" rx="2" />
+                </svg>
+                Show driver screen in new tab
+              </button>
+              <p id="timeclock-launch-status" class="status" role="status" hidden></p>
+              <div id="timeclock-launch-choices" class="timeclock-screen-choices" hidden>
+                <div id="timeclock-launch-list" class="timeclock-screen-list"></div>
+              </div>
               <button type="button" class="secondary drivers-launch" id="open-clock-records">
                 <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
                   <circle cx="12" cy="12" r="8" />
@@ -1714,8 +1741,8 @@
                 </label>
                 <label>
                   <input data-contract-hours-rounding type="radio" name="contract-hours-mode" value="round" />
-                  <span>Rounding</span>
-                </label>
+                <span>Rounding</span>
+              </label>
               </div>
               <div class="contract-hours-ranges" data-contract-hours-ranges>
                 <h3 class="contract-snap-bands-title">Date ranges</h3>
@@ -2884,7 +2911,7 @@
               <thead>
                 <tr>
                   <th scope="col" title="Route number.">Route</th>
-                  <th scope="col" title="Driver on the route for the change date, with the date they were awarded the route.">Driver</th>
+                  <th scope="col" title="Driver on the route for the change date. Change History opens that route in Time Changes.">Driver</th>
                   <th scope="col" title="Suggested contracted AM, Midday, and PM clock times.">New Contract Hours</th>
                   <th scope="col" title="Suggested or accepted effective date for these contracted hours.">Effective</th>
                   <th

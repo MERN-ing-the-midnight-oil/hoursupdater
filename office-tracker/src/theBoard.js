@@ -1,5 +1,6 @@
-import { lastSchoolForSegment, schoolDestinationLabel } from '../../src/logic/earlyRelease.js';
+import { lastSchoolForSegment, schoolDestinationLabel, schoolsForSegment } from '../../src/logic/earlyRelease.js';
 import { parseClockTime } from '../../src/logic/timeUtils.js';
+import { operatingTripPieces, routeIdentity } from './routefinderStudents.js';
 
 // A run is one route piece the yard is watching:
 // { route, bus, run, clockIn, clockOut, poweredOnAt, note }
@@ -8,6 +9,47 @@ import { parseClockTime } from '../../src/logic/timeUtils.js';
 
 export function minutesNow(date = new Date()) {
   return date.getHours() * 60 + date.getMinutes();
+}
+
+// Out of Service asks Routefinder every ten minutes, and every minute during
+// the ten minutes before a route segment's clock-in.
+export const SUBSTITUTION_SYNC_QUIET_MS = 10 * 60 * 1000;
+export const SUBSTITUTION_SYNC_LEAD_MS = 60 * 1000;
+export const SUBSTITUTION_SYNC_LEAD_MINUTES = 10;
+
+export function routeSegmentStartMinutes(runs) {
+  const seen = new Set();
+  const starts = [];
+  for (const run of runs || []) {
+    if (!clean(run?.route)) continue;
+    const start = minutesOf(run?.clockIn);
+    if (start == null || seen.has(start)) continue;
+    seen.add(start);
+    starts.push(start);
+  }
+  return starts;
+}
+
+export function substitutionSyncDue({
+  now = new Date(),
+  lastCheckAt = null,
+  starts = [],
+  quietMs = SUBSTITUTION_SYNC_QUIET_MS,
+  leadMs = SUBSTITUTION_SYNC_LEAD_MS,
+  leadMinutes = SUBSTITUTION_SYNC_LEAD_MINUTES,
+} = {}) {
+  const nowMs = now instanceof Date ? now.getTime() : NaN;
+  if (!Number.isFinite(nowMs)) return false;
+  const lastMs = lastCheckAt instanceof Date ? lastCheckAt.getTime() : NaN;
+  if (!Number.isFinite(lastMs)) return true;
+  const elapsed = nowMs - lastMs;
+  if (elapsed < leadMs) return false;
+  const nowMinute = minutesNow(now);
+  const inLead = (starts || []).some((start) => {
+    const delta = start - nowMinute;
+    return delta > 0 && delta <= leadMinutes;
+  });
+  return inLead || elapsed >= quietMs;
 }
 
 export function boardDate(date = new Date()) {
@@ -59,16 +101,41 @@ function escapeHtml(value) {
     .replace(/"/g, '&quot;');
 }
 
+// How far an alarm flash reaches. Sound is separate, so a pill can flash with no noise.
+// off: nothing flashes. buttons: the route buttons inside the alert.
+// pills: those buttons, and the alert pill on The Board. screen: the whole screen too.
+export const FLASH_LEVELS = Object.freeze(['off', 'buttons', 'pills', 'screen']);
+
+export function normalizeFlashLevel(value, fallback = 'screen') {
+  // Older saves stored a checkbox. Off meant no screen wash; the route buttons still flashed.
+  if (value === false) return 'buttons';
+  if (value === 'off') return 'off';
+  if (value === true || value === 'screen') return 'screen';
+  if (value === 'buttons' || value === 'pills') return value;
+  return fallback;
+}
+
+// A higher level includes the lower ones. Screen flashes the pills and the route buttons too.
+export function flashReaches(level, reach) {
+  const rank = { off: 0, buttons: 1, pills: 2, screen: 3 };
+  const need = { buttons: 1, pills: 2, screen: 3 };
+  return (rank[normalizeFlashLevel(level, 'off')] || 0) >= (need[reach] || 0);
+}
+
 // Dark Bus Alert waits this long after clock-in before a missing Power On pops up.
 // Sound is on so a wall display is heard, not only seen.
 export const DEFAULT_DARK_BUS_ALERT = Object.freeze({
   graceMinutes: 5,
   sound: true,
-  flash: true,
+  flash: 'screen',
   cover: true,
-  // The open Dark Bus screen follows the clock from AM to MID, then MID to PM.
+  // A regular day follows the clock from AM to MID, then MID to PM.
   midAt: '09:30',
   pmAt: '13:00',
+  // An early release day stays on AM until the first afternoon run.
+  // A blank midday time follows the midday trips that run that day.
+  earlyMidAt: '',
+  earlyPmAt: '11:00',
   // A short list of Power On times paired with that run's clock-in.
   activityLog: false,
 });
@@ -78,29 +145,27 @@ export const DEFAULT_DARK_BUS_ALERT = Object.freeze({
 export const DEFAULT_STUDENT_CHECK_ALERT = Object.freeze({
   graceMinutes: 10,
   sound: true,
-  flash: true,
+  flash: 'screen',
   cover: true,
 });
 
-// A return counts as Back Early when the bus reached the yard more than this
-// many minutes before that run's clock-out.
-export const DEFAULT_EARLY_MINUTES = 15;
-
-export function normalizeEarlyMinutes(saved) {
-  if (saved == null || saved === '') return DEFAULT_EARLY_MINUTES;
-  const raw = typeof saved === 'object' ? saved.minutes : saved;
-  if (raw == null || raw === '') return DEFAULT_EARLY_MINUTES;
-  const minutes = Number(raw);
-  if (!Number.isFinite(minutes)) return DEFAULT_EARLY_MINUTES;
-  return Math.min(180, Math.max(0, Math.round(minutes)));
+function clockText(minutes) {
+  const hour = Math.floor(minutes / 60);
+  const minute = minutes % 60;
+  return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
 }
 
 function savedClock(value, fallback) {
   const minutes = minutesOf(value);
   if (minutes == null) return fallback;
-  const hour = Math.floor(minutes / 60);
-  const minute = minutes % 60;
-  return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+  return clockText(minutes);
+}
+
+function optionalClock(value) {
+  if (value == null || String(value).trim() === '') return '';
+  const minutes = minutesOf(value);
+  if (minutes == null) return '';
+  return clockText(minutes);
 }
 
 export function normalizeDarkBusAlert(saved) {
@@ -111,10 +176,12 @@ export function normalizeDarkBusAlert(saved) {
   return {
     graceMinutes,
     sound: saved?.sound == null ? DEFAULT_DARK_BUS_ALERT.sound : Boolean(saved.sound),
-    flash: saved?.flash == null ? DEFAULT_DARK_BUS_ALERT.flash : Boolean(saved.flash),
+    flash: saved?.flash == null ? DEFAULT_DARK_BUS_ALERT.flash : normalizeFlashLevel(saved.flash),
     cover: saved?.cover == null ? DEFAULT_DARK_BUS_ALERT.cover : Boolean(saved.cover),
     midAt: savedClock(saved?.midAt, DEFAULT_DARK_BUS_ALERT.midAt),
     pmAt: savedClock(saved?.pmAt, DEFAULT_DARK_BUS_ALERT.pmAt),
+    earlyMidAt: optionalClock(saved?.earlyMidAt),
+    earlyPmAt: savedClock(saved?.earlyPmAt, DEFAULT_DARK_BUS_ALERT.earlyPmAt),
     activityLog: saved?.activityLog == null ? DEFAULT_DARK_BUS_ALERT.activityLog : Boolean(saved.activityLog),
   };
 }
@@ -127,15 +194,58 @@ export function normalizeStudentCheckAlert(saved) {
   return {
     graceMinutes,
     sound: saved?.sound == null ? DEFAULT_STUDENT_CHECK_ALERT.sound : Boolean(saved.sound),
-    flash: saved?.flash == null ? DEFAULT_STUDENT_CHECK_ALERT.flash : Boolean(saved.flash),
+    flash: saved?.flash == null ? DEFAULT_STUDENT_CHECK_ALERT.flash : normalizeFlashLevel(saved.flash),
     cover: saved?.cover == null ? DEFAULT_STUDENT_CHECK_ALERT.cover : Boolean(saved.cover),
   };
 }
 
 const DARK_BUS_RUNS = ['AM', 'MID', 'PM'];
 
+// On an early release day the screen stays on AM until the afternoon,
+// unless a midday trip runs and opens the MID tab first.
+export const DEFAULT_EARLY_RELEASE_PM = DEFAULT_DARK_BUS_ALERT.earlyPmAt;
+
+// The screen follows the runs that are actually out. A saved midday time
+// still opens the tab, and it cannot open later than a real midday run.
+export function earlyReleaseScreenFromRuns(settings, runs) {
+  const base = { ...settings, earlyRelease: true };
+  const earliest = (portion) => {
+    let best = null;
+    for (const run of runs || []) {
+      if (clean(run?.run).toUpperCase() !== portion) continue;
+      const minutes = minutesOf(run?.clockIn);
+      if (minutes == null) continue;
+      if (best == null || minutes < best) best = minutes;
+    }
+    return best;
+  };
+  const midAt = earliest('MID');
+  const pmAt = earliest('PM');
+  const savedMid = minutesOf(settings?.earlyMidAt);
+  const midChoices = [savedMid, midAt].filter((value) => value != null);
+  const pmMinutes = pmAt ?? minutesOf(settings?.earlyPmAt) ?? minutesOf(DEFAULT_EARLY_RELEASE_PM);
+  if (midChoices.length) {
+    const chosen = Math.min(...midChoices);
+    if (chosen < pmMinutes) base.earlyMidAt = clockInputValue(chosen);
+  }
+  if (pmAt != null) base.earlyPmAt = clockInputValue(pmAt);
+  return base;
+}
+
+function earlyReleaseScreenTimes(settings) {
+  const pmAt = minutesOf(settings?.earlyPmAt) ?? minutesOf(DEFAULT_EARLY_RELEASE_PM);
+  const midAt = minutesOf(settings?.earlyMidAt);
+  return { midAt: midAt != null && midAt < pmAt ? midAt : null, pmAt };
+}
+
 // Which tab the Dark Bus screen shows when nobody has picked one by hand.
 export function darkBusScreen(nowMinutes, settings) {
+  if (settings?.earlyRelease) {
+    const { midAt, pmAt } = earlyReleaseScreenTimes(settings);
+    if (nowMinutes >= pmAt) return 'PM';
+    if (midAt != null && nowMinutes >= midAt) return 'MID';
+    return 'AM';
+  }
   const mid = minutesOf(settings?.midAt);
   const pm = minutesOf(settings?.pmAt);
   const midAt = mid == null ? minutesOf(DEFAULT_DARK_BUS_ALERT.midAt) : mid;
@@ -146,15 +256,24 @@ export function darkBusScreen(nowMinutes, settings) {
 }
 
 export function darkBusSwitchNote(tab, scheduled, settings) {
-  const mid = formatBoardClock(minutesOf(settings?.midAt) ?? minutesOf(DEFAULT_DARK_BUS_ALERT.midAt));
-  const pm = formatBoardClock(minutesOf(settings?.pmAt) ?? minutesOf(DEFAULT_DARK_BUS_ALERT.pmAt));
   const shown = clean(tab).toUpperCase() || scheduled;
   if (settings?.earlyRelease) {
-    if (shown !== scheduled) {
-      return `Showing ${shown}. Early release day. The clock takes over again at the next switch. PM starts at ${pm}. Midday routes are not watched.`;
+    const { midAt, pmAt } = earlyReleaseScreenTimes(settings);
+    const pm = formatBoardClock(pmAt);
+    if (midAt == null) {
+      if (shown !== scheduled) {
+        return `Showing ${shown}. Early release day. The clock takes over again at the next switch. PM starts at ${pm}. Midday routes are not watched.`;
+      }
+      return `Early release day. AM until ${pm}, then PM. Midday routes are not watched.`;
     }
-    return `Early release day. AM until ${pm}, then PM. Midday routes are not watched.`;
+    const mid = formatBoardClock(midAt);
+    if (shown !== scheduled) {
+      return `Showing ${shown}. Early release day. The clock takes over again at the next switch. MID starts at ${mid}. PM starts at ${pm}.`;
+    }
+    return `Early release day. AM until ${mid}. MID until ${pm}.`;
   }
+  const mid = formatBoardClock(minutesOf(settings?.midAt) ?? minutesOf(DEFAULT_DARK_BUS_ALERT.midAt));
+  const pm = formatBoardClock(minutesOf(settings?.pmAt) ?? minutesOf(DEFAULT_DARK_BUS_ALERT.pmAt));
   if (shown !== scheduled) {
     return `Showing ${shown}. The clock takes over again at the next switch. MID starts at ${mid}. PM starts at ${pm}.`;
   }
@@ -184,22 +303,90 @@ export function countsAsStudentCheck(inspection) {
   return Boolean(inspection?.verified) && isStudentCheckConfig(inspection?.label || inspection?.config);
 }
 
-// Afternoon alerts on an early release day use that route's posted clock-in.
-// Morning clocks stay. Midday runs are left out: most of them do not go out.
-export function earlyReleaseWatch(runs, clocksByRoute) {
+// A posted clock-in is the pre-trip time. It belongs on the first afternoon
+// trip when that trip leaves soon after, not on a later trip the same day.
+const EARLY_CLOCK_LEAD = 90;
+
+function postedAheadOf(poster, tripStart) {
+  const posted = minutesOf(poster);
+  const trip = minutesOf(tripStart);
+  if (posted == null || trip == null) return '';
+  if (posted > trip || trip - posted > EARLY_CLOCK_LEAD) return '';
+  return clockInputValue(posted);
+}
+
+// Afternoon alerts on an early release day use that route's posted clock-in
+// for the first afternoon trip. Morning clocks stay. Midday stays when that
+// trip runs today, at the time Routefinder gives it.
+export function earlyReleaseWatch(runs, clocksByRoute, options = {}) {
   const clocks = new Map();
   const source = clocksByRoute instanceof Map ? clocksByRoute.entries() : Object.entries(clocksByRoute || {});
   for (const [key, value] of source) clocks.set(clean(key).toLowerCase(), value);
+  const list = runs || [];
+  const haveTrips = Array.isArray(options.trips) && options.trips.length > 0;
+  if (!haveTrips) {
+    const next = [];
+    for (const run of list) {
+      const piece = clean(run?.run).toUpperCase();
+      if (piece === 'MID') continue;
+      if (piece !== 'PM') {
+        next.push(run);
+        continue;
+      }
+      const clockIn = clockInputValue(clocks.get(clean(run?.route).toLowerCase()));
+      next.push(clockIn ? { ...run, clockIn } : run);
+    }
+    return { runs: next };
+  }
+  const byKey = new Map();
+  for (const piece of operatingTripPieces(options.trips, { date: options.date, earlyRelease: true })) {
+    const key = `${routeIdentity(piece.route)}|${piece.portion}`;
+    const group = byKey.get(key) || [];
+    group.push(piece);
+    byKey.set(key, group);
+  }
   const next = [];
-  for (const run of runs || []) {
-    const piece = clean(run?.run).toUpperCase();
-    if (piece === 'MID') continue;
-    if (piece !== 'PM') {
+  const seen = new Set();
+  for (const run of list) {
+    const portion = clean(run?.run).toUpperCase();
+    if (portion !== 'MID' && portion !== 'PM') {
       next.push(run);
       continue;
     }
-    const clockIn = clockInputValue(clocks.get(clean(run?.route).toLowerCase()));
-    next.push(clockIn ? { ...run, clockIn } : run);
+    const key = `${routeIdentity(run?.route)}|${portion}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const operating = byKey.get(key) || [];
+    if (portion === 'MID') {
+      for (const piece of operating) {
+        next.push({ ...run, run: 'MID', clockIn: piece.clockIn, clockOut: piece.clockOut || run.clockOut });
+      }
+      continue;
+    }
+    if (!operating.length) {
+      const clockIn = clockInputValue(clocks.get(clean(run?.route).toLowerCase()));
+      next.push(clockIn ? { ...run, clockIn } : run);
+      continue;
+    }
+    const poster = clocks.get(clean(run?.route).toLowerCase());
+    operating.forEach((piece, index) => {
+      const posted = index === 0 ? postedAheadOf(poster, piece.clockIn) : '';
+      next.push({
+        ...run,
+        run: 'PM',
+        clockIn: posted || piece.clockIn,
+        clockOut: piece.clockOut || run.clockOut,
+      });
+    });
+  }
+  for (const [key, operating] of byKey) {
+    if (!key.endsWith('|MID') || seen.has(key)) continue;
+    const id = key.slice(0, -'|MID'.length);
+    const carrier = list.find((run) => routeIdentity(run?.route) === id);
+    if (!carrier) continue;
+    for (const piece of operating) {
+      next.push({ ...carrier, run: 'MID', clockIn: piece.clockIn, clockOut: piece.clockOut || carrier.clockOut });
+    }
   }
   return { runs: next };
 }
@@ -484,6 +671,21 @@ export function busesStarted(runs, nowMinutes) {
   for (const run of runs || []) {
     const clockIn = minutesOf(run?.clockIn);
     if (clockIn == null || nowMinutes < clockIn) continue;
+    const bus = busKey(run?.bus);
+    if (bus) buses.add(bus);
+  }
+  return [...buses];
+}
+
+// A bus is asked for Power On only while a started run still has none recorded.
+// The spare is asked instead of the usual bus. A later run asks again at its clock-in.
+export function busesAwaitingPower(runs, outOfService, remembered, nowMinutes, date = '') {
+  const covered = withRememberedPowerOns(watchOutOfService(runs, outOfService, {}, date), remembered, date);
+  const buses = new Set();
+  for (const run of covered) {
+    const clockIn = minutesOf(run?.clockIn);
+    if (clockIn == null || !Number.isInteger(nowMinutes) || nowMinutes < clockIn) continue;
+    if (minutesOf(run?.poweredOnAt) != null) continue;
     const bus = busKey(run?.bus);
     if (bus) buses.add(bus);
   }
@@ -878,8 +1080,13 @@ export function studentCheckDepartures(runs, nowMinutes, zones = [], already = [
   return [...seen].sort();
 }
 
-// The first minute a visited run is back in Transportation.
-// The return still counts after clock-out, because the check is owed to the yard.
+// The minute a visited run is back in Transportation, after that reading has held.
+// One poll is not a return: a bad reading would mark the whole fleet back at
+// that same minute and the time would stick after the buses left. A named stop
+// outside the yard clears it. The check is still owed after clock-out.
+const STUDENT_RETURN_HOLD_MINUTES = 3;
+const STUDENT_RETURN_GAP_MINUTES = 10;
+
 export function studentCheckYardReturns(runs, nowMinutes, zones = [], schoolKeys = [], already = []) {
   const zoneByBus = zonesByBus(zones);
   const schools = new Set((schoolKeys || []).map((key) => String(key || '').toLowerCase()).filter(Boolean));
@@ -888,19 +1095,34 @@ export function studentCheckYardReturns(runs, nowMinutes, zones = [], schoolKeys
     const key = String(item?.key || '').toLowerCase();
     const at = Number(item?.at);
     if (!key || !Number.isFinite(at)) continue;
-    seen.set(key, at);
+    seen.set(key, { at, firm: item?.firm === true });
   }
   for (const run of runs || []) {
     const clockIn = minutesOf(run?.clockIn);
     if (!studentRunPiece(run) || !busKey(run?.bus) || clockIn == null || nowMinutes < clockIn) continue;
     const key = yardDepartureKey(run);
-    if (seen.has(key) || !schools.has(key)) continue;
+    if (!schools.has(key)) continue;
     const zone = zoneByBus.get(busKey(run?.bus));
+    if (clean(zone) && !isYardZone(zone)) {
+      seen.delete(key);
+      continue;
+    }
     if (!(Boolean(run?.inYard) || isYardZone(zone))) continue;
-    seen.set(key, nowMinutes);
+    const prev = seen.get(key);
+    if (!prev) {
+      seen.set(key, { at: nowMinutes, firm: false });
+      continue;
+    }
+    if (prev.firm) continue;
+    const waited = nowMinutes - prev.at;
+    if (waited > STUDENT_RETURN_GAP_MINUTES) {
+      seen.set(key, { at: nowMinutes, firm: false });
+      continue;
+    }
+    if (waited >= STUDENT_RETURN_HOLD_MINUTES) seen.set(key, { at: prev.at, firm: true });
   }
   return [...seen.entries()]
-    .map(([key, at]) => ({ key, at }))
+    .map(([key, item]) => ({ key, at: item.at, firm: item.firm }))
     .sort((a, b) => a.key.localeCompare(b.key) || a.at - b.at);
 }
 
@@ -945,10 +1167,13 @@ function studentCheckContext(context = {}) {
   for (const item of context.returns || []) {
     const key = String(item?.key || '').toLowerCase();
     const at = Number(item?.at);
-    if (key && Number.isFinite(at)) returns.set(key, at);
+    // A yard reading is only a return after it has held. A saved minute from
+    // one poll does not count, which drops a fleet-wide false stamp.
+    if (key && Number.isFinite(at) && item?.firm === true) returns.set(key, at);
   }
   const checks = context.checks instanceof Map ? context.checks : new Map();
-  return { visits, departures, returns, checks, inspectionsKnown: context.inspectionsKnown !== false };
+  const done = new Set((context.done || []).map((key) => String(key || '')).filter(Boolean));
+  return { visits, departures, returns, checks, done, inspectionsKnown: context.inspectionsKnown !== false };
 }
 
 // A bus alerts after it leaves the yard, visits a school, comes back, and
@@ -957,7 +1182,7 @@ function studentCheckContext(context = {}) {
 // inspection does not.
 export function studentCheckAlerts(runs, nowMinutes, graceMinutes = 0, context = {}) {
   const grace = Number.isFinite(Number(graceMinutes)) ? Number(graceMinutes) : 0;
-  const { visits, departures, returns, checks, inspectionsKnown } = studentCheckContext(context);
+  const { visits, departures, returns, checks, done, inspectionsKnown } = studentCheckContext(context);
   if (!inspectionsKnown) return [];
   const alerts = [];
   for (const run of runs || []) {
@@ -969,7 +1194,7 @@ export function studentCheckAlerts(runs, nowMinutes, graceMinutes = 0, context =
     const returnedAt = returns.get(key);
     const due = returnedAt + grace;
     if (nowMinutes < due || checks.has(key)) continue;
-    alerts.push({
+    const alert = {
       bus: clean(run.bus),
       route: clean(run.route),
       run: piece,
@@ -977,14 +1202,16 @@ export function studentCheckAlerts(runs, nowMinutes, graceMinutes = 0, context =
       clockIn,
       returnedAt,
       due,
-    });
+    };
+    if (done.has(studentCheckKey(alert))) continue;
+    alerts.push(alert);
   }
   return alerts.sort((a, b) => a.returnedAt - b.returnedAt || compareRoutes(a.route, b.route));
 }
 
 export function studentCheckPills(runs, nowMinutes, graceMinutes = 0, context = {}) {
   const grace = Number.isFinite(Number(graceMinutes)) ? Number(graceMinutes) : 0;
-  const { visits, departures, returns, checks, inspectionsKnown } = studentCheckContext(context);
+  const { visits, departures, returns, checks, done, inspectionsKnown } = studentCheckContext(context);
   const quiet = new Set((context.acknowledged || []).map((key) => String(key || '')));
   return (runs || [])
     .map((run) => {
@@ -1016,12 +1243,17 @@ export function studentCheckPills(runs, nowMinutes, graceMinutes = 0, context = 
         tone,
       };
       if (pill.tone === 'dark' && quiet.has(studentCheckKey(pill))) pill.tone = 'held';
+      if ((pill.tone === 'dark' || pill.tone === 'held') && done.has(studentCheckKey(pill))) {
+        pill.tone = 'on';
+        pill.markedDone = true;
+      }
       return pill;
     })
     .filter((pill) => pill.run && pill.clockIn != null && nowMinutes >= pill.clockIn && (pill.route || pill.bus));
 }
 
 export function studentCheckPillFacts(pill, nowMinutes) {
+  if (pill?.markedDone) return ['Student Check done'];
   if (pill?.checkedAt != null) return [`Student Check at ${formatBoardClock(pill.checkedAt)}`];
   if (!clean(pill?.bus)) return ['No bus number'];
   if (pill?.returnedAt == null) {
@@ -1039,43 +1271,119 @@ export function studentCheckPillFacts(pill, nowMinutes) {
   return [back, 'No Student Check'];
 }
 
-export function studentCheckAlarmStatement(alert, graceMinutes = 0) {
-  const who = clean(alert?.route) ? `Route ${clean(alert.route)}` : clean(alert?.bus) ? `Bus ${clean(alert.bus)}` : 'A route';
-  const back = alert?.returnedAt == null ? '' : formatBoardClock(alert.returnedAt);
-  const grace = Number.isFinite(Number(graceMinutes)) ? Math.max(0, Math.round(Number(graceMinutes))) : 0;
-  const wait = grace === 1 ? '1 minute' : `${grace} minutes`;
-  return `${who}, ${back ? `back at ${back}` : 'back at the yard'}, wait ${wait}.`;
+function timedTrips(runs) {
+  return (runs || [])
+    .filter((run) => {
+      const start = minutesOf(run?.clockIn);
+      const end = minutesOf(run?.clockOut);
+      return start != null && end != null && end > start;
+    })
+    .sort((a, b) => minutesOf(a.clockIn) - minutesOf(b.clockIn) || minutesOf(a.clockOut) - minutesOf(b.clockOut));
 }
 
-// The run whose clock-out is the ordinary one right now: the run in progress,
-// otherwise the next one, otherwise the one that most recently ended.
-function ordinaryRun(runs, nowMinutes) {
-  const timed = (runs || []).filter((run) => minutesOf(run?.clockIn) != null && minutesOf(run?.clockOut) != null);
-  const active = timed.find((run) => minutesOf(run.clockIn) <= nowMinutes && nowMinutes < minutesOf(run.clockOut));
-  if (active) return active;
-  const upcoming = timed
-    .filter((run) => minutesOf(run.clockIn) > nowMinutes)
-    .sort((a, b) => minutesOf(a.clockIn) - minutesOf(b.clockIn))[0];
-  if (upcoming) return upcoming;
-  const past = timed
-    .filter((run) => minutesOf(run.clockOut) <= nowMinutes)
-    .sort((a, b) => minutesOf(b.clockOut) - minutesOf(a.clockOut))[0];
-  return past || runs[0];
+// "1 hr 5 min" is the makeup still left. A whole hour stays "1 hr".
+function formatAvailableDuration(minutes) {
+  const total = Math.max(0, Math.round(minutes));
+  const hours = Math.floor(total / 60);
+  const mins = total % 60;
+  const hourLabel = hours === 1 ? '1 hr' : `${hours} hr`;
+  const minuteLabel = mins === 1 ? '1 min' : `${mins} min`;
+  if (hours && mins) return `${hourLabel} ${minuteLabel}`;
+  if (hours) return hourLabel;
+  return minuteLabel;
 }
 
-// Drivers who are available during the run in progress.
-// "Empty" means this run is at the last school on its segment.
-// "Back Early" means the bus then reached the yard more than earlyMinutes before clock-out.
-export function availableDrivers(runs, nowMinutes, zones = [], schoolKeys = [], earlyMinutes = DEFAULT_EARLY_MINUTES, returns = []) {
+// A zone name sometimes arrives with an HTML entity already in it.
+function plainZone(value) {
+  return clean(value)
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'");
+}
+
+// The next commitment is a later route's begin time, or this piece's clock-out.
+// A morning label on an afternoon begin is left off, so 2:00 PM is not called AM.
+function availableCommitment(kind, at, run) {
+  if (at == null) return '';
+  const clock = formatBoardClock(at);
+  if (kind !== 'begin') return `Clock-out ${clock}`;
+  const piece = clean(run).toUpperCase();
+  const name = piece === 'MID' ? 'Midday' : piece === 'AM' || piece === 'PM' ? piece : '';
+  const contradicts = (name === 'AM' && at >= 12 * 60) || (name === 'PM' && at < 12 * 60);
+  if (!name || contradicts) return `Begin ${clock}`;
+  return `${name} begin ${clock}`;
+}
+
+function departureMinutes(run, nowMinutes) {
+  const bySchool = new Map();
+  for (const stop of run?.stops || []) {
+    const school = clean(stop?.school).toUpperCase();
+    const at = minutesOf(stop?.depart);
+    if (!school || at == null) continue;
+    const prev = bySchool.get(school);
+    if (prev == null) bySchool.set(school, at);
+    else if (at >= nowMinutes && (prev < nowMinutes || at < prev)) bySchool.set(school, at);
+    else if (prev < nowMinutes && at > prev) bySchool.set(school, at);
+  }
+  return bySchool;
+}
+
+function schoolIndexForZone(zone, codes) {
+  const name = clean(zone)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+  if (!name || isYardZone(zone)) return -1;
+  let found = -1;
+  for (let index = 0; index < codes.length; index += 1) {
+    const label = schoolZoneLabel(codes[index]);
+    if (!label) continue;
+    const school = label.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    if (name === school || name.startsWith(`${school} `)) found = index;
+  }
+  return found;
+}
+
+// The school this driver still has to leave, and the minute the bus departs it.
+// At an earlier school, that is the next code on this run.
+// At the last school, that school remains until its departure, or while the bus is still there.
+export function nextSchoolStop(run, zone, nowMinutes) {
+  const codes = schoolsForSegment(run?.note, run?.run);
+  if (!codes.length) return null;
+  const departures = departureMinutes(run, nowMinutes);
+  const at = schoolIndexForZone(zone, codes);
+  if (at < 0) {
+    for (const school of codes) {
+      const depart = departures.get(school);
+      if (depart != null && nowMinutes < depart) return { school, depart };
+    }
+    return null;
+  }
+  if (at < codes.length - 1) {
+    const school = codes[at + 1];
+    return { school, depart: departures.get(school) ?? null };
+  }
+  const depart = departures.get(codes[at]) ?? null;
+  if (depart != null && nowMinutes >= depart) return null;
+  return { school: codes[at], depart };
+}
+
+function samePortion(a, b) {
+  const piece = clean(a?.run).toUpperCase();
+  return Boolean(piece) && piece === clean(b?.run).toUpperCase();
+}
+
+// Drivers with make up time before clock-out.
+// During a route, that time starts once the last school is done and ends at
+// clock-out. Another piece of this same run that begins sooner ends it then.
+// A clocked-out run is not available. The gap until a later morning, midday,
+// or afternoon begin does not count.
+// A route that has not started yet is not listed. The most time is first.
+export function availableDrivers(runs, nowMinutes, zones = [], schoolKeys = []) {
   const zoneByBus = zonesByBus(zones);
   const schools = new Set((schoolKeys || []).map((key) => String(key || '').toLowerCase()));
-  const backAt = new Map();
-  for (const item of returns || []) {
-    const key = String(item?.key || '').toLowerCase();
-    const at = Number(item?.at);
-    if (key && Number.isFinite(at)) backAt.set(key, at);
-  }
-  const early = normalizeEarlyMinutes(earlyMinutes);
   const byRoute = new Map();
   for (const run of runs || []) {
     const route = clean(run?.route);
@@ -1087,27 +1395,61 @@ export function availableDrivers(runs, nowMinutes, zones = [], schoolKeys = [], 
   }
   const rows = [];
   for (const list of byRoute.values()) {
-    const run = ordinaryRun(list, nowMinutes);
-    const clockIn = minutesOf(run?.clockIn);
-    const clockOut = minutesOf(run?.clockOut);
-    const during = clockIn != null && clockOut != null && nowMinutes >= clockIn && nowMinutes < clockOut;
-    if (!during) continue;
-    const zone = zoneByBus.get(busKey(run?.bus));
-    const inYard = Boolean(run?.inYard) || isYardZone(zone);
-    const atLastSchool = schools.has(yardDepartureKey(run)) || isLastSchoolZone(zone, run);
-    if (!atLastSchool) continue;
-    const arrived = backAt.has(yardDepartureKey(run)) ? backAt.get(yardDepartureKey(run)) : nowMinutes;
-    const status = inYard && clockOut - arrived > early ? 'Back Early' : inYard ? '' : 'Empty';
-    if (!status) continue;
+    const trips = timedTrips(list);
+    if (!trips.length) continue;
+    const active = [...trips].reverse().find((trip) => runIsDuring(trip, nowMinutes));
+    const upcoming = trips.find((trip) => {
+      const begin = minutesOf(trip.clockIn);
+      return begin != null && begin > nowMinutes;
+    });
+    const finished = [...trips].reverse().find((trip) => {
+      const end = minutesOf(trip.clockOut);
+      return end != null && end <= nowMinutes;
+    });
+    let source = null;
+    let located = null;
+    let until = null;
+    let kind = '';
+    let commitmentRun = null;
+    if (active) {
+      const clockOut = minutesOf(active.clockOut);
+      const zone = zoneByBus.get(busKey(active?.bus));
+      const atLastSchool = isLastSchoolZone(zone, active) || schools.has(yardDepartureKey(active));
+      if (!atLastSchool || clockOut == null) continue;
+      const nextPiece = upcoming && samePortion(active, upcoming) ? upcoming : null;
+      const nextBegin = nextPiece ? minutesOf(nextPiece.clockIn) : null;
+      if (nextBegin != null && nextBegin < clockOut) {
+        until = nextBegin;
+        kind = 'begin';
+        commitmentRun = nextPiece;
+      } else {
+        until = clockOut;
+        kind = 'clock-out';
+      }
+      source = active;
+      located = active;
+    } else if (finished && upcoming && samePortion(finished, upcoming)) {
+      until = minutesOf(upcoming.clockIn);
+      kind = 'begin';
+      commitmentRun = upcoming;
+      source = finished;
+      located = finished;
+    }
+    if (!source || until == null || until <= nowMinutes) continue;
+    const minutes = until - nowMinutes;
+    const zone = zoneByBus.get(busKey(located?.bus)) || '';
     rows.push({
-      route: clean(run.route),
-      driver: clean(run.driver) || 'OPEN',
-      bus: clean(run.bus),
-      clockOut,
-      status,
+      route: clean(source.route),
+      driver: clean(source.driver) || 'OPEN',
+      bus: clean(located?.bus),
+      location: plainZone(zone),
+      minutes,
+      timeAvailable: formatAvailableDuration(minutes),
+      commitment: availableCommitment(kind, until, commitmentRun?.run),
+      until,
     });
   }
-  return rows.sort((a, b) => a.route.localeCompare(b.route, undefined, { numeric: true }));
+  return rows.sort((a, b) => b.minutes - a.minutes || compareRoutes(a.route, b.route));
 }
 
 export function lookupStudents(roster, query) {
@@ -1185,6 +1527,40 @@ export function normalizeAbsenceWhen(value) {
   return absenceWhenValue(value);
 }
 
+const NOTE_WHEN = ['AM', 'MID', 'PM', 'OTHER'];
+
+// A route note can name AM, PM, mid day, or Other. Other is not a route segment.
+export function noteWhenParts(value) {
+  const found = [];
+  const take = (token) => {
+    if (token === 'am' || token === 'morning') found.push('AM');
+    else if (token === 'pm' || token === 'afternoon') found.push('PM');
+    else if (token === 'mid' || token === 'midday') found.push('MID');
+    else if (token === 'both') found.push('AM', 'PM');
+    else if (token === 'all') found.push('AM', 'MID', 'PM');
+    else if (token === 'other') found.push('OTHER');
+  };
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      for (const part of noteWhenParts(item)) {
+        if (!found.includes(part)) found.push(part);
+      }
+    }
+  } else {
+    const text = clean(value).toLowerCase();
+    if (text) {
+      for (const token of text.split(/[^a-z]+/)) take(token);
+    }
+  }
+  return NOTE_WHEN.filter((part) => found.includes(part));
+}
+
+export function noteWhenValue(value) {
+  const parts = noteWhenParts(value);
+  if (parts.length === 2 && parts[0] === 'AM' && parts[1] === 'PM') return 'BOTH';
+  return parts.join(',');
+}
+
 function portionLabel(portion) {
   return portion === 'MID' ? 'mid day' : portion;
 }
@@ -1256,11 +1632,11 @@ function sameAbsencePerson(item, name, route, kind) {
   );
 }
 
-export function postAbsenceDays(absences, { name, route, dates, when, days, kind }) {
+export function postAbsenceDays(absences, { name, route, dates, when, days, kind, addedAt, now }) {
   const plan = absenceDayPlan(dates, when, days);
   if (!plan.length) throw new Error('Choose at least one day.');
   return plan.reduce(
-    (list, item) => postAbsence(list, { name, route, date: item.date, when: item.when, kind }),
+    (list, item) => postAbsence(list, { name, route, date: item.date, when: item.when, kind, addedAt, now }),
     absences || []
   );
 }
@@ -1301,18 +1677,260 @@ export function replaceAbsenceSchedule(absences, { name, route, dates, when, day
   return postAbsenceDays(kept, { name, route, days: plan, kind: kind ?? previousKind });
 }
 
-export function postAbsence(absences, { name, route, date, when, kind }) {
+// A call this close to clock-in, or after the driver has started, needs a radio.
+export const RADIO_LEAD_MINUTES = 5;
+
+function isoStamp(value) {
+  if (value instanceof Date && !Number.isNaN(value.getTime())) return value.toISOString();
+  const parsed = Date.parse(value || '');
+  if (Number.isFinite(parsed)) return new Date(parsed).toISOString();
+  return '';
+}
+
+function shiftClockMap(clocks) {
+  const out = { AM: null, MID: null, PM: null };
+  if (Array.isArray(clocks)) {
+    for (const run of clocks) {
+      const part = absencePortions(run?.run)[0];
+      if (part) out[part] = run?.clockIn ?? run?.clock_in;
+    }
+    return out;
+  }
+  if (clocks && typeof clocks === 'object') {
+    for (const part of ABSENCE_PERIODS) out[part] = clocks[part];
+  }
+  return out;
+}
+
+// Late when the absence was posted on that day, at or after five minutes before
+// a shift it covers. A call from an earlier day is in time. No clock means it
+// cannot be called late.
+export function absenceNeedsRadio(item, clocks, { leadMinutes = RADIO_LEAD_MINUTES } = {}) {
+  if (absenceKind(item?.kind) === 'note') return false;
+  const stamp = Date.parse(item?.addedAt || '');
+  if (!Number.isFinite(stamp)) return false;
+  const added = new Date(stamp);
+  const day = boardDate(added);
+  const on = absenceDay(item?.date);
+  if (!on || day < on) return false;
+  const addedMinute = day > on ? 24 * 60 : added.getHours() * 60 + added.getMinutes();
+  const lead = Number.isFinite(Number(leadMinutes)) ? Number(leadMinutes) : RADIO_LEAD_MINUTES;
+  const starts = absencePortions(item?.when)
+    .map((part) => minutesOf(shiftClockMap(clocks)[part]))
+    .filter((start) => start != null);
+  return starts.some((start) => addedMinute >= start - lead);
+}
+
+export function setAbsenceNotice(absences, id, kind, checked, at = new Date()) {
+  const field = kind === 'radio' ? 'radioAt' : 'toldAt';
+  const stamp = isoStamp(at) || new Date().toISOString();
+  return (absences || []).map((item) => {
+    if (item?.id !== id || absenceKind(item?.kind) === 'note') return item;
+    const next = { ...item };
+    if (checked) next[field] = stamp;
+    else delete next[field];
+    return next;
+  });
+}
+
+// Editing a student keeps the minute they were first posted, and the checks.
+export function carryAbsenceNotices(previous, next) {
+  const prior = new Map();
+  for (const item of previous || []) {
+    if (!item?.id || absenceKind(item?.kind) === 'note') continue;
+    prior.set(item.id, item);
+  }
+  return (next || []).map((item) => {
+    const old = prior.get(item?.id);
+    if (!old || absenceKind(item?.kind) === 'note') return item;
+    const carried = { ...item };
+    if (old.addedAt) carried.addedAt = old.addedAt;
+    else delete carried.addedAt;
+    if (old.toldAt) carried.toldAt = old.toldAt;
+    else delete carried.toldAt;
+    if (old.radioAt) carried.radioAt = old.radioAt;
+    else delete carried.radioAt;
+    if (old.contactedAt) carried.contactedAt = old.contactedAt;
+    else delete carried.contactedAt;
+    if (Array.isArray(old.stopsMet) && old.stopsMet.length) carried.stopsMet = [...old.stopsMet];
+    else delete carried.stopsMet;
+    return carried;
+  });
+}
+
+// One minute before a scheduled stop, and three minutes after it.
+export const STOP_WATCH_LEAD_MINUTES = 1;
+export const STOP_CATCH_AFTER_MINUTES = 3;
+
+// The driver already has the name, or the office reached them.
+// Posted at least five minutes before every route on the absence, the check
+// is on by itself. A later post waits for the office to check the box.
+// AM, midday, and PM are one absence: one late portion keeps the box open.
+export function driverContacted(item, clocks) {
+  if (absenceKind(item?.kind) === 'note') return false;
+  if (item?.contactedAt || item?.radioAt || item?.toldAt) return true;
+  return !absenceNeedsRadio(item, clocks);
+}
+
+export function setDriverContacted(absences, id, checked, at = new Date()) {
+  const stamp = isoStamp(at) || new Date().toISOString();
+  return (absences || []).map((item) => {
+    if (item?.id !== id || absenceKind(item?.kind) === 'note') return item;
+    const next = { ...item };
+    if (checked) next.contactedAt = stamp;
+    else {
+      delete next.contactedAt;
+      delete next.radioAt;
+      delete next.toldAt;
+    }
+    return next;
+  });
+}
+
+export function markAbsenceStop(absences, id, portion) {
+  const part = absencePortions(portion)[0];
+  if (!part) return absences || [];
+  let changed = false;
+  const next = (absences || []).map((item) => {
+    if (item?.id !== id || absenceKind(item?.kind) === 'note') return item;
+    const met = (Array.isArray(item.stopsMet) ? item.stopsMet : [])
+      .map((value) => absencePortions(value)[0])
+      .filter(Boolean);
+    if (met.includes(part)) return item;
+    changed = true;
+    return { ...item, stopsMet: [...met, part] };
+  });
+  return changed ? next : absences || [];
+}
+
+function stopMinutes(stop) {
+  return minutesOf(stop?.minutes ?? stop?.time ?? stop?.depart);
+}
+
+function metPortions(item) {
+  return new Set(
+    (Array.isArray(item?.stopsMet) ? item.stopsMet : []).map((value) => absencePortions(value)[0]).filter(Boolean)
+  );
+}
+
+// The next time on this absence.
+// A morning school stop can be caught: the bus stopped there means the pickups
+// are over, and that student drops out of the call list. An afternoon or midday
+// school time is the bus about to leave school, so it orders the list and opens
+// a close watch, and the run stays a priority until its clock-out.
+export function absenceStopState(item, { nowMinutes = null, clocks, stops = [], clockOuts = {} } = {}) {
+  const empty = {
+    settled: true,
+    portion: '',
+    minutes: null,
+    until: null,
+    sort: null,
+    watch: false,
+    mark: false,
+    scheduled: false,
+  };
+  if (absenceKind(item?.kind) === 'note') return empty;
+  const met = metPortions(item);
+  const wanted = routeKey(item?.route);
+  const now = Number.isFinite(Number(nowMinutes)) ? Number(nowMinutes) : null;
+  const open = [];
+  for (const portion of absencePortions(item?.when)) {
+    if (met.has(portion)) continue;
+    const times = [
+      ...new Set(
+        (stops || [])
+          .filter((stop) => (!stop?.route || routeKey(stop.route) === wanted) && absencePortions(stop?.portion)[0] === portion)
+          .map(stopMinutes)
+          .filter((time) => time != null)
+      ),
+    ].sort((a, b) => a - b);
+    const end = minutesOf(clockOuts?.[portion]);
+    const start = minutesOf(shiftClockMap(clocks)[portion]);
+    let chosen = null;
+    let catchStop = false;
+    if (times.length && portion === 'AM') {
+      const last = times[times.length - 1];
+      chosen = times.find((time) => now == null || now < time + (time === last ? STOP_CATCH_AFTER_MINUTES : 1)) ?? null;
+      catchStop = chosen != null && chosen === last;
+    } else if (times.length) {
+      chosen = times.find((time) => now == null || now < time + 1) ?? null;
+    }
+    if (chosen != null) {
+      open.push({ portion, minutes: chosen, scheduled: true, catch: catchStop });
+      continue;
+    }
+    if (start == null && end == null) continue;
+    if (now != null && end != null && now >= end) continue;
+    if (now != null && end == null && start != null && now >= start + 120) continue;
+    if (now != null && start != null && now >= start) {
+      open.push({ portion, minutes: now, scheduled: false, catch: false });
+      continue;
+    }
+    if (start != null) open.push({ portion, minutes: start, scheduled: false, catch: false });
+  }
+  if (!open.length) return empty;
+  open.sort((a, b) => a.minutes - b.minutes || a.portion.localeCompare(b.portion));
+  const next = open[0];
+  const until = now == null ? null : next.minutes - now;
+  const sort = until == null ? next.minutes : next.scheduled ? until : Math.max(until, 0);
+  const window =
+    next.scheduled && until != null && until <= STOP_WATCH_LEAD_MINUTES && until >= -STOP_CATCH_AFTER_MINUTES;
+  return {
+    settled: false,
+    portion: next.portion,
+    minutes: next.scheduled ? next.minutes : null,
+    until: sort,
+    sort,
+    watch: Boolean(window),
+    mark: Boolean(next.catch && until != null && until <= 0 && until >= -STOP_CATCH_AFTER_MINUTES),
+    scheduled: next.scheduled,
+  };
+}
+
+export function rankAbsenceRows(absences, contextFor) {
+  return (absences || [])
+    .filter((item) => absenceKind(item?.kind) !== 'note')
+    .map((item) => {
+      const context = typeof contextFor === 'function' ? contextFor(item) || {} : {};
+      return { item, state: absenceStopState(item, context) };
+    })
+    .sort((a, b) => {
+      if (a.state.settled !== b.state.settled) return a.state.settled ? 1 : -1;
+      const aKey = a.state.sort == null ? Number.POSITIVE_INFINITY : a.state.sort;
+      const bKey = b.state.sort == null ? Number.POSITIVE_INFINITY : b.state.sort;
+      if (aKey !== bKey) return aKey - bKey;
+      return String(a.item?.name || '').localeCompare(String(b.item?.name || '')) || compareRoutes(a.item?.route, b.item?.route);
+    });
+}
+
+export function busIsStopped(speed) {
+  const value = Number(speed);
+  return Number.isFinite(value) && value <= 1;
+}
+
+export function shouldMarkAbsenceStop(state, speed) {
+  return Boolean(state?.mark && busIsStopped(speed));
+}
+
+export function postAbsence(absences, { name, route, date, when, kind, until, addedAt, now = new Date() }) {
   const student = normalizeStudentName(name);
   const routeName = clean(route);
   const day = clean(date);
   const entry = absenceKind(kind);
-  const portion = when == null || (typeof when !== 'object' && clean(when) === '') ? 'BOTH' : normalizeAbsenceWhen(when);
+  const stays = entry === 'note' && until === 'indefinitely';
+  const portion =
+    entry === 'note'
+      ? noteWhenValue(when)
+      : when == null || (typeof when !== 'object' && clean(when) === '')
+        ? 'BOTH'
+        : normalizeAbsenceWhen(when);
   if (!student || !routeName || !day) {
     throw new Error(entry === 'note' ? 'Write a note for a route.' : 'Choose a student on a route.');
   }
-  if (!portion) throw new Error('Choose AM, mid day, or PM.');
-  const id =
-    entry === 'note'
+  if (!portion) throw new Error(entry === 'note' ? 'Choose AM, PM, mid day, or other.' : 'Choose AM, mid day, or PM.');
+  const id = stays
+    ? `indefinitely|note|${student.toLowerCase()}|${routeName.toLowerCase()}`
+    : entry === 'note'
       ? `${day}|note|${student.toLowerCase()}|${routeName.toLowerCase()}`
       : `${day}|${student.toLowerCase()}|${routeName.toLowerCase()}`;
   const list = Array.isArray(absences) ? absences : [];
@@ -1320,8 +1938,258 @@ export function postAbsence(absences, { name, route, date, when, kind }) {
   const next = list.filter((item) => item.id !== id);
   const record = { id, name: existing?.name || student, route: routeName, date: day, when: portion };
   if (entry === 'note') record.kind = 'note';
+  if (stays) record.until = 'indefinitely';
+  const stamp = existing?.addedAt || isoStamp(addedAt) || (existing ? '' : isoStamp(now));
+  if (stamp) record.addedAt = stamp;
+  if (entry !== 'note') {
+    if (existing?.toldAt) record.toldAt = existing.toldAt;
+    if (existing?.radioAt) record.radioAt = existing.radioAt;
+    if (existing?.contactedAt) record.contactedAt = existing.contactedAt;
+    if (Array.isArray(existing?.stopsMet) && existing.stopsMet.length) record.stopsMet = [...existing.stopsMet];
+  }
   next.push(record);
   return next;
+}
+
+// A route note for today, for chosen calendar days, or every day from a start date on.
+export function postRouteNote(absences, { name, route, when, span = 'today', dates = [], start = '' } = {}) {
+  const mode = span === 'indefinitely' || span === 'calendar' ? span : 'today';
+  if (mode === 'indefinitely') {
+    return postAbsence(absences, { name, route, date: start, when, kind: 'note', until: 'indefinitely' });
+  }
+  return postAbsenceDays(absences, {
+    name,
+    route,
+    dates: mode === 'today' ? [start] : dates,
+    when,
+    kind: 'note',
+  });
+}
+
+// The same note on every chosen route. Each route keeps its own copy.
+export function postRouteNotes(absences, fields = {}) {
+  const names = [
+    ...new Set((Array.isArray(fields.routes) ? fields.routes : [fields.route]).map((route) => clean(route)).filter(Boolean)),
+  ];
+  if (!names.length) throw new Error('Choose a route.');
+  return names.reduce((list, route) => postRouteNote(list, { ...fields, route }), absences || []);
+}
+
+const ADMIN_NOTE_MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+const ADMIN_NOTE_WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const ADMIN_NOTE_PORTIONS = ['AM', 'MID', 'PM'];
+
+function adminNotePortion(value) {
+  const text = clean(value).toUpperCase();
+  if (text === 'AM' || text === 'PM') return text;
+  if (text === 'MID' || text === 'MIDDAY' || text === 'MID DAY') return 'MID';
+  return '';
+}
+
+function adminNoteRoutes(routes) {
+  const seen = new Set();
+  const next = [];
+  for (const row of Array.isArray(routes) ? routes : []) {
+    const portion = adminNotePortion(row?.portion);
+    const route = clean(row?.route);
+    const bus = clean(row?.bus);
+    if (!portion || seen.has(portion) || (!route && !bus)) continue;
+    seen.add(portion);
+    next.push({ portion, route, bus });
+  }
+  return ADMIN_NOTE_PORTIONS.filter((portion) => seen.has(portion)).map((portion) =>
+    next.find((row) => row.portion === portion)
+  );
+}
+
+function adminNoteDays(days) {
+  return [...new Set((Array.isArray(days) ? days : []).map(absenceDay).filter(Boolean))].sort();
+}
+
+function adminNoteBody(value) {
+  return String(value ?? '')
+    .replace(/\r\n/g, '\n')
+    .trim();
+}
+
+// Notes the office leaves for herself. They are not route notes and they do not go on the hallway.
+export function normalizeAdminAbsenceNotes(notes) {
+  if (!Array.isArray(notes)) return [];
+  const next = [];
+  const seen = new Set();
+  for (const row of notes) {
+    const name = normalizeStudentName(row?.name);
+    const note = adminNoteBody(row?.note);
+    const addedAt = isoStamp(row?.addedAt);
+    const id = clean(row?.id);
+    if (!name || !note || !addedAt || !id || seen.has(id)) continue;
+    seen.add(id);
+    next.push({
+      id,
+      name,
+      note,
+      routes: adminNoteRoutes(row?.routes),
+      days: adminNoteDays(row?.days),
+      studentId: Number(row?.studentId) > 0 ? Number(row.studentId) : 0,
+      addedAt,
+    });
+  }
+  next.sort((a, b) => Date.parse(b.addedAt) - Date.parse(a.addedAt) || a.name.localeCompare(b.name));
+  return next;
+}
+
+export function recordAdminAbsenceNote(notes, { name, note, routes, days, studentId, now = new Date(), id } = {}) {
+  const body = adminNoteBody(note);
+  if (!body) return normalizeAdminAbsenceNotes(notes);
+  const student = normalizeStudentName(name);
+  if (!student) throw new Error('Choose a student before saving a note.');
+  const stamp = isoStamp(now) || new Date().toISOString();
+  const slug = student.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'student';
+  const entry = {
+    id: clean(id) || `admin-${stamp.replace(/[^0-9]/g, '')}-${slug}-${Math.random().toString(36).slice(2, 8)}`,
+    name: student,
+    note: body,
+    routes,
+    days,
+    studentId,
+    addedAt: stamp,
+  };
+  return normalizeAdminAbsenceNotes([entry, ...(Array.isArray(notes) ? notes : [])]);
+}
+
+export function removeAdminAbsenceNote(notes, id) {
+  const key = clean(id);
+  return normalizeAdminAbsenceNotes(notes).filter((item) => item.id !== key);
+}
+
+function adminNoteClock(addedAt) {
+  const stamp = Date.parse(addedAt);
+  if (!Number.isFinite(stamp)) return '';
+  const added = new Date(stamp);
+  return formatBoardClock(added.getHours() * 60 + added.getMinutes());
+}
+
+function adminNoteDayKey(addedAt) {
+  const stamp = Date.parse(addedAt);
+  if (!Number.isFinite(stamp)) return '';
+  return boardDate(new Date(stamp));
+}
+
+function adminNoteHeading(day) {
+  const [year, month, date] = day.split('-').map(Number);
+  const written = new Date(year, month - 1, date);
+  return `${ADMIN_NOTE_WEEKDAYS[written.getDay()]}, ${ADMIN_NOTE_MONTHS[month - 1]} ${date}, ${year}`;
+}
+
+function adminNoteDateText(day) {
+  const [year, month, date] = day.split('-').map(Number);
+  return `${ADMIN_NOTE_MONTHS[month - 1]} ${date}, ${year}`;
+}
+
+function adminNoteRouteText(routes) {
+  return (routes || [])
+    .map((row) => {
+      const label = row.portion === 'MID' ? 'Midday' : row.portion;
+      if (row.route && row.bus) return `${label} route ${row.route} (bus ${row.bus})`;
+      if (row.route) return `${label} route ${row.route}`;
+      return `${label} bus ${row.bus}`;
+    })
+    .join(' · ');
+}
+
+function adminNoteDaysText(days) {
+  const labels = (days || []).map(adminNoteDateText);
+  if (!labels.length) return '';
+  if (labels.length === 1) return `Absent ${labels[0]}`;
+  return `Absent ${labels.slice(0, -1).join(', ')} and ${labels.at(-1)}`;
+}
+
+// Newest day first, and newest note first inside that day. A search matches the student or the note.
+export function adminAbsenceNotesMarkup(notes, { query = '' } = {}) {
+  const needle = clean(query).toLowerCase();
+  const rows = normalizeAdminAbsenceNotes(notes).filter((item) => {
+    if (!needle) return true;
+    return `${item.name} ${item.note}`.toLowerCase().includes(needle);
+  });
+  if (!rows.length) {
+    return `<p class="board-empty">${needle ? 'No notes match that search.' : 'No admin notes yet.'}</p>`;
+  }
+  const groups = [];
+  for (const item of rows) {
+    const day = adminNoteDayKey(item.addedAt) || 'undated';
+    const last = groups.at(-1);
+    if (!last || last.day !== day) groups.push({ day, notes: [item] });
+    else last.notes.push(item);
+  }
+  return groups
+    .map((group) => {
+      const heading = group.day === 'undated' ? 'Undated' : adminNoteHeading(group.day);
+      const cards = group.notes
+        .map((item) => {
+          const where = adminNoteRouteText(item.routes);
+          const when = adminNoteDaysText(item.days);
+          return `<li class="board-admin-note-card"><div class="board-admin-note-top"><strong>${escapeHtml(item.name)}</strong><time>${escapeHtml(adminNoteClock(item.addedAt))}</time><button type="button" data-admin-note-delete="${escapeHtml(item.id)}">Remove</button></div>${where ? `<p class="board-admin-note-where">${escapeHtml(where)}</p>` : ''}${when ? `<p class="board-admin-note-days">${escapeHtml(when)}</p>` : ''}<p class="board-admin-note-body">${escapeHtml(item.note)}</p></li>`;
+        })
+        .join('');
+      return `<section class="board-admin-day"><h3>${escapeHtml(heading)}</h3><ol class="board-admin-note-list">${cards}</ol></section>`;
+    })
+    .join('');
+}
+
+// A filled hallway for a browser that has not saved any route notes yet.
+// Drivers are the people posted on these routes. The spare stays an example
+// and is not a Routefinder substitution.
+export function hallwayExamples(date) {
+  const day = absenceDay(date) || boardDate();
+  // Eighteen routes puts a full hallway window into two columns with shorter rows.
+  const students = [
+    ['Owen Price', '1', 'AM'],
+    ['Lila Nguyen', '2', 'PM'],
+    ['Samir Patel', '3', 'AM'],
+    ['Elena Brooks', '4', 'AM'],
+    ['Nora Blake', '5', 'PM'],
+    ['Theo Ward', '6', 'AM'],
+    ['Priya Shah', '7', 'PM'],
+    ['Caleb Ortiz', '8', 'AM'],
+    ['June Park', '9', 'PM'],
+    ['Maya Chen', '10', 'AM'],
+    ['Jonah Hale', '12', 'PM'],
+    ['Miles Grant', '13', 'AM'],
+    ['Aisha Rahman', '14', 'PM'],
+    ['Ben Cho', '16', 'AM'],
+    ['Clara Voss', '17', 'PM'],
+    ['Diego Alvarez', '18', 'AM'],
+  ];
+  let absences = [];
+  for (const [name, route, when] of students) {
+    absences = postAbsence(absences, { name, route, date: day, when });
+  }
+  absences = postRouteNote(absences, {
+    name: 'Gate code is on the clipboard.',
+    route: '11',
+    when: 'AM',
+    span: 'today',
+    start: day,
+  });
+  const outOfService = addOutOfService([], {
+    route: '15',
+    usualBus: '47',
+    spareBus: '38',
+  });
+  return { absences, outOfService };
 }
 
 export function removeAbsence(absences, id) {
@@ -1332,21 +2200,29 @@ export function removeAbsence(absences, id) {
 export function removeAbsencePortion(absences, { name, route, portion, kind }) {
   const student = normalizeStudentName(name).toLowerCase();
   const key = routeKey(route);
-  const side = absencePortions(portion)[0];
+  const note = absenceKind(kind) === 'note';
+  const side = (note ? noteWhenParts(portion) : absencePortions(portion))[0];
   if (!student || !key || !side) return absences || [];
   return (absences || []).flatMap((item) => {
     const same = sameAbsencePerson(item, name, route, kind);
     if (!same) return [item];
-    const held = absencePortions(item?.when);
-    const left = (held.length ? held : ['AM', 'PM']).filter((part) => part !== side);
+    const noted = absenceKind(item?.kind) === 'note';
+    const held = noted ? noteWhenParts(item?.when) : absencePortions(item?.when);
+    const left = (held.length ? held : noted ? [] : ['AM', 'PM']).filter((part) => part !== side);
     if (!left.length) return [];
-    return [{ ...item, when: absenceWhenValue(left) }];
+    return [{ ...item, when: noted ? noteWhenValue(left) : absenceWhenValue(left) }];
   });
+}
+
+function noteCoversDate(item, date) {
+  if (item?.until !== 'indefinitely' || absenceKind(item?.kind) !== 'note') return item?.date === date;
+  const start = absenceDay(item?.date);
+  return Boolean(start) && start <= date;
 }
 
 export function absencesForDate(absences, date) {
   return (absences || [])
-    .filter((item) => item.date === date)
+    .filter((item) => noteCoversDate(item, date))
     .sort((a, b) => a.name.localeCompare(b.name) || a.route.localeCompare(b.route, undefined, { numeric: true }));
 }
 
@@ -1616,7 +2492,15 @@ export function absencePortionPosts(routes, buses, rows, when) {
   return [...grouped.entries()].map(([route, parts]) => ({ route, when: absenceWhenValue(parts) }));
 }
 
-// A route appears only when it has an absent student. The list is numerical.
+function storedAbsenceWhen(item) {
+  if (absenceKind(item?.kind) === 'note') {
+    const noted = noteWhenValue(item?.when);
+    if (noted) return noted;
+  }
+  return normalizeAbsenceWhen(item?.when) || 'BOTH';
+}
+
+// A route appears when it has an absent student or another note. The list is numerical.
 export function absentRouteGroups(absences) {
   const byRoute = new Map();
   for (const item of absences || []) {
@@ -1633,8 +2517,9 @@ export function absentRouteGroups(absences) {
       id: item.id,
       name,
       route: group.route,
-      when: normalizeAbsenceWhen(item?.when) || 'BOTH',
+      when: storedAbsenceWhen(item),
       kind: absenceKind(item?.kind),
+      until: item?.until === 'indefinitely' ? 'indefinitely' : '',
     });
   }
 
@@ -1667,8 +2552,21 @@ function groupsWithOutOfService(groups, alerts) {
       group = { route, sped: isSpedRoute(route), students: [], alerts: [] };
       next.push(group);
     }
-    if (group.alerts.some((item) => busKey(item.bus) === busKey(bus))) continue;
-    group.alerts.push({ bus });
+    const note = clean(alert?.note);
+    const portions = Array.isArray(alert?.portions) ? alert.portions : [];
+    const existing = group.alerts.find((item) => busKey(item.bus) === busKey(bus));
+    if (existing) {
+      if (!existing.note && note) existing.note = note;
+      const seen = new Set((existing.portions || []).map((part) => part.id));
+      existing.portions = existing.portions || [];
+      for (const part of portions) {
+        if (!part?.id || seen.has(part.id)) continue;
+        existing.portions.push(part);
+        seen.add(part.id);
+      }
+      continue;
+    }
+    group.alerts.push({ bus, note, portions });
   }
   for (const group of next) {
     group.alerts.sort((a, b) => clean(a.bus).localeCompare(clean(b.bus), undefined, { numeric: true }));
@@ -1676,16 +2574,882 @@ function groupsWithOutOfService(groups, alerts) {
   return next.sort((a, b) => compareAbsentRoutes(a.route, b.route));
 }
 
-// Routes with an absence or an out-of-service bus read left to right, then down.
-export function absentColumns(absences, routes, alerts = []) {
+// Routes with a note or an out-of-service bus read left to right, then down.
+// A positive columnCount is the hallway layout. The office board stays at two columns.
+export function absentColumns(absences, routes, alerts = [], columnCount = 0) {
   const groups = groupsWithOutOfService(absentRouteGroups(absences, routes), alerts);
   if (!groups.length) return { columns: [], lines: 0 };
-  const columnCount = groups.length === 1 ? 1 : 2;
-  const columns = Array.from({ length: columnCount }, (_, index) => ({
-    routes: groups.filter((_, routeIndex) => routeIndex % columnCount === index),
+  const chosen =
+    Number.isInteger(columnCount) && columnCount > 0
+      ? Math.min(groups.length, columnCount)
+      : groups.length === 1
+        ? 1
+        : 2;
+  const columns = Array.from({ length: chosen }, (_, index) => ({
+    routes: groups.filter((_, routeIndex) => routeIndex % chosen === index),
   }));
   const lines = Math.max(...columns.map((column) => column.routes.length));
   return { columns, lines };
+}
+
+// The office board is equal square tiles on a grid. A tile can be dragged to
+// another cell. The others shift into the open cells, so two tiles never overlap.
+export const OFFICE_PANE_IDS = ['absent', 'notes', 'announcements', 'available'];
+export const OFFICE_TILE_IDS = [
+  ...OFFICE_PANE_IDS,
+  'hallway',
+  'oos',
+  'dark',
+  'student',
+];
+
+const OFFICE_PANE_MIN = { w: 240, h: 160 };
+
+export function officePaneFocus(search) {
+  const value = new URLSearchParams(String(search || '').replace(/^\?/, '')).get('pane') || '';
+  return OFFICE_PANE_IDS.includes(value) ? value : '';
+}
+
+function tileLines(values) {
+  const items = [];
+  const seen = new Set();
+  for (const value of values || []) {
+    const text = clean(value).replace(/\s+/g, ' ');
+    const key = text.toLowerCase();
+    if (!text || seen.has(key)) continue;
+    seen.add(key);
+    items.push(text);
+  }
+  return items;
+}
+
+function driverTileName(row) {
+  const name = clean(row?.driver);
+  if (name && name.toUpperCase() !== 'OPEN') return name;
+  const route = clean(row?.route);
+  return route ? `Open · ${route}` : 'Open';
+}
+
+// Buses whose out-of-service tag is in effect on this date. One number per bus.
+export function outOfServiceBusesOn(rows, date) {
+  const seen = new Set();
+  const buses = [];
+  for (const row of rows || []) {
+    if (!outOfServiceActiveOn(row, date)) continue;
+    const bus = clean(row?.usualBus);
+    const key = bus.toLowerCase();
+    if (!bus || seen.has(key)) continue;
+    seen.add(key);
+    buses.push(bus);
+  }
+  return buses;
+}
+
+// The short list each Dispatch Dash square can show before the app is opened.
+export function dispatchTileCopy({
+  students = [],
+  notes = [],
+  announcements = [],
+  drivers = [],
+  buses = [],
+  darkRoutes = [],
+  studentRoutes = [],
+} = {}) {
+  const studentRows = (students || []).filter((row) => clean(row?.name) || clean(row?.route));
+  const noteRows = [...(notes || [])].sort((a, b) => String(b?.addedAt || '').localeCompare(String(a?.addedAt || '')));
+  const posts = [...(announcements || [])].sort((a, b) => String(b?.addedAt || '').localeCompare(String(a?.addedAt || '')));
+  return {
+    absent: {
+      lines: tileLines(studentRows.map((row) => clean(row.name) || clean(row.route))),
+      empty: 'No one is out',
+    },
+    notes: {
+      lines: tileLines(noteRows.map((row) => row?.name)),
+      empty: 'No route notes',
+    },
+    announcements: {
+      lines: tileLines(posts.map((row) => row?.text)),
+      empty: 'Nothing posted',
+    },
+    available: {
+      lines: tileLines((drivers || []).map(driverTileName)),
+      empty: 'No one is free',
+    },
+    oos: {
+      lines: tileLines(buses),
+      empty: 'Every bus is in',
+    },
+    dark: {
+      lines: tileLines(darkRoutes),
+      empty: 'All powered on',
+    },
+    student: {
+      lines: tileLines(studentRoutes),
+      empty: 'None waiting',
+    },
+  };
+}
+
+// The column count is whichever grid gives every tile the largest square that still fits.
+export function officeTileGrid(width, height, count = OFFICE_TILE_IDS.length, gap = 12) {
+  const canvasW = Math.max(0, Number(width) || 0);
+  const canvasH = Math.max(0, Number(height) || 0);
+  const tiles = Math.max(1, Math.floor(Number(count) || 1));
+  let best = { size: 0, cols: 1 };
+  for (let cols = 1; cols <= tiles; cols += 1) {
+    const rows = Math.ceil(tiles / cols);
+    const size = Math.floor(
+      Math.min((canvasW - gap * (cols + 1)) / cols, (canvasH - gap * (rows + 1)) / rows)
+    );
+    if (size > best.size) best = { size: Math.max(0, size), cols };
+  }
+  return best;
+}
+
+export function normalizeOfficeTileOrder(order) {
+  const seen = new Set();
+  const ids = [];
+  for (const id of order || []) {
+    if (!OFFICE_TILE_IDS.includes(id) || seen.has(id)) continue;
+    seen.add(id);
+    ids.push(id);
+  }
+  for (const id of OFFICE_TILE_IDS) {
+    if (!seen.has(id)) ids.push(id);
+  }
+  return ids;
+}
+
+export function layoutOfficeTiles(order, width, height, gap = 12) {
+  const ids = normalizeOfficeTileOrder(order);
+  const { size, cols } = officeTileGrid(width, height, ids.length, gap);
+  const out = {};
+  ids.forEach((id, index) => {
+    const col = index % cols;
+    const row = Math.floor(index / cols);
+    out[id] = {
+      x: gap + col * (size + gap),
+      y: gap + row * (size + gap),
+      w: size,
+      h: size,
+    };
+  });
+  return out;
+}
+
+export function defaultOfficePanes(width, height, gap = 12) {
+  return layoutOfficeTiles(OFFICE_TILE_IDS, width, height, gap);
+}
+
+// The cell under a point. The line between cells runs through the middle of the gutter.
+export function officeTileIndexAt(x, y, width, height, count = OFFICE_TILE_IDS.length, gap = 12) {
+  const tiles = Math.max(1, Math.floor(Number(count) || 1));
+  const { size, cols } = officeTileGrid(width, height, tiles, gap);
+  const pitch = size + gap;
+  if (!(pitch > 0)) return 0;
+  const rows = Math.ceil(tiles / cols);
+  const px = Number(x);
+  const py = Number(y);
+  const safeX = Number.isFinite(px) ? px : 0;
+  const safeY = Number.isFinite(py) ? py : 0;
+  const col = Math.min(cols - 1, Math.max(0, Math.floor((safeX - gap / 2) / pitch)));
+  const row = Math.min(rows - 1, Math.max(0, Math.floor((safeY - gap / 2) / pitch)));
+  return Math.min(tiles - 1, row * cols + col);
+}
+
+// Pull one tile out and set it down at a cell. The tiles between those cells shift over.
+export function moveOfficeTile(order, id, toIndex) {
+  const ids = normalizeOfficeTileOrder(order);
+  const from = ids.indexOf(id);
+  if (from < 0) return ids;
+  const raw = Math.round(Number(toIndex));
+  const to = Math.max(0, Math.min(ids.length - 1, Number.isFinite(raw) ? raw : from));
+  if (from === to) return ids;
+  const next = ids.slice();
+  next.splice(from, 1);
+  next.splice(to, 0, id);
+  return next;
+}
+
+// A saved free-form layout becomes a reading order, then the grid packs it without overlaps.
+export function officeTileOrderFromFractions(fractions) {
+  const placed = [];
+  for (const id of OFFICE_TILE_IDS) {
+    const part = fractions?.[id];
+    const x = Number(part?.x);
+    const y = Number(part?.y);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    placed.push({ id, x, y });
+  }
+  placed.sort((a, b) => a.y - b.y || a.x - b.x || OFFICE_TILE_IDS.indexOf(a.id) - OFFICE_TILE_IDS.indexOf(b.id));
+  return normalizeOfficeTileOrder(placed.map((item) => item.id));
+}
+
+// A tile stays square. Only its top-left corner moves, and it stays on the board.
+export function placeOfficeTile(pane, width, height, size) {
+  const canvasW = Math.max(0, Number(width) || 0);
+  const canvasH = Math.max(0, Number(height) || 0);
+  const wanted = Math.max(0, Number(size) || 0);
+  const side = Math.floor(Math.min(wanted, canvasW || wanted, canvasH || wanted));
+  const x = Math.min(Math.max(0, canvasW - side), Math.max(0, Number(pane?.x) || 0));
+  const y = Math.min(Math.max(0, canvasH - side), Math.max(0, Number(pane?.y) || 0));
+  return { x, y, w: side, h: side };
+}
+
+export function clampOfficePane(pane, width, height, min = OFFICE_PANE_MIN) {
+  const canvasW = Math.max(0, Number(width) || 0);
+  const canvasH = Math.max(0, Number(height) || 0);
+  const minW = Math.min(min.w, canvasW || min.w);
+  const minH = Math.min(min.h, canvasH || min.h);
+  const w = Math.min(canvasW || minW, Math.max(minW, Number(pane?.w) || minW));
+  const h = Math.min(canvasH || minH, Math.max(minH, Number(pane?.h) || minH));
+  const x = Math.min(Math.max(0, canvasW - w), Math.max(0, Number(pane?.x) || 0));
+  const y = Math.min(Math.max(0, canvasH - h), Math.max(0, Number(pane?.y) || 0));
+  return { x, y, w, h };
+}
+
+// Keep the top-left corner put. Growth stops at the edge of the board.
+export function resizeOfficePane(pane, nextW, nextH, width, height, min = OFFICE_PANE_MIN) {
+  const canvasW = Math.max(0, Number(width) || 0);
+  const canvasH = Math.max(0, Number(height) || 0);
+  const minW = Math.min(min.w, Math.max(0, canvasW - (Number(pane?.x) || 0)) || min.w);
+  const minH = Math.min(min.h, Math.max(0, canvasH - (Number(pane?.y) || 0)) || min.h);
+  const maxW = Math.max(minW, canvasW - (Number(pane?.x) || 0));
+  const maxH = Math.max(minH, canvasH - (Number(pane?.y) || 0));
+  return {
+    x: Number(pane?.x) || 0,
+    y: Number(pane?.y) || 0,
+    w: Math.min(maxW, Math.max(minW, Number(nextW) || minW)),
+    h: Math.min(maxH, Math.max(minH, Number(nextH) || minH)),
+  };
+}
+
+// Move one or more edges. n, s, e, w, and the four corners. The opposite corner stays put.
+export function resizeOfficePaneBy(pane, edge, dx, dy, width, height, min = OFFICE_PANE_MIN) {
+  const canvasW = Math.max(0, Number(width) || 0);
+  const canvasH = Math.max(0, Number(height) || 0);
+  let x = Number(pane?.x) || 0;
+  let y = Number(pane?.y) || 0;
+  let w = Number(pane?.w) || 0;
+  let h = Number(pane?.h) || 0;
+  const sides = String(edge || '');
+  if (sides.includes('e')) {
+    const minW = Math.min(min.w, Math.max(1, canvasW - x));
+    w = Math.min(Math.max(minW, canvasW - x), Math.max(minW, w + dx));
+  }
+  if (sides.includes('s')) {
+    const minH = Math.min(min.h, Math.max(1, canvasH - y));
+    h = Math.min(Math.max(minH, canvasH - y), Math.max(minH, h + dy));
+  }
+  if (sides.includes('w')) {
+    const right = x + w;
+    const minW = Math.min(min.w, Math.max(1, right));
+    const nextX = Math.min(Math.max(0, right - minW), Math.max(0, x + dx));
+    x = nextX;
+    w = right - nextX;
+  }
+  if (sides.includes('n')) {
+    const bottom = y + h;
+    const minH = Math.min(min.h, Math.max(1, bottom));
+    const nextY = Math.min(Math.max(0, bottom - minH), Math.max(0, y + dy));
+    y = nextY;
+    h = bottom - nextY;
+  }
+  return { x, y, w, h };
+}
+
+export function moveOfficePane(pane, x, y, width, height) {
+  return placeOfficeTile({ x, y }, width, height, Number(pane?.w) || Number(pane?.h) || 0);
+}
+
+export function officePaneFractions(panes, width, height) {
+  const canvasW = Number(width) || 1;
+  const canvasH = Number(height) || 1;
+  const out = {};
+  for (const id of OFFICE_TILE_IDS) {
+    const pane = panes?.[id];
+    if (!pane) continue;
+    out[id] = { x: pane.x / canvasW, y: pane.y / canvasH };
+  }
+  return out;
+}
+
+export function officePanesFromFractions(fractions, width, height, gap = 12) {
+  const canvasW = Number(width) || 0;
+  const canvasH = Number(height) || 0;
+  const fallback = defaultOfficePanes(canvasW, canvasH, gap);
+  const size = fallback.absent?.w || 0;
+  const out = {};
+  for (const id of OFFICE_TILE_IDS) {
+    const part = fractions?.[id];
+    const x = Number(part?.x);
+    const y = Number(part?.y);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) {
+      out[id] = fallback[id];
+      continue;
+    }
+    out[id] = placeOfficeTile({ x: x * canvasW, y: y * canvasH }, canvasW, canvasH, size);
+  }
+  return out;
+}
+
+function clampDisplayNumber(value, min, max, fallback) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(number)));
+}
+
+function displayFlag(value, fallback) {
+  if (value === true || value === 'true' || value === 1 || value === '1') return true;
+  if (value === false || value === 'false' || value === 0 || value === '0') return false;
+  return fallback;
+}
+
+const SCAN_SIZE_MIN = 80;
+const SCAN_SIZE_MAX = 280;
+const SCAN_SIZE_DEFAULT = 160;
+const SCAN_ROW_PAD = 28;
+
+// The hallway screen. Three columns, and rows stay at the full height
+// until shortening them is what keeps every route on the glass.
+// A crowded route keeps that type size and takes the row below it.
+// The scan line is optional. It is not part of keeping the routes on the glass.
+export function hallwayDisplaySettings(value) {
+  const source = value && typeof value === 'object' ? value : {};
+  const columns = clampDisplayNumber(source.columns, 1, 6, 3);
+  const maxRow = clampDisplayNumber(source.maxRow, 48, 280, 77);
+  const minRow = Math.min(maxRow, clampDisplayNumber(source.minRow, 28, 280, 38));
+  const gap = clampDisplayNumber(source.gap, 0, 40, 8);
+  const badge = clampDisplayNumber(source.badge, 50, 100, 90);
+  const text = clampDisplayNumber(source.text, 60, 160, 100);
+  const scan = displayFlag(source.scan, false);
+  const scanSize = clampDisplayNumber(source.scanSize, SCAN_SIZE_MIN, SCAN_SIZE_MAX, SCAN_SIZE_DEFAULT);
+  return { columns, maxRow, minRow, gap, badge, text, scan, scanSize };
+}
+
+// How many rows of `rowHeight` fit in `height`, with a gap between each row.
+function rowsThatFit(height, rowHeight, gap) {
+  const h = Number(height);
+  const row = Number(rowHeight);
+  const g = Math.max(0, Number(gap) || 0);
+  if (!(h > 0) || !(row > 0)) return 0;
+  return Math.floor((h + g) / (row + g));
+}
+
+function rowHeightFor(rows, height, gap, tall, short) {
+  const count = Math.max(1, Math.floor(Number(rows) || 1));
+  const h = Number(height);
+  const g = Math.max(0, Number(gap) || 0);
+  if (!(h > 0)) return tall;
+  const fit = (h - g * Math.max(0, count - 1)) / count;
+  return Math.floor(Math.max(1, fit >= short ? Math.min(tall, fit) : fit));
+}
+
+// Fill column 1 from the top at the maximum height, then column 2, then the
+// rest. Cells get shorter only after every column is full and that is what
+// keeps the last route on the glass. They go under the minimum only then.
+// Without a measured height, the routes spread across the chosen columns.
+export function driverNoteLayout({
+  count,
+  height,
+  gap = 8,
+  columns = 3,
+  maxRow = 77,
+  minRow = 38,
+} = {}) {
+  const notes = Math.max(0, Math.floor(Number(count) || 0));
+  const tall = Math.max(32, Number(maxRow) || 77);
+  const short = Math.min(tall, Math.max(1, Number(minRow) || 38));
+  const limit = Math.max(1, Math.floor(Number(columns) || 3));
+  if (!notes) return { columns: 1, rows: 0, rowHeight: tall };
+  const g = Math.max(0, Number(gap) || 0);
+  const h = Number(height);
+  if (!(h > 0)) {
+    const chosen = Math.max(1, Math.min(notes, limit));
+    return { columns: chosen, rows: Math.ceil(notes / chosen), rowHeight: tall };
+  }
+  const fullRows = rowsThatFit(h, tall, g);
+  if (fullRows >= 1 && notes <= fullRows * limit) {
+    const rows = notes <= fullRows ? notes : fullRows;
+    return { columns: limit, rows, rowHeight: tall };
+  }
+  const rows = Math.ceil(notes / limit);
+  return { columns: limit, rows, rowHeight: rowHeightFor(rows, h, g, tall, short) };
+}
+
+const ANNOUNCEMENT_PAPER = '#fff4d6';
+const ANNOUNCEMENT_EDGE = '#8a6a2f';
+const HALLWAY_ANNOUNCEMENT_COLUMN = 3;
+
+function parseAnnouncementColor(value) {
+  const text = clean(value).toLowerCase();
+  const short = text.match(/^#([0-9a-f]{3})$/);
+  if (short) {
+    const [red, green, blue] = short[1];
+    return `#${red}${red}${green}${green}${blue}${blue}`;
+  }
+  if (/^#[0-9a-f]{6}$/.test(text)) return text;
+  return '';
+}
+
+// Dark paper gets light type. Light paper keeps the board's ink.
+export function announcementInk(background) {
+  const hex = parseAnnouncementColor(background) || ANNOUNCEMENT_PAPER;
+  const red = Number.parseInt(hex.slice(1, 3), 16);
+  const green = Number.parseInt(hex.slice(3, 5), 16);
+  const blue = Number.parseInt(hex.slice(5, 7), 16);
+  const luminance = (0.2126 * red + 0.7152 * green + 0.0722 * blue) / 255;
+  return luminance > 0.62 ? '#1c1814' : '#fffaf2';
+}
+
+function announcementTypeId(name) {
+  const slug = clean(name)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+  return `type|${slug || 'type'}`;
+}
+
+export function announcementTypes(value) {
+  const rows = Array.isArray(value) ? value : [];
+  const seen = new Set();
+  const out = [];
+  for (const row of rows) {
+    const name = clean(row?.name).replace(/\s+/g, ' ');
+    const id = clean(row?.id);
+    if (!name || !id || seen.has(id)) continue;
+    seen.add(id);
+    out.push({
+      id,
+      name,
+      background: parseAnnouncementColor(row?.background) || ANNOUNCEMENT_PAPER,
+      border: parseAnnouncementColor(row?.border) || ANNOUNCEMENT_EDGE,
+    });
+  }
+  out.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+  return out;
+}
+
+export function saveAnnouncementType(types, { id, name, background, border } = {}) {
+  const label = clean(name).replace(/\s+/g, ' ');
+  if (!label) throw new Error('Name the announcement type.');
+  const backgroundColor = parseAnnouncementColor(background);
+  const borderColor = parseAnnouncementColor(border);
+  if (!backgroundColor) throw new Error('Choose a background color.');
+  if (!borderColor) throw new Error('Choose a border color.');
+  const list = announcementTypes(types);
+  const typeId = clean(id);
+  const duplicate = list.find((item) => item.id !== typeId && item.name.toLowerCase() === label.toLowerCase());
+  if (duplicate) throw new Error('That announcement type already exists.');
+  const next = {
+    id: typeId || announcementTypeId(label),
+    name: label,
+    background: backgroundColor,
+    border: borderColor,
+  };
+  if (!typeId && list.some((item) => item.id === next.id)) next.id = `${next.id}|${list.length + 1}`;
+  return announcementTypes([...list.filter((item) => item.id !== next.id), next]);
+}
+
+export function removeAnnouncementType(types, id) {
+  const typeId = clean(id);
+  return announcementTypes(types).filter((item) => item.id !== typeId);
+}
+
+const ANNOUNCEMENT_TEXT_SIZE = { min: 60, max: 240, fallback: 100 };
+
+const ANNOUNCEMENT_FONTS = {
+  board: '',
+  sans: '"Avenir Next", "Segoe UI", system-ui, sans-serif',
+  serif: 'Georgia, "Iowan Old Style", Palatino, "Times New Roman", serif',
+  typewriter: '"American Typewriter", "Courier New", Courier, monospace',
+  marker: '"Permanent Marker", "Marker Felt", "Comic Sans MS", cursive',
+  alarm: '"Board Alarm", ui-monospace, monospace',
+};
+
+export function announcementLook(value = {}) {
+  const source = value && typeof value === 'object' ? value : {};
+  const rawSize = source.size;
+  const size = rawSize === '' || rawSize == null
+    ? ANNOUNCEMENT_TEXT_SIZE.fallback
+    : clampDisplayNumber(rawSize, ANNOUNCEMENT_TEXT_SIZE.min, ANNOUNCEMENT_TEXT_SIZE.max, ANNOUNCEMENT_TEXT_SIZE.fallback);
+  const font = Object.hasOwn(ANNOUNCEMENT_FONTS, clean(source.font)) ? clean(source.font) : 'board';
+  return {
+    size,
+    color: parseAnnouncementColor(source.color) || '',
+    font,
+    fontFamily: ANNOUNCEMENT_FONTS[font],
+    bold: source.bold === true || source.bold === 'true',
+    italic: source.italic === true || source.italic === 'true',
+  };
+}
+
+export function announcementTextClass(value) {
+  const look = announcementLook(value);
+  const classes = [];
+  if (look.font !== 'board') classes.push(`is-font-${look.font}`);
+  if (look.bold) classes.push('is-bold');
+  if (look.italic) classes.push('is-italic');
+  return classes.join(' ');
+}
+
+function announcementTextStyle(value) {
+  const look = announcementLook(value);
+  const parts = [];
+  if (look.size !== 100) parts.push(`font-size:${look.size}%`);
+  if (look.color) parts.push(`color:${look.color}`);
+  return parts.join(';');
+}
+
+export function postAnnouncement(list, { id, text, typeId, size, color, font, bold, italic } = {}, now = new Date()) {
+  const body = clean(text).replace(/\s+/g, ' ');
+  if (!body) throw new Error('Write the announcement.');
+  const rows = (Array.isArray(list) ? list : []).filter((item) => item && typeof item === 'object');
+  const keptId = clean(id);
+  const existing = keptId ? rows.find((item) => item.id === keptId) : null;
+  const look = announcementLook({
+    size: size ?? existing?.size,
+    color: color ?? existing?.color,
+    font: font ?? existing?.font,
+    bold: bold ?? existing?.bold,
+    italic: italic ?? existing?.italic,
+  });
+  const record = {
+    id: existing?.id || keptId || `announcement|${isoStamp(now) || Date.now()}|${Math.random().toString(36).slice(2, 8)}`,
+    text: body,
+    typeId: clean(typeId),
+    addedAt: existing?.addedAt || isoStamp(now),
+    size: look.size,
+    color: look.color,
+    font: look.font,
+    bold: look.bold,
+    italic: look.italic,
+  };
+  return [...rows.filter((item) => item.id !== record.id), record];
+}
+
+export function removeAnnouncement(list, id) {
+  const announcementId = clean(id);
+  return (Array.isArray(list) ? list : []).filter((item) => item?.id !== announcementId);
+}
+
+// Newest announcement first. A missing type keeps the post and uses the plain colors.
+export function announcementsForBoard(rows, types) {
+  const known = new Map(announcementTypes(types).map((item) => [item.id, item]));
+  return (Array.isArray(rows) ? rows : [])
+    .map((row) => {
+      const text = clean(row?.text).replace(/\s+/g, ' ');
+      const id = clean(row?.id);
+      if (!text || !id) return null;
+      const type = known.get(clean(row?.typeId)) || null;
+      const look = announcementLook(row);
+      return {
+        id,
+        text,
+        typeId: type?.id || '',
+        typeName: type?.name || '',
+        background: type?.background || ANNOUNCEMENT_PAPER,
+        border: type?.border || ANNOUNCEMENT_EDGE,
+        addedAt: isoStamp(row?.addedAt),
+        size: look.size,
+        color: look.color,
+        font: look.font,
+        bold: look.bold,
+        italic: look.italic,
+      };
+    })
+    .filter(Boolean)
+    .sort((a, b) => (Date.parse(b.addedAt) || 0) - (Date.parse(a.addedAt) || 0) || a.text.localeCompare(b.text));
+}
+
+// Announcements claim the third column. Route lines use every other column.
+// The row count is whichever list is taller, then rows shrink the same way
+// route lines do so the last row stays on the glass. Spare rows in that
+// column are not left blank: the posts share them. A post stays one row
+// tall only when the column has no spare row.
+export function hallwayLineLayout({
+  routes = 0,
+  announcements = 0,
+  height,
+  gap = 8,
+  columns = 3,
+  maxRow = 77,
+  minRow = 38,
+} = {}) {
+  const routeCount = Math.max(0, Math.floor(Number(routes) || 0));
+  const notes = Math.max(0, Math.floor(Number(announcements) || 0));
+  const configured = Math.max(1, Math.floor(Number(columns) || 3));
+  if (!notes) {
+    const laid = driverNoteLayout({ count: routeCount, height, gap, columns: configured, maxRow, minRow });
+    return { ...laid, announcementColumn: 0, routeColumns: [], routeRows: laid.rows };
+  }
+  const total = Math.max(configured, HALLWAY_ANNOUNCEMENT_COLUMN);
+  const routeColumns = [];
+  for (let column = 1; column <= total; column += 1) {
+    if (column === HALLWAY_ANNOUNCEMENT_COLUMN) continue;
+    routeColumns.push(column);
+  }
+  const routeSlots = Math.max(1, routeColumns.length);
+  const tall = Math.max(32, Number(maxRow) || 77);
+  const short = Math.min(tall, Math.max(1, Number(minRow) || 38));
+  const h = Number(height);
+  const g = Math.max(0, Number(gap) || 0);
+  const balancedRows = routeCount ? Math.ceil(routeCount / routeSlots) : 0;
+  if (!(h > 0)) {
+    const rows = Math.max(balancedRows, notes);
+    return {
+      columns: total,
+      rows,
+      rowHeight: tall,
+      announcementColumn: HALLWAY_ANNOUNCEMENT_COLUMN,
+      routeColumns,
+      routeRows: rows,
+    };
+  }
+  const fullRows = rowsThatFit(h, tall, g);
+  if (fullRows >= 1 && routeCount <= fullRows * routeSlots && notes <= fullRows) {
+    const packed = routeCount <= fullRows ? routeCount : fullRows;
+    const rows = Math.max(packed, notes, 1);
+    return {
+      columns: total,
+      rows,
+      rowHeight: tall,
+      announcementColumn: HALLWAY_ANNOUNCEMENT_COLUMN,
+      routeColumns,
+      routeRows: rows,
+    };
+  }
+  const rows = Math.max(balancedRows, notes, 1);
+  return {
+    columns: total,
+    rows,
+    rowHeight: rowHeightFor(rows, h, g, tall, short),
+    announcementColumn: HALLWAY_ANNOUNCEMENT_COLUMN,
+    routeColumns,
+    routeRows: rows,
+  };
+}
+
+// Share the third column. `rows` is the grid, including the scan row when
+// that band is showing. Each post gets a contiguous run. Extra rows go to
+// the posts at the top of a run, one at a time, until the run is full.
+export function announcementSpans({ rows = 0, count = 0, scanRow = 0 } = {}) {
+  const notes = Math.max(0, Math.floor(Number(count) || 0));
+  const total = Math.max(0, Math.floor(Number(rows) || 0));
+  const scan = Math.floor(Number(scanRow) || 0);
+  if (!notes || !total) return [];
+  const available = [];
+  for (let row = 1; row <= total; row += 1) {
+    if (scan > 0 && row === scan) continue;
+    available.push(row);
+  }
+  if (!available.length) return [];
+  if (notes >= available.length) {
+    return available.map((row) => ({ start: row, end: row }));
+  }
+  const bands = [];
+  for (const row of available) {
+    const last = bands[bands.length - 1];
+    if (last && row === last[last.length - 1] + 1) last.push(row);
+    else bands.push([row]);
+  }
+  const itemsPerBand = announcementBandCounts(bands.map((band) => band.length), notes);
+  const spans = [];
+  bands.forEach((band, index) => {
+    const n = itemsPerBand[index];
+    if (!n) return;
+    const base = Math.floor(band.length / n);
+    let extra = band.length % n;
+    let cursor = 0;
+    for (let item = 0; item < n; item += 1) {
+      const height = base + (extra > 0 ? 1 : 0);
+      if (extra > 0) extra -= 1;
+      const slice = band.slice(cursor, cursor + height);
+      spans.push({ start: slice[0], end: slice[slice.length - 1] });
+      cursor += height;
+    }
+  });
+  return spans;
+}
+
+// Put at least one post in every band when there are enough posts to do it,
+// so a scan line does not leave a whole side of the column empty. Fewer
+// posts than bands stay at the top and take the whole band they land in.
+function announcementBandCounts(capacities, count) {
+  const result = capacities.map(() => 0);
+  if (count >= capacities.length) {
+    for (let index = 0; index < capacities.length; index += 1) result[index] = 1;
+    let left = count - capacities.length;
+    while (left > 0) {
+      let placed = false;
+      for (let index = 0; index < capacities.length && left > 0; index += 1) {
+        if (result[index] < capacities[index]) {
+          result[index] += 1;
+          left -= 1;
+          placed = true;
+        }
+      }
+      if (!placed) break;
+    }
+    return result;
+  }
+  for (let index = 0; index < count; index += 1) result[index] = 1;
+  return result;
+}
+
+// The scan line claims row 3, across every column. Route lines and
+// announcements skip that row. It is drawn only when every other row can
+// stay at the maximum height. A crowded board leaves it off, then shortens
+// rows the same way it would have with no scan line at all.
+export function hallwayScanLayout({
+  routes = 0,
+  announcements = 0,
+  height,
+  columns,
+  maxRow,
+  minRow,
+  gap,
+  scan,
+  scanSize,
+} = {}) {
+  const screen = hallwayDisplaySettings({ columns, maxRow, minRow, gap, scan, scanSize });
+  const hidden = { scan: false, scanRow: 0, scanBand: 0, scanSize: screen.scanSize, rowTracks: '' };
+  if (!screen.scan) return hidden;
+  const routeCount = Math.max(0, Math.floor(Number(routes) || 0));
+  const noteCount = Math.max(0, Math.floor(Number(announcements) || 0));
+  const band = screen.scanSize + SCAN_ROW_PAD;
+  const available = Number(height);
+  const counted = noteCount
+    ? hallwayLineLayout({
+        routes: routeCount,
+        announcements: noteCount,
+        height: 0,
+        gap: screen.gap,
+        columns: screen.columns,
+        maxRow: screen.maxRow,
+        minRow: screen.minRow,
+      })
+    : driverNoteLayout({
+        count: routeCount,
+        height: 0,
+        gap: screen.gap,
+        columns: screen.columns,
+        maxRow: screen.maxRow,
+        minRow: screen.minRow,
+      });
+  let contentRows = counted.rows;
+  if (available > 0) {
+    const pitch = screen.maxRow + screen.gap;
+    const scanCap = pitch > 0 ? Math.floor((available - band) / pitch) : 0;
+    const routeLimit = Math.max(1, noteCount ? counted.routeColumns.length : screen.columns);
+    const fits = scanCap >= 2 && noteCount <= scanCap && routeCount <= scanCap * routeLimit;
+    if (!fits) return hidden;
+    contentRows = Math.max(2, noteCount, routeCount <= scanCap ? routeCount : scanCap);
+  }
+  const total = contentRows >= 3 ? contentRows + 1 : 3;
+  const needed = (total - 1) * screen.maxRow + band + screen.gap * Math.max(0, total - 1);
+  if (available > 0 && available < needed) return hidden;
+  const columnCount = !noteCount && available > 0 ? screen.columns : counted.columns;
+  const routeColumns = noteCount
+    ? counted.routeColumns
+    : Array.from({ length: columnCount }, (_, index) => index + 1);
+  const tracks = Array.from({ length: total }, (_, index) =>
+    index === 2 ? `${band}px` : `${screen.maxRow}px`
+  ).join(' ');
+  return {
+    scan: true,
+    scanRow: 3,
+    scanBand: band,
+    scanSize: screen.scanSize,
+    rowTracks: tracks,
+    columns: columnCount,
+    rows: total,
+    rowHeight: screen.maxRow,
+    routeColumns,
+    routeSlotRows: noteCount ? counted.routeRows : counted.rows,
+    announcementColumn: noteCount ? counted.announcementColumn : 0,
+  };
+}
+
+function rowPastScan(slot) {
+  const line = Math.max(1, Math.floor(Number(slot) || 1));
+  return line >= 3 ? line + 1 : line;
+}
+
+// Place routes down a column, then into the next column. `spans` is how many
+// rows each route needs. A route that needs two rows takes the row beneath it
+// and never crosses into the next column. If the rows left in the column are
+// too few, those rows stay empty and the route starts at the top of the next
+// column. `rows` is the column height on the glass. Zero finds the shortest
+// height that fits. The scan row is a full-width band no route may cover.
+export function hallwayRoutePlacements(spans, { columns = 3, rows = 0, scanRow = 0 } = {}) {
+  const sizes = (Array.isArray(spans) ? spans : []).map((span) => Math.max(1, Math.floor(Number(span) || 1)));
+  const columnList = Array.isArray(columns)
+    ? columns.map((column) => Math.max(0, Math.floor(Number(column) || 0))).filter((column) => column > 0)
+    : Array.from({ length: Math.max(1, Math.floor(Number(columns) || 3)) }, (_, index) => index + 1);
+  const list = columnList.length ? columnList : [1];
+  const scan = Math.max(0, Math.floor(Number(scanRow) || 0));
+  if (!sizes.length) return { columns: list, rows: 0, placements: [] };
+
+  function coversScan(start, span) {
+    return scan > 0 && start <= scan && start + span - 1 >= scan;
+  }
+
+  function pack(capacity) {
+    const placements = [];
+    let columnIndex = 0;
+    let cursor = 1;
+    for (const span of sizes) {
+      let found = false;
+      for (let tryColumn = columnIndex; tryColumn < list.length; tryColumn += 1) {
+        let row = tryColumn === columnIndex ? cursor : 1;
+        while (row <= capacity) {
+          if (scan && row === scan) {
+            row += 1;
+            continue;
+          }
+          if (coversScan(row, span)) {
+            row = scan + 1;
+            continue;
+          }
+          if (row + span - 1 <= capacity) {
+            placements.push({ column: list[tryColumn], row, span });
+            columnIndex = tryColumn;
+            cursor = row + span;
+            found = true;
+            break;
+          }
+          break;
+        }
+        if (found) break;
+      }
+      if (!found) return null;
+    }
+    const used = placements.reduce((max, item) => Math.max(max, item.row + item.span - 1), 0);
+    return { placements, rows: used };
+  }
+
+  const tallest = Math.max(...sizes, scan || 1);
+  const asked = Math.max(0, Math.floor(Number(rows) || 0));
+  const ceiling = sizes.reduce((sum, span) => sum + span, 0) + (scan ? 1 : 0);
+  const start = Math.max(tallest, asked || tallest);
+  for (let capacity = start; capacity <= Math.max(ceiling, start); capacity += 1) {
+    const packed = pack(capacity);
+    if (packed) return { columns: list, rows: packed.rows, placements: packed.placements };
+  }
+  return { columns: list, rows: asked || tallest, placements: [] };
+}
+
+// A column fills from the top. The next column starts only after that column is full.
+// `rows` is the grid height. The scan band is not a route cell, so it does not count.
+function routeGridPlacement(index, columns, { scan = false, rows = 0 } = {}) {
+  const list = Array.isArray(columns) && columns.length ? columns : [1];
+  const gridRows = Math.max(1, Math.floor(Number(rows) || 0));
+  const capacity = Math.max(1, scan ? gridRows - 1 : gridRows);
+  const columnIndex = Math.min(list.length - 1, Math.floor(index / capacity));
+  const line = index - columnIndex * capacity + 1;
+  const column = list[columnIndex];
+  return `grid-column:${column};grid-row:${scan ? rowPastScan(line) : line}`;
 }
 
 function runLabel(run) {
@@ -1799,6 +3563,7 @@ function addPortionOutOfService(list, entry) {
     spares,
     ...(periods.length ? { periods } : {}),
     ...(Object.keys(days).length ? { days } : {}),
+    ...(entry?.weekdaysByPortion && typeof entry.weekdaysByPortion === 'object' ? { weekdaysByPortion: entry.weekdaysByPortion } : {}),
   });
   return sortOutOfService(next);
 }
@@ -1817,12 +3582,107 @@ export function addOutOfService(list, entry) {
   const periods = normalizeOutOfServicePeriods(entry?.periods);
   const covers = spareCovers(entry) || '';
   const next = (list || []).filter((item) => item.id !== id);
-  next.push({ id, route, run, usualBus, spareBus, note, covers, ...(periods.length ? { periods } : {}) });
+  next.push({
+    id,
+    route,
+    run,
+    usualBus,
+    spareBus,
+    note,
+    covers,
+    ...(periods.length ? { periods } : {}),
+    ...(entry?.weekdaysByPortion && typeof entry.weekdaysByPortion === 'object' ? { weekdaysByPortion: entry.weekdaysByPortion } : {}),
+  });
   return sortOutOfService(next);
 }
 
 export function removeOutOfService(list, id) {
   return (list || []).filter((item) => item.id !== id);
+}
+
+// A portion spare that names a different bus is a Routefinder substitution.
+// A blank spare, or the usual bus itself, stays on the board only.
+export function outOfServiceHasSpare(row) {
+  if (hasPortionSpares(row)) {
+    return PORTION_RUNS.some((portion) => {
+      const spare = clean(row.spares?.[portion]);
+      return spare && busKey(spare) !== busKey(row?.usualBus);
+    });
+  }
+  const spare = clean(row?.spareBus);
+  return Boolean(spare && busKey(spare) !== busKey(row?.usualBus));
+}
+
+function outOfServiceEntry(row) {
+  if (hasPortionSpares(row)) {
+    return {
+      route: row.route,
+      usualBus: row.usualBus,
+      spares: row.spares,
+      periods: row.periods,
+      days: row.days,
+      note: row.note,
+      weekdaysByPortion: row.weekdaysByPortion,
+      replaceId: row.id,
+    };
+  }
+  return {
+    route: row.route,
+    usualBus: row.usualBus,
+    spareBus: row.spareBus,
+    run: row.run,
+    periods: row.periods,
+    note: row.note,
+    covers: row.covers,
+    weekdaysByPortion: row.weekdaysByPortion,
+    replaceId: row.id,
+  };
+}
+
+// Routefinder rows replace the spare and the dates. A local note stays.
+// A local portion left blank stays blank when Routefinder still has the usual bus there.
+// dropBuses are buses this board already sent; a missing substitution takes those down.
+export function mergeRoutefinderOutOfService(local, remote, { dropBuses = [] } = {}) {
+  const locals = Array.isArray(local) ? local : [];
+  const incoming = Array.isArray(remote) ? remote : [];
+  const drop = new Set(dropBuses.map((bus) => busKey(bus)).filter(Boolean));
+  const byBus = new Map();
+  for (const row of locals) {
+    const key = busKey(row?.usualBus);
+    if (key && !byBus.has(key)) byBus.set(key, row);
+  }
+  const seen = new Set();
+  let next = [];
+  for (const row of incoming) {
+    const key = busKey(row?.usualBus);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    const existing = byBus.get(key);
+    const spares = portionSpareMap(row.spares);
+    if (existing && hasPortionSpares(existing)) {
+      const localSpares = portionSpareMap(existing.spares);
+      for (const portion of PORTION_RUNS) {
+        if (!localSpares[portion] && busKey(spares[portion]) === key) spares[portion] = '';
+      }
+    }
+    next = addOutOfService(next, {
+      route: clean(existing?.route) || clean(row.route),
+      usualBus: row.usualBus,
+      spares,
+      periods: row.periods,
+      days: row.days,
+      note: clean(existing?.note) || clean(row.note),
+      weekdaysByPortion: row.weekdaysByPortion,
+      replaceId: existing?.id,
+    });
+  }
+  for (const row of locals) {
+    const key = busKey(row?.usualBus);
+    if (!key || seen.has(key)) continue;
+    if (outOfServiceHasSpare(row) && drop.has(key)) continue;
+    next = addOutOfService(next, outOfServiceEntry(row));
+  }
+  return next;
 }
 
 function normalizeRun(value) {
@@ -2512,6 +4372,78 @@ export function sparePortionWarnings({ spares, days, outOfService, ignoreId, usu
   return warnings;
 }
 
+function periodEndValue(period) {
+  return period?.end === 'indefinitely' ? '9999-12-31' : clean(period?.end);
+}
+
+function periodListsOverlap(left, right) {
+  const first = normalizeOutOfServicePeriods(left);
+  const second = normalizeOutOfServicePeriods(right);
+  if (!first.length || !second.length) return true;
+  return first.some((one) => second.some((two) => one.start <= periodEndValue(two) && two.start <= periodEndValue(one)));
+}
+
+function dateInPeriodList(date, periods) {
+  const list = normalizeOutOfServicePeriods(periods);
+  if (!list.length) return true;
+  return list.some((period) => date >= period.start && (period.end === 'indefinitely' || date <= period.end));
+}
+
+function rowSpareSnapshot(row) {
+  if (hasPortionSpares(row)) return portionSpareMap(row.spares);
+  const spare = clean(row?.spareBus);
+  const run = portionRun(row?.run);
+  if (!run) return { AM: spare, MID: spare, PM: spare };
+  return {
+    AM: run === 'AM' ? spare : '',
+    MID: run === 'MID' ? spare : '',
+    PM: run === 'PM' ? spare : '',
+  };
+}
+
+// A spare is busy when another out-of-service bus already has it for that part of
+// the day, or the bus already runs a route then. Empty route portions do not count.
+export function spareBusyFacts({ bus, portions, periods, outOfService, ignoreId, usualBus, fleet } = {}) {
+  const key = busKey(bus);
+  const want = ['AM', 'MID', 'PM'].filter((part) =>
+    (Array.isArray(portions) ? portions : []).map((item) => clean(item).toUpperCase()).includes(part)
+  );
+  if (!key || !want.length) return { substitutions: [], routes: [] };
+  const formPeriods = normalizeOutOfServicePeriods(periods);
+  const substitutions = [];
+  for (const row of outOfService || []) {
+    if (!row || (ignoreId && row.id === ignoreId)) continue;
+    if (usualBus && busKey(row.usualBus) === busKey(usualBus)) continue;
+    if (!clean(row.usualBus)) continue;
+    if (!periodListsOverlap(formPeriods, row.periods)) continue;
+    const days = portionSpareDays(row.days);
+    const hits = want.filter((portion) => {
+      if (busKey(spareForPortion(row, portion)) === key) return true;
+      return Object.entries(days).some(
+        ([day, map]) => dateInPeriodList(day, formPeriods) && busKey(map?.[portion]) === key
+      );
+    });
+    if (!hits.length) continue;
+    substitutions.push({
+      usualBus: clean(row.usualBus),
+      route: clean(row.route),
+      portions: hits,
+      periods: normalizeOutOfServicePeriods(row.periods),
+      note: clean(row.note),
+      spares: rowSpareSnapshot(row),
+      days,
+    });
+  }
+  const routes = [];
+  const entry = (fleet || []).find((item) => busKey(item?.bus) === key);
+  for (const job of entry?.routes || []) {
+    const hits = want.filter((part) => (job?.portions || []).includes(part));
+    if (!hits.length) continue;
+    routes.push({ route: clean(job.route), portions: hits });
+  }
+  return { substitutions, routes };
+}
+
 function spareRow(row) {
   return {
     bus: clean(row?.bus ?? row?.route).replace(/^0+(?=\d)/, ''),
@@ -2540,7 +4472,7 @@ export function sparePoolMarkup(choices, pool = 'spare') {
       return `<div class="board-spare-edit"><input data-spare-field="bus" value="${escapeHtml(bus)}" inputmode="numeric" autocomplete="off" aria-label="${label} spare bus ${index + 1}" /><input data-spare-field="kind" value="${escapeHtml(kind)}" placeholder="${tagPlaceholder}" autocomplete="off" aria-label="${label} spare tag ${index + 1}" /><button type="button" data-spare-remove aria-label="Remove ${label} spare ${escapeHtml(bus) || index + 1}">Remove</button></div>`;
     })
     .join('');
-  return `${rows}<button type="button" class="board-spare-add" data-spare-add="${escapeHtml(pool)}">Add bus</button>`;
+  return `${rows}<button type="button" class="board-spare-add board-make" data-spare-add="${escapeHtml(pool)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>Add bus</button>`;
 }
 
 // The add-out-of-service charts. Each row is a spare the green button can select.
@@ -3151,6 +5083,9 @@ function countLabel(count, singular, plural) {
 }
 
 function assignmentFit(row, sped, reg, spedRoutes, wheelchairs) {
+  if (busKey(row?.spareBus) && busKey(row.spareBus) === busKey(row?.usualBus)) {
+    return { ok: true, text: 'Still on this bus' };
+  }
   const needed = neededPool(row?.route, spedRoutes);
   const fit = poolFit(row?.spareBus, sped, reg);
   if (fit === 'none') {
@@ -3374,8 +5309,16 @@ function keyRackSpareLines(row) {
   if (hasPortionSpares(row)) {
     const map = portionSpareMap(row.spares);
     const same = PORTION_RUNS.every((run) => busKey(map[run]) === busKey(map.AM));
-    if (same) return [map.AM ? `Spare ${map.AM}` : 'No spare'];
-    return PORTION_RUNS.map((run) => (map[run] ? `${run} spare ${map[run]}` : `${run} has no spare`));
+    if (same) {
+      if (!map.AM) return ['No spare'];
+      if (busKey(map.AM) === busKey(row.usualBus)) return [`Stays on ${clean(row.usualBus)}`];
+      return [`Spare ${map.AM}`];
+    }
+    return PORTION_RUNS.map((run) => {
+      if (!map[run]) return `${run} has no spare`;
+      if (busKey(map[run]) === busKey(row.usualBus)) return `${run} stays on ${clean(row.usualBus)}`;
+      return `${run} spare ${map[run]}`;
+    });
   }
   const spare = clean(row?.spareBus);
   const run = clean(row?.run);
@@ -3397,6 +5340,205 @@ function keyIcon() {
   return '<svg class="board-key-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="7.5" cy="8" r="3.4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10.2 10.2 20 20M15.6 16.2l2.2-2.2M17.8 18.4l2.2-2.2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
 }
 
+// The spare covering an out-of-service bus during this part of the day.
+// A bus that stays on its own hook is not spoken for.
+// Bus number to the route posted on it. A run-specific bus wins for that part of the day.
+export function routesByBus(assignments, portion = '') {
+  const run = portionRun(portion);
+  const posted = {};
+  const exact = {};
+  for (const row of assignments || []) {
+    const route = clean(row?.route);
+    const bus = busKey(row?.bus);
+    if (!route || !bus) continue;
+    const rowRun = portionRun(row?.run);
+    if (run && rowRun === run) exact[bus] = route;
+    else if (!rowRun) posted[bus] = route;
+  }
+  return { ...posted, ...exact };
+}
+
+function routeCoveredBy(row, busRoutes) {
+  return clean(row?.route) || clean(busRoutes?.[busKey(row?.usualBus)]);
+}
+
+function routesCoveredBySpare(rows, bus, date, portion, busRoutes = {}) {
+  const run = portionRun(portion);
+  if (!run) return [];
+  const key = busKey(bus);
+  const routes = [];
+  for (const row of rows || []) {
+    if (!outOfServiceActiveOn(row, date)) continue;
+    const spare = spareForPortion(row, run, date);
+    if (!spare || busKey(spare) === busKey(row.usualBus) || busKey(spare) !== key) continue;
+    const route = routeCoveredBy(row, busRoutes);
+    if (route && !routes.includes(route)) routes.push(route);
+  }
+  return routes;
+}
+
+function spareAssignmentWords(routes) {
+  if (!routes.length) return '';
+  if (routes.length === 1) return `spare for route ${routes[0]}`;
+  return `spare for routes ${routes.join(' and ')}`;
+}
+
+function portionsBefore(portion) {
+  const index = PORTION_RUNS.indexOf(portionRun(portion));
+  return index > 0 ? PORTION_RUNS.slice(0, index) : [];
+}
+
+function portionsAfter(portion) {
+  const index = PORTION_RUNS.indexOf(portionRun(portion));
+  return index >= 0 ? PORTION_RUNS.slice(index + 1) : [];
+}
+
+function rowOutDuring(row, portion, date) {
+  if (!outOfServiceActiveOn(row, date)) return false;
+  const spare = spareForPortion(row, portion, date);
+  if (spare === null) return false;
+  return busKey(spare) !== busKey(row?.usualBus);
+}
+
+function tagWasUpWords(past) {
+  if (past.length === 1) return `Tag was up for ${past[0]}`;
+  if (past.length > 1) return `Tag was up for ${past.join(' and ')}`;
+  return '';
+}
+
+function tagGoesUpWords(future) {
+  if (future.length === 1) return `Tag goes up for ${future[0]}`;
+  if (future.length > 1) return `Tag goes up for ${future.join(' and ')}`;
+  return '';
+}
+
+function segmentRoutesFor(portion, busRoutes, busRoutesByPortion) {
+  const exact = busRoutesByPortion && typeof busRoutesByPortion === 'object' ? busRoutesByPortion[portion] : null;
+  return exact || busRoutes || {};
+}
+
+function segmentRows(rows, date, portion, busRoutes) {
+  return (Array.isArray(rows) ? rows : [])
+    .filter((row) => outOfServiceActiveOn(row, date) && spareForPortion(row, portion, date) !== null)
+    .sort((a, b) => {
+      const routeA = routeCoveredBy(a, busRoutes);
+      const routeB = routeCoveredBy(b, busRoutes);
+      if (!routeA !== !routeB) return routeA ? -1 : 1;
+      return compareRoutes(routeA, routeB) || busKey(a.usualBus).localeCompare(busKey(b.usualBus), undefined, { numeric: true });
+    });
+}
+
+function logicSizeText(kind) {
+  return clean(kind)
+    .replace(/wc\s*\(\s*\d+\s*\)/gi, '')
+    .replace(/^[\s·]+|[\s·]+$/g, '')
+    .trim();
+}
+
+function logicBayText(kind) {
+  if (!/wc\s*\(/i.test(clean(kind))) return '';
+  const count = wheelchairCount(kind);
+  if (count === 1) return '1 wheelchair bay';
+  if (count === 0) return 'No wheelchair bays';
+  return `${count} wheelchair bays`;
+}
+
+// Size and wheelchair bays come from the spare tag when this bus is listed.
+// A route's wheelchair need is used when the bus itself has no bay count.
+function logicAttributeLines(bus, route, sped, reg, wheelchairs) {
+  const lines = [];
+  const routeName = clean(route);
+  if (routeName) lines.push(`Route ${routeName}`);
+  const kind = spareKind(bus, sped, reg);
+  if (kind) {
+    const size = logicSizeText(kind);
+    const bays = logicBayText(kind);
+    if (size) lines.push(size);
+    if (bays) lines.push(bays);
+  }
+  const needed = routeWheelchairNeed(wheelchairs, routeName);
+  if (needed && !lines.some((line) => line.includes('wheelchair'))) {
+    lines.push(needed === 1 ? 'Needs 1 wheelchair' : `Needs ${needed} wheelchairs`);
+  }
+  return lines;
+}
+
+function logicAssignedSpare(row, portion, date) {
+  const spare = spareForPortion(row, portion, date);
+  if (spare == null) return '';
+  if (!clean(spare) || busKey(spare) === busKey(row?.usualBus)) return '?';
+  return clean(spare);
+}
+
+function logicColumns(pairs, portion, date) {
+  const columns = [];
+  const seen = new Set();
+  for (const row of pairs) {
+    const spare = logicAssignedSpare(row, portion, date);
+    const key = busKey(spare);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    columns.push(spare);
+  }
+  return columns.sort((a, b) => {
+    if (a === '?') return 1;
+    if (b === '?') return -1;
+    return a.localeCompare(b, undefined, { numeric: true });
+  });
+}
+
+function logicChartRow(row, portion, date, busRoutes, columns, sped, reg, wheelchairs) {
+  const usual = clean(row.usualBus);
+  const route = routeCoveredBy(row, busRoutes);
+  const assigned = logicAssignedSpare(row, portion, date);
+  const lines = logicAttributeLines(usual, route, sped, reg, wheelchairs);
+  const attrs = lines.map((line) => `<span class="board-logic-attr">${escapeHtml(line)}</span>`).join('');
+  const spoken = [`Bus ${usual} is out`, assigned === '?' ? 'No spare' : '', ...lines].filter(Boolean).join('. ');
+  const cells = columns
+    .map((spare) => {
+      const matched = busKey(spare) === busKey(assigned);
+      const unknown = spare === '?';
+      const label = unknown
+        ? `Bus ${usual} has no spare`
+        : `Bus ${usual} is assigned to bus ${spare}`;
+      const mark = matched
+        ? `<span class="board-logic-check" role="img" aria-label="${escapeHtml(label)}">✓</span>`
+        : '';
+      return `<td class="board-logic-mark${matched ? ' is-match' : ''}" data-logic-spare="${escapeHtml(spare)}"${matched ? '' : ' aria-hidden="true"'}>${mark}</td>`;
+    })
+    .join('');
+  return `<tr><th scope="row" data-logic-bus="${escapeHtml(usual)}" aria-label="${escapeHtml(spoken)}"><span class="board-logic-bus">${escapeHtml(usual)}</span>${attrs}</th>${cells}</tr>`;
+}
+
+function logicChart(portion, pairs, date, busRoutes, live, sped, reg, wheelchairs) {
+  const now = portion === live ? '<span class="board-logic-now">Now</span>' : '';
+  if (!pairs.length) {
+    return `<section class="board-logic-grid${portion === live ? ' is-now' : ''}" data-logic-portion="${portion}" aria-label="${portion}"><h3>${portion}${now}</h3><p class="board-empty">None</p></section>`;
+  }
+  const columns = logicColumns(pairs, portion, date);
+  const heads = columns
+    .map((spare) => {
+      const unknown = spare === '?' ? ' aria-label="No spare"' : '';
+      return `<th scope="col" data-logic-column="${escapeHtml(spare)}"${unknown}>${escapeHtml(spare)}</th>`;
+    })
+    .join('');
+  const body = pairs.map((row) => logicChartRow(row, portion, date, busRoutes, columns, sped, reg, wheelchairs)).join('');
+  return `<section class="board-logic-grid${portion === live ? ' is-now' : ''}" data-logic-portion="${portion}" aria-label="${portion}"><h3>${portion}${now}</h3><div class="board-logic-scroll"><table class="board-logic-table"><thead><tr><th scope="col">Out</th>${heads}</tr></thead><tbody>${body}</tbody></table></div></section>`;
+}
+
+// One chart for AM, one for MID, and one for PM. Rows are the buses that are
+// out. Columns are the buses assigned to them. A bus with no spare is labeled ?.
+// A check marks the match.
+export function logicGridMarkup(rows, { date = '', current = '', busRoutes = {}, busRoutesByPortion = {}, sped = [], reg = [], wheelchairs = {} } = {}) {
+  const today = date || boardDate();
+  const live = portionRun(current);
+  return PORTION_RUNS.map((portion) => {
+    const routes = segmentRoutesFor(portion, busRoutes, busRoutesByPortion);
+    const pairs = segmentRows(rows, today, portion, routes);
+    return logicChart(portion, pairs, today, routes, live, sped, reg, wheelchairs);
+  }).join('');
+}
+
 function rowsForKey(rows, bus) {
   const key = busKey(bus);
   return (Array.isArray(rows) ? rows : []).filter((row) => busKey(row?.usualBus) === key);
@@ -3415,25 +5557,145 @@ export function keyRackPanelMarkup(rows, bus, date = '') {
     .join('');
 }
 
-export function keyRackMarkup(rows, date = '') {
+export function keyRackMarkup(rows, date = '', portion = '', busRoutes = {}) {
   const today = date || boardDate();
   const list = Array.isArray(rows) ? rows : [];
   const cells = KEY_RACK_ROWS.flat()
     .map((bus) => {
       if (!bus) return '<span class="board-key-gap"></span>';
-      const matches = rowsForKey(list, bus).filter((row) => outOfServiceOnRack(row, today));
-      const marked = matches.length > 0;
-      const lines = matches.flatMap((row) => keyRackFacts(row));
-      const spoken = marked ? [`Bus ${bus}, out of service`, ...lines].join('. ') : `Bus ${bus}`;
-      const tip = marked ? ` data-oos-tip="${lines.map((line) => escapeHtml(line)).join('&#10;')}"` : '';
-      const hanging = marked ? '<span class="board-key-tag" aria-hidden="true"></span>' : keyIcon();
-      return `<button type="button" class="board-key${marked ? ' is-out' : ''}" data-oos-hook="${escapeHtml(bus)}" aria-pressed="${marked ? 'true' : 'false'}" aria-label="${escapeHtml(spoken)}"${tip}><span class="board-key-num">${escapeHtml(bus)}</span><span class="board-key-hook" aria-hidden="true"></span>${hanging}</button>`;
+      const run = portionRun(portion);
+      const rackRows = rowsForKey(list, bus).filter((row) => outOfServiceOnRack(row, today));
+      const active = rowsForKey(list, bus).filter((row) => outOfServiceActiveOn(row, today));
+      const marked = run ? active.some((row) => rowOutDuring(row, run, today)) : rackRows.length > 0;
+      const past = !marked ? portionsBefore(run).filter((part) => active.some((row) => rowOutDuring(row, part, today))) : [];
+      const future = !marked ? portionsAfter(run).filter((part) => active.some((row) => rowOutDuring(row, part, today))) : [];
+      const coming = future.length > 0;
+      const remembered = !coming && past.length > 0;
+      const routes = routesCoveredBySpare(list, bus, today, portion, busRoutes);
+      const shown = run
+        ? active.filter((row) => (marked
+          ? rowOutDuring(row, run, today)
+          : (coming ? future : past).some((part) => rowOutDuring(row, part, today))))
+        : rackRows;
+      const lines = shown.flatMap((row) => keyRackFacts(row));
+      const upcoming = tagGoesUpWords(future);
+      if (upcoming) lines.unshift(upcoming);
+      const memory = tagWasUpWords(past);
+      if (memory) lines.unshift(memory);
+      const assignment = spareAssignmentWords(routes);
+      if (assignment) lines.push(assignment[0].toUpperCase() + assignment.slice(1));
+      const lead = marked ? `Bus ${bus}, out of service` : `Bus ${bus}`;
+      const spoken = [lead, ...lines].filter(Boolean).join('. ');
+      const tip = lines.length ? ` data-oos-tip="${lines.map((line) => escapeHtml(line)).join('&#10;')}"` : '';
+      const fob = marked
+        ? '<span class="board-key-tag" aria-hidden="true"></span>'
+        : coming
+          ? '<span class="board-key-tag is-later" aria-hidden="true"></span>'
+          : remembered
+            ? '<span class="board-key-tag is-remembered" aria-hidden="true"></span>'
+            : keyIcon();
+      const state = `${marked ? ' is-out' : ''}${coming ? ' is-later' : ''}${remembered ? ' is-remembered' : ''}${routes.length ? ' is-assigned' : ''}`;
+      return `<button type="button" class="board-key${state}" data-oos-hook="${escapeHtml(bus)}" aria-pressed="${marked ? 'true' : 'false'}" aria-label="${escapeHtml(spoken)}"${tip}><span class="board-key-num">${escapeHtml(bus)}</span><span class="board-key-hook" aria-hidden="true"></span>${fob}</button>`;
     })
     .join('');
   return `<div class="board-key-rack">${cells}</div>`;
 }
 
-export function outOfServiceManagerView(rows, { sped = [], reg = [], spedRoutes = [], wheelchairs = {} } = {}) {
+function nextBoardDate(date) {
+  const [year, month, day] = String(date || '').split('-').map(Number);
+  if (!year || !month || !day) return boardDate();
+  return boardDate(new Date(year, month - 1, day + 1));
+}
+
+function tagScreenPortions(screen) {
+  if (screen?.earlyRelease) {
+    const { midAt } = earlyReleaseScreenTimes(screen);
+    return midAt == null ? ['AM', 'PM'] : ['AM', 'MID', 'PM'];
+  }
+  return ['AM', 'MID', 'PM'];
+}
+
+function tagPortionMinutes(portion, screen) {
+  const run = portionRun(portion);
+  if (run === 'AM') return null;
+  if (screen?.earlyRelease) {
+    const times = earlyReleaseScreenTimes(screen);
+    return run === 'MID' ? times.midAt : times.pmAt;
+  }
+  if (run === 'MID') return minutesOf(screen?.midAt) ?? minutesOf(DEFAULT_DARK_BUS_ALERT.midAt);
+  return minutesOf(screen?.pmAt) ?? minutesOf(DEFAULT_DARK_BUS_ALERT.pmAt);
+}
+
+function tagWhenWords(slot, today, screen) {
+  const tomorrow = slot.date !== today;
+  if (slot.portion === 'AM') return tomorrow ? 'Tomorrow, before AM' : '';
+  const clock = formatBoardClock(tagPortionMinutes(slot.portion, screen));
+  return tomorrow ? `Tomorrow ${clock}` : clock;
+}
+
+function joinBuses(buses) {
+  const list = [...buses].sort((a, b) => String(a).localeCompare(String(b), undefined, { numeric: true }));
+  if (list.length <= 1) return list[0] || '';
+  if (list.length === 2) return `${list[0]} and ${list[1]}`;
+  return `${list.slice(0, -1).join(', ')}, and ${list.at(-1)}`;
+}
+
+function hookTagged(rows, bus, date, portion) {
+  return rowsForKey(rows, bus).some((row) => rowOutDuring(row, portion, date));
+}
+
+// Upcoming moments the physical tag on a hook changes.
+// A spare that changes while the bus stays out does not move the tag.
+// The list covers the rest of today and tomorrow. An indefinite out has no take-down.
+export function tagReminders(rows, { date = '', portion = '', screen = null } = {}) {
+  const today = date || boardDate();
+  const tomorrow = nextBoardDate(today);
+  const portions = tagScreenPortions(screen);
+  const current = portionRun(portion);
+  let from = portions.indexOf(current);
+  if (from < 0) from = current === 'PM' ? portions.length - 1 : 0;
+  const list = Array.isArray(rows) ? rows : [];
+  const hooks = KEY_RACK_ROWS.flat().filter(Boolean);
+  let tagged = new Map(hooks.map((bus) => [bus, hookTagged(list, bus, today, portions[from])]));
+  const slots = [];
+  for (let index = from + 1; index < portions.length; index += 1) slots.push({ date: today, portion: portions[index] });
+  for (const part of portions) slots.push({ date: tomorrow, portion: part });
+  const groups = [];
+  for (const slot of slots) {
+    const up = [];
+    const down = [];
+    const next = new Map();
+    for (const bus of hooks) {
+      const on = hookTagged(list, bus, slot.date, slot.portion);
+      next.set(bus, on);
+      if (on && !tagged.get(bus)) up.push(bus);
+      if (!on && tagged.get(bus)) down.push(bus);
+    }
+    tagged = next;
+    if (up.length || down.length) groups.push({ when: tagWhenWords(slot, today, screen), up, down });
+  }
+  return groups;
+}
+
+export function tagReminderMarkup(rows, options = {}) {
+  const groups = tagReminders(rows, options);
+  const items = groups
+    .map((group) => {
+      const events = [];
+      if (group.up.length) {
+        events.push(`<span class="board-tag-event"><span class="board-key-tag" aria-hidden="true"></span> Put a tag on ${escapeHtml(joinBuses(group.up))}.</span>`);
+      }
+      if (group.down.length) {
+        events.push(`<span class="board-tag-event"><span class="board-key-tag is-remembered" aria-hidden="true"></span> Take the tag off ${escapeHtml(joinBuses(group.down))}.</span>`);
+      }
+      return `<li><span class="board-tag-when">${escapeHtml(group.when)}</span>${events.join('')}</li>`;
+    })
+    .join('');
+  const body = items ? `<ul>${items}</ul>` : '<p class="board-tag-empty">No tag changes left today.</p>';
+  return `<section class="board-tag-reminders" aria-label="Tag reminders"><h3>Tag reminders</h3>${body}</section>`;
+}
+
+export function outOfServiceManagerView(rows, { sped = [], reg = [], spedRoutes = [], wheelchairs = {}, date = '', portion = '', busRoutes = {}, busRoutesByPortion = {}, screen = null } = {}) {
   const list = Array.isArray(rows) ? rows : [];
   const legacy = list.filter((row) => !hasPortionSpares(row));
   const proposed = proposeSpareAssignments(legacy, { sped, reg, spedRoutes, wheelchairs });
@@ -3480,7 +5742,7 @@ export function outOfServiceManagerView(rows, { sped = [], reg = [], spedRoutes 
     const buses = hasPortionSpares(row) ? PORTION_RUNS.map((portion) => row.spares?.[portion]) : [row.spareBus];
     for (const spare of buses) {
       const key = busKey(spare);
-      if (!key || known.has(key) || other.some((item) => busKey(item.bus) === key)) continue;
+      if (!key || key === busKey(row.usualBus) || known.has(key) || other.some((item) => busKey(item.bus) === key)) continue;
       other.push({ bus: clean(spare), kind: '' });
     }
   }
@@ -3490,7 +5752,18 @@ export function outOfServiceManagerView(rows, { sped = [], reg = [], spedRoutes 
   return {
     summary: managerSummary(list, sped, reg, spedRoutes, wheelchairs),
     suggestions,
-    rack: keyRackMarkup(list),
+    rack: keyRackMarkup(list, date, portion, busRoutes),
+    reminders: tagReminderMarkup(list, { date, portion, screen }),
+    logic: logicGridMarkup(list, {
+      date,
+      current: portion,
+      busRoutes,
+      busRoutesByPortion,
+      sped,
+      reg,
+      wheelchairs,
+    }),
+    currentPortion: portionRun(portion),
     buses,
     spares: `<div class="board-spare-columns">${pool('Sped spare buses', sped, 'sped')}${pool('Reg ed spares', reg, 'reg')}</div>${otherPool}`,
   };
@@ -3533,6 +5806,8 @@ export function outOfServiceMarkup(rows, date = '') {
       .filter((row) => runsForOutOfService(row).includes(run))
       .sort((a, b) => clean(a.usualBus).localeCompare(clean(b.usualBus), undefined, { numeric: true }))
       .filter((row) => {
+        const spare = hasPortionSpares(row) ? spareForPortion(row, run, date) : clean(row?.spareBus);
+        if (spare && busKey(spare) === busKey(row?.usualBus)) return false;
         const pair = outOfServicePair(row, run, date);
         if (seen.has(pair)) return false;
         seen.add(pair);
@@ -3625,6 +5900,14 @@ const STUDENT_TONE_LABEL = {
   on: 'Student Check done',
 };
 
+function studentDoneButton(pill) {
+  if (pill.tone !== 'dark' && pill.tone !== 'held') return '';
+  const key = escapeHtml(studentCheckKey(pill));
+  const who = pill.route ? `Route ${pill.route}` : `Bus ${pill.bus}`;
+  const label = escapeHtml(`${who}. Student check done`);
+  return `<button type="button" class="board-student-done" data-student-done="${key}" aria-label="${label}"><svg class="board-student-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span>Student check done</span></button>`;
+}
+
 function studentFactsMarkup(pill, nowMinutes) {
   if (pill.tone === 'on') {
     const line = studentCheckPillFacts(pill, nowMinutes)[0] || '';
@@ -3634,9 +5917,9 @@ function studentFactsMarkup(pill, nowMinutes) {
   return `<span class="board-dark-facts">${lines}</span>`;
 }
 
-export function studentCheckPageMarkup(runs, { nowMinutes, graceMinutes = 0, tab = 'AM', acknowledged = [], visits = [], departures = [], returns = [], checks = new Map(), inspectionsKnown = true } = {}) {
+export function studentCheckPageMarkup(runs, { nowMinutes, graceMinutes = 0, tab = 'AM', acknowledged = [], visits = [], departures = [], returns = [], checks = new Map(), inspectionsKnown = true, done = [] } = {}) {
   const tabName = clean(tab).toUpperCase();
-  const context = { visits, departures, returns, checks, acknowledged, inspectionsKnown };
+  const context = { visits, departures, returns, checks, acknowledged, inspectionsKnown, done };
   const groups = darkBusGroups(studentCheckPills(runs, nowMinutes, graceMinutes, context), tabName);
   if (!groups.length) {
     const later = (runs || []).some((run) => {
@@ -3662,12 +5945,13 @@ export function studentCheckPageMarkup(runs, { nowMinutes, graceMinutes = 0, tab
             .join(', ');
           const facts = studentFactsMarkup(pill, nowMinutes);
           const text = `<span class="board-dark-face">${face}</span><span class="board-dark-pill-text"><span class="board-dark-route">${title}</span><span class="board-dark-driver">${escapeHtml(who)}</span>${bus}${facts}</span>`;
+          const doneButton = studentDoneButton(pill);
           if (pill.tone === 'dark') {
             const key = escapeHtml(studentCheckKey(pill));
             const label = escapeHtml(`${spoken}. Click to stop this route's alarm`);
-            return `<article class="board-dark-pill is-dark"><button type="button" class="board-dark-quiet" data-student-key="${key}" aria-label="${label}">${text}</button></article>`;
+            return `<article class="board-dark-pill is-dark"><button type="button" class="board-dark-quiet" data-student-key="${key}" aria-label="${label}">${text}</button>${doneButton}</article>`;
           }
-          return `<article class="board-dark-pill is-${pill.tone}" aria-label="${escapeHtml(spoken)}">${text}</article>`;
+          return `<article class="board-dark-pill is-${pill.tone}" aria-label="${escapeHtml(spoken)}">${text}${doneButton}</article>`;
         })
         .join('');
       return `<section class="board-dark-group"><h3>${escapeHtml(group.label)}</h3><div class="board-dark-pills">${cards}</div></section>`;
@@ -3743,7 +6027,7 @@ const ABSENCE_PERIOD_MARK = [
   { id: 'PM', label: 'PM', className: 'board-period-pm' },
 ];
 
-function absentPeriodMarkup(students, period, controls) {
+function absentPeriodMarkup(students, period, controls, { hideNoteTag = false, hideNoteStay = false, keepEmpty = false, markAbsent = false, spares = [] } = {}) {
   const rows = students
     .filter((student) => absencePortions(student.when).includes(period.id))
     .map((student) => {
@@ -3751,12 +6035,65 @@ function absentPeriodMarkup(students, period, controls) {
         ? `<span class="board-student-actions"><button type="button" class="board-name-edit" data-absence-edit="${escapeHtml(student.id)}">Edit</button><button type="button" class="board-name-delete" data-absence-delete="${escapeHtml(student.id)}" data-absence-portion="${period.id}">Delete</button></span>`
         : '';
       const note = student.kind === 'note';
-      const tag = note ? '<span class="board-note-tag">Note</span>' : '';
-      return `<li class="board-student${note ? ' is-note' : ''}">${tag}<span class="board-student-name">${escapeHtml(student.name)}</span>${actions}</li>`;
+      const tag = note && !hideNoteTag ? '<span class="board-note-tag">Note</span>' : '';
+      const stay = note && !hideNoteStay && student.until === 'indefinitely' ? '<span class="board-note-tag">Every day</span>' : '';
+      const missing = !note && markAbsent ? '<span class="board-absent-no">No</span>' : '';
+      return `<li class="board-student${note ? ' is-note' : ''}">${tag}${stay}${missing}<span class="board-student-name">${escapeHtml(student.name)}</span>${actions}</li>`;
+    })
+    .join('');
+  const seenUsual = new Set();
+  const badges = (spares || [])
+    .map((spare) => {
+      const bus = typeof spare === 'string' ? spare : spare?.bus;
+      const chairs = typeof spare === 'string' ? 0 : spare?.chairs;
+      const usual = typeof spare === 'string' ? '' : clean(spare?.usual);
+      if (!clean(bus)) return '';
+      const usualKey = busKey(usual);
+      const crossed = usual && !seenUsual.has(usualKey) ? crossedBusMarkup(usual) : '';
+      if (usualKey) seenUsual.add(usualKey);
+      const chairsHtml = spareChairMarkup(chairs);
+      const badge = `<span class="board-spare-badge">${escapeHtml(bus)}</span>`;
+      const spareMark = chairsHtml ? `<span class="board-spare-pill">${badge}${chairsHtml}</span>` : badge;
+      return `${crossed}${spareMark}`;
+    })
+    .join('');
+  if (!rows && !badges && !keepEmpty) return '';
+  const heading = markAbsent && period.id === 'MID' ? 'MID' : period.label;
+  // An empty part of the day keeps its label and drops the slot for students, notes, and spares.
+  if (!rows && !badges) {
+    return `<section class="board-period ${period.className} is-empty"><h4 class="board-period-label">${heading}</h4></section>`;
+  }
+  const studentList = rows ? `<ul class="board-route-students">${rows}</ul>` : '';
+  return `<section class="board-period ${period.className}"><h4 class="board-period-label">${heading}</h4>${badges}${studentList}</section>`;
+}
+
+// Other is not a segment. The note sits on the route, outside the AM, MID, and PM pills.
+function otherNoteList(notes, controls, { hideNoteTag = false, hideNoteStay = false } = {}) {
+  const rows = (notes || [])
+    .filter((student) => student.kind === 'note' && noteWhenParts(student.when).includes('OTHER'))
+    .map((student) => {
+      const actions = controls
+        ? `<span class="board-student-actions"><button type="button" class="board-name-edit" data-absence-edit="${escapeHtml(student.id)}">Edit</button><button type="button" class="board-name-delete" data-absence-delete="${escapeHtml(student.id)}" data-absence-portion="OTHER">Delete</button></span>`
+        : '';
+      const tag = hideNoteTag ? '' : '<span class="board-note-tag">Note</span>';
+      const stay = !hideNoteStay && student.until === 'indefinitely' ? '<span class="board-note-tag">Every day</span>' : '';
+      return `<li class="board-student is-note">${tag}${stay}<span class="board-student-name">${escapeHtml(student.name)}</span>${actions}</li>`;
     })
     .join('');
   if (!rows) return '';
-  return `<section class="board-period ${period.className}"><h4 class="board-period-label">${period.label}</h4><ul class="board-route-students">${rows}</ul></section>`;
+  return `<ul class="board-route-other">${rows}</ul>`;
+}
+
+// Hallway lines always show morning and afternoon. Midday appears when the
+// route is scheduled for it, or when a note already names that part of the day.
+function hallwayPortions(route, people, assignments, runsFor) {
+  const clockRuns = (typeof runsFor === 'function' ? runsFor(route) : [])
+    .map((run) => portionRun(run?.run || run))
+    .filter(Boolean);
+  const known = clockRuns.length ? clockRuns : runsOnRoute(assignments, route);
+  const postedMid = (people || []).some((item) => absencePortions(item?.when).includes('MID'));
+  const showMid = known.includes('MID') || postedMid;
+  return ABSENCE_PERIOD_MARK.filter((period) => period.id !== 'MID' || showMid);
 }
 
 function outagePortions(row, date) {
@@ -3801,66 +6138,437 @@ function routesForOutOfService(row, assignments) {
 function outOfServiceRouteAlerts(rows, assignments, date) {
   const alerts = [];
   for (const row of rows || []) {
+    if (!outOfServiceActiveOn(row, date)) continue;
     const bus = clean(row?.usualBus);
     if (!bus) continue;
     for (const route of routesForOutOfService(row, assignments)) {
       const known = runsOnRoute(assignments, route);
-      const portions = outagePortions(row, date).filter((part) => !known.length || known.includes(part.id));
+      const portions = outagePortions(row, date)
+        .filter((part) => !known.length || known.includes(part.id))
+        .filter((part) => !(part.spare && busKey(part.spare) === busKey(bus)))
+        .map((part) => ({ id: part.id, spare: clean(part.spare) }));
       if (!portions.length) continue;
-      alerts.push({ route, bus });
+      alerts.push({ route, bus, note: clean(row?.note), portions });
     }
   }
   return alerts;
 }
 
-function outOfServiceAlertMarkup(alerts) {
+// Standard handicap mark. Public-domain figure from the US accessible-parking sign.
+const SPARE_CHAIR_ICON =
+  '<svg class="board-chair-icon" viewBox="0 0 483.22 551.43" aria-hidden="true"><path fill="currentColor" d="M161.99 98.12c24.96-2.3 44.36-23.81 44.36-48.97C206.35 22.08 184.26 0 157.19 0S108.03 22.08 108.03 49.16c0 8.26 2.3 16.71 6.14 23.81l17.52 246.47 180.4.05 73.99 173.37 97.14-38.1-15.04-35.82-54.37 19.63-71.59-165.28-167.73 1.13-2.3-31.21 121.42.05v-46.18l-126.05-.05L161.99 98.12z"/><path fill="currentColor" d="M343.42 451.59c-30.45 60.19-94.17 99.84-162.15 99.84C81.43 551.43 0 470 0 370.16 0 300.06 42.49 234.92 105.88 206.04l4.1 53.54c-37.5 23.63-60.61 66.26-60.61 110.95 0 72.43 59.07 131.5 131.5 131.5 66.26 0 122.76-50.85 130.47-116.09l32.08 65.65z"/></svg>';
+
+function spareChairMarkup(count) {
+  const chairs = Math.max(0, Math.floor(Number(count) || 0));
+  if (!chairs) return '';
+  const shown = Math.min(chairs, 8);
+  const extra = chairs > shown ? `<span class="board-chair-more">+${chairs - shown}</span>` : '';
+  const label = chairs === 1 ? '1 wheelchair bay' : `${chairs} wheelchair bays`;
+  return `<span class="board-chair-row" aria-label="${escapeHtml(label)}">${SPARE_CHAIR_ICON.repeat(shown)}${extra}</span>`;
+}
+
+function hallwaySpares(alerts, periodId, pools) {
+  const found = [];
+  const seen = new Set();
+  for (const alert of alerts || []) {
+    for (const part of alert.portions || []) {
+      if (part.id !== periodId) continue;
+      const spare = clean(part.spare);
+      const key = busKey(spare);
+      if (!spare || seen.has(key)) continue;
+      seen.add(key);
+      const kind = spareKind(spare, pools?.sped, pools?.reg);
+      const chairs = kind == null ? 0 : wheelchairCount(kind) || 0;
+      found.push({ bus: spare, chairs, usual: clean(alert.bus) });
+    }
+  }
+  return found;
+}
+
+function crossedBusMarkup(bus) {
+  const number = escapeHtml(clean(bus));
+  if (!number) return '';
+  return `<span class="board-oos-mark is-crossed" role="img" aria-label="${escapeHtml(`Bus ${clean(bus)} is out.`)}"><span class="board-oos-number">${number}</span><span class="board-oos-x" aria-hidden="true"></span></span>`;
+}
+
+function outOfServiceAlertMarkup(alerts, { spare = false } = {}) {
+  // A spare on the hallway is only the bus marks. A written note is a separate post.
+  if (spare) return '';
   const marks = (alerts || [])
     .map((alert) => {
       const bus = escapeHtml(alert.bus);
-      return `<span class="board-oos-mark" role="img" aria-label="Bus ${bus} is out of service"><s>${bus}</s></span>`;
+      const note = clean(alert.note);
+      const written = note ? `<span class="board-oos-note">${escapeHtml(note)}</span>` : '';
+      const spoken = `Bus ${clean(alert.bus)} is out of service`;
+      return `<span class="board-oos-line"><span class="board-oos-mark" role="img" aria-label="${escapeHtml(spoken)}"><s>${bus}</s></span>${written}</span>`;
     })
     .join('');
-  return marks ? `<span class="board-oos-marks">${marks}</span>` : '';
+  if (!marks) return '';
+  return `<span class="board-oos-label">Out of service</span><span class="board-oos-marks">${marks}</span>`;
 }
 
-function absentRouteMarkup(group, controls) {
-  const periods = ABSENCE_PERIOD_MARK.map((period) => absentPeriodMarkup(group.students, period, controls)).join('');
-  const alerts = outOfServiceAlertMarkup(group.alerts);
-  if (!periods && !alerts) return '';
-  const paint = `background-color:${absentRouteColor(group.route)};border-color:${absentRouteBorder(group.route)}`;
+function scanRowMarkup(layout, scanUrl) {
+  const size = layout.scanSize;
+  const url = escapeHtml(scanUrl || '/sms/signup.html');
+  return `<aside class="board-scan-row" style="grid-column:1 / -1;grid-row:3;--scan-size:${size}px" aria-label="Scan to get text notifications"><canvas class="board-scan-qr" width="${size}" height="${size}" data-scan-url="${url}" data-scan-size="${size}" aria-hidden="true"></canvas><p class="board-scan-copy"><span class="board-scan-title">Scan to get text notifications</span><span class="board-scan-detail">A text when a rider is absent, or when a spare covers your bus.</span></p></aside>`;
+}
+
+function announcementLineMarkup(item, start, end = start) {
+  const ink = announcementInk(item.background);
+  const row = end > start ? `${start} / ${end + 1}` : String(start);
+  const paint = [
+    `grid-column:${HALLWAY_ANNOUNCEMENT_COLUMN}`,
+    `grid-row:${row}`,
+    `background-color:${item.background}`,
+    `border-color:${item.border}`,
+    `color:${ink}`,
+  ].join(';');
+  const type = item.typeName ? `<span class="board-announcement-type">${escapeHtml(item.typeName)}</span>` : '';
+  const label = item.typeName ? `${item.typeName}: ${item.text}` : item.text;
+  const textClass = ['board-announcement-text', announcementTextClass(item)].filter(Boolean).join(' ');
+  const textStyle = announcementTextStyle(item);
+  const styled = textStyle ? ` style="${textStyle}"` : '';
+  return `<article class="board-route board-driver-line board-announcement" style="${paint}" aria-label="${escapeHtml(label)}"><p class="board-announcement-line">${type}<span class="${textClass}"${styled}>${escapeHtml(item.text)}</span></p></article>`;
+}
+
+function announcementAddedText(item) {
+  const stamp = Date.parse(item?.addedAt || '');
+  if (!Number.isFinite(stamp)) return '—';
+  const added = new Date(stamp);
+  return `${boardDate(added)} ${formatBoardClock(added.getHours() * 60 + added.getMinutes())}`;
+}
+
+export function announcementTableMarkup(announcements, types, { controls = true } = {}) {
+  const rows = announcementsForBoard(announcements, types);
+  if (!rows.length) return '<p class="board-empty">No announcements.</p>';
+  const actionHead = controls ? '<th></th>' : '';
+  const body = rows
+    .map((item) => {
+      const id = escapeHtml(item.id);
+      const typeCell = item.typeName
+        ? `<span class="board-type-swatch" style="background-color:${item.background};border-color:${item.border}"></span> ${escapeHtml(item.typeName)}`
+        : '—';
+      const actions = controls
+        ? `<td><button type="button" data-announcement-edit="${id}">Edit</button> <button type="button" data-announcement-delete="${id}">Delete</button></td>`
+        : '';
+      return `<tr><td>${escapeHtml(announcementAddedText(item))}</td><td>${typeCell}</td><td>${escapeHtml(item.text)}</td>${actions}</tr>`;
+    })
+    .join('');
+  return `<table class="board-office-table"><thead><tr><th>Added</th><th>Type</th><th>Announcement</th>${actionHead}</tr></thead><tbody>${body}</tbody></table>`;
+}
+
+export function announcementTypeMarkup(types) {
+  const rows = announcementTypes(types);
+  if (!rows.length) return '<p class="board-empty">No announcement types.</p>';
+  const body = rows
+    .map((item) => {
+      const id = escapeHtml(item.id);
+      return `<li class="board-type-row"><span class="board-type-swatch" style="background-color:${item.background};border-color:${item.border}"></span><span class="board-type-name">${escapeHtml(item.name)}</span><button type="button" data-announcement-type-edit="${id}">Edit</button><button type="button" data-announcement-type-delete="${id}">Delete</button></li>`;
+    })
+    .join('');
+  return `<ul class="board-type-list">${body}</ul>`;
+}
+
+function absentRouteMarkup(group, controls, { driverView = false, only = '', portions = null, runsFor = null, assignments = [], sparePools = null, placement = '' } = {}) {
+  const students = only === 'note' ? [] : (group.students || []).filter((student) => student.kind !== 'note');
+  const notes = only === 'student' ? [] : (group.students || []).filter((student) => student.kind === 'note');
+  const marks = driverView
+    ? portions || hallwayPortions(group.route, [...students, ...notes], assignments, runsFor)
+    : ABSENCE_PERIOD_MARK;
+  const periods = driverView
+    ? marks
+        .map((period) =>
+          absentPeriodMarkup([...students, ...notes], period, controls, {
+            keepEmpty: true,
+            markAbsent: true,
+            hideNoteTag: true,
+            hideNoteStay: true,
+            spares: hallwaySpares(group.alerts, period.id, sparePools),
+          })
+        )
+        .join('')
+    : ABSENCE_PERIOD_MARK.map((period) => absentPeriodMarkup(students, period, controls)).join('');
+  const notePeriods = driverView
+    ? ''
+    : ABSENCE_PERIOD_MARK.map((period) =>
+        absentPeriodMarkup(notes, period, controls, { hideNoteTag: only === 'note' })
+      ).join('');
+  const outside = otherNoteList(notes, controls, {
+    hideNoteTag: driverView || only === 'note',
+    hideNoteStay: driverView,
+  });
+  const alerts = only ? '' : outOfServiceAlertMarkup(group.alerts, { spare: driverView });
+  if (!periods && !notePeriods && !alerts && !outside) return '';
+  const paint = [`background-color:${absentRouteColor(group.route)}`, `border-color:${absentRouteBorder(group.route)}`, placement]
+    .filter(Boolean)
+    .join(';');
   const flag = alerts ? ' has-oos' : '';
-  const body = periods ? `<div class="board-route-periods">${periods}</div>` : '';
-  return `<article class="board-route has-absent${flag}" style="${paint}"><h3 class="board-route-name">${escapeHtml(absentRouteNumber(group.route))}</h3>${body}${alerts}</article>`;
+  const studentLabel = driverView || only === 'student' ? '' : '<span class="board-kind-label">Absent</span>';
+  const studentBody = periods
+    ? driverView
+      ? `<div class="board-route-periods">${periods}</div>`
+      : `<div class="board-route-kind is-absent">${studentLabel}<div class="board-route-periods">${periods}</div></div>`
+    : '';
+  const oosBody = alerts ? `<div class="board-route-oos">${alerts}</div>` : '';
+  const noteBody = !driverView && (notePeriods || outside) ? `<div class="board-route-notes">${notePeriods}${outside}</div>` : '';
+  const beside = driverView ? outside : '';
+  const line = driverView ? ' board-driver-line' : '';
+  const spoken = driverView
+    ? ` aria-label="${escapeHtml(`Route ${absentRouteNumber(group.route)}`)}"`
+    : '';
+  const number = `<h3 class="${driverView ? 'board-route-badge ' : ''}board-route-name">${escapeHtml(absentRouteNumber(group.route))}</h3>`;
+  return `<article class="board-route${line} has-absent${flag}" style="${paint}"${spoken}>${number}<div class="board-route-body">${studentBody}${oosBody}${noteBody}${beside}</div></article>`;
 }
 
-export function absenceMarkup(absences, { routes = [], controls = false, outOfService = [], assignments = [], date = '' } = {}) {
-  const alerts = outOfServiceRouteAlerts(outOfService, assignments, date);
-  const board = absentColumns(absences, routes, alerts);
+export function absenceMarkup(
+  absences,
+  {
+    routes = [],
+    controls = false,
+    outOfService = [],
+    assignments = [],
+    date = '',
+    driverView = false,
+    width = 0,
+    height = 0,
+    only = '',
+    runsFor = null,
+    display = null,
+    sparePools = null,
+    announcements = [],
+    announcementTypes: announcementTypeRows = [],
+    scanUrl = '',
+  } = {}
+) {
+  const pane = only === 'note' || only === 'student' ? only : '';
+  const rows = pane
+    ? (absences || []).filter((item) => absenceKind(item?.kind) === (pane === 'note' ? 'note' : 'student'))
+    : absences;
+  const alerts = pane ? [] : outOfServiceRouteAlerts(outOfService, assignments, date);
+  if (driverView) {
+    const groups = groupsWithOutOfService(absentRouteGroups(rows, routes), alerts);
+    const screen = hallwayDisplaySettings(display);
+    const posted = announcementsForBoard(announcements, announcementTypeRows);
+    const scanLayout = hallwayScanLayout({
+      routes: groups.length,
+      announcements: posted.length,
+      height,
+      columns: screen.columns,
+      maxRow: screen.maxRow,
+      minRow: screen.minRow,
+      gap: screen.gap,
+      scan: screen.scan,
+      scanSize: screen.scanSize,
+    });
+    if (!groups.length && !posted.length && !scanLayout.scan) return '<p class="board-empty">No route notes.</p>';
+    const layout = scanLayout.scan
+      ? scanLayout
+      : posted.length
+        ? hallwayLineLayout({
+            routes: groups.length,
+            announcements: posted.length,
+            height,
+            columns: screen.columns,
+            maxRow: screen.maxRow,
+            minRow: screen.minRow,
+            gap: screen.gap,
+          })
+        : driverNoteLayout({
+            count: groups.length,
+            width,
+            height,
+            columns: screen.columns,
+            maxRow: screen.maxRow,
+            minRow: screen.minRow,
+            gap: screen.gap,
+          });
+    const routeColumns = layout.routeColumns?.length
+      ? layout.routeColumns
+      : Array.from({ length: Math.max(1, layout.columns) }, (_, column) => column + 1);
+    const cards = groups
+      .map((group, index) => {
+        const placement = routeGridPlacement(index, routeColumns, {
+          scan: scanLayout.scan,
+          rows: layout.rows,
+        });
+        return absentRouteMarkup(group, controls, {
+          driverView: true,
+          only: pane,
+          assignments,
+          runsFor,
+          sparePools,
+          placement,
+        });
+      })
+      .join('');
+    const spans = announcementSpans({
+      rows: layout.rows,
+      count: posted.length,
+      scanRow: scanLayout.scan ? layout.scanRow : 0,
+    });
+    const notices = posted
+      .map((item, index) => {
+        const span = spans[index];
+        return span ? announcementLineMarkup(item, span.start, span.end) : '';
+      })
+      .join('');
+    const scan = scanLayout.scan ? scanRowMarkup(scanLayout, scanUrl) : '';
+    // Cards stay in route-number order. Each column fills from the top, and the next column starts only after that column is full.
+    // The scan line, when it fits, is row 3 across the whole board.
+    const style = [
+      `--board-cols:${layout.columns}`,
+      `--board-lines:${layout.rows}`,
+      `--board-row:${layout.rowHeight}px`,
+      scanLayout.scan ? `--board-rows:${scanLayout.rowTracks}` : '',
+      `--board-gap:${screen.gap}px`,
+      `--route-badge-pct:${screen.badge}`,
+      `--note-size:${screen.text / 100}`,
+    ]
+      .filter(Boolean)
+      .join(';');
+    const scanClass = scanLayout.scan ? ' is-scan-line' : '';
+    return `<div class="board-absent-columns is-route-order${scanClass}" style="${style}">${cards}${notices}${scan}</div>`;
+  }
+  const board = absentColumns(rows, routes, alerts, 0);
   if (!board.columns.length) {
-    return '<p class="board-empty">No absent students.</p>';
+    const empty = pane === 'student' ? 'No absent students.' : pane === 'note' ? 'No route-specific notes.' : 'No route notes.';
+    return `<p class="board-empty">${empty}</p>`;
   }
   const columns = board.columns
     .map((column) => {
-      const cards = column.routes.map((group) => absentRouteMarkup(group, controls)).join('');
+      const cards = column.routes
+        .map((group) =>
+          absentRouteMarkup(group, controls, {
+            driverView,
+            only: pane,
+          })
+        )
+        .join('');
       return `<div class="board-absent-col">${cards}</div>`;
     })
     .join('');
-  return `<div class="board-absent-columns" style="--board-lines:${board.lines}">${columns}</div>`;
+  return `<div class="board-absent-columns" style="--board-cols:${board.columns.length};--board-lines:${board.lines}">${columns}</div>`;
+}
+
+function portionClockText(when, clocks) {
+  const map = shiftClockMap(clocks);
+  return absencePortions(when)
+    .map((part) => {
+      const start = minutesOf(map[part]);
+      const label = part === 'MID' ? 'Mid day' : part;
+      return start == null ? label : `${label} ${formatBoardClock(start)}`;
+    })
+    .join(', ');
+}
+
+function addedClockText(item) {
+  const stamp = Date.parse(item?.addedAt || '');
+  if (!Number.isFinite(stamp)) return '';
+  const added = new Date(stamp);
+  const clock = formatBoardClock(added.getHours() * 60 + added.getMinutes());
+  const day = boardDate(added);
+  return day && day !== absenceDay(item?.date) ? `${day} ${clock}` : clock;
+}
+
+function officeWhenText(when, clocks) {
+  const timed = portionClockText(when, clocks);
+  return timed || absencePortions(when).map((part) => (part === 'MID' ? 'Mid day' : part)).join(', ');
+}
+
+function noteWhenText(when) {
+  return noteWhenParts(when)
+    .map((part) => (part === 'MID' ? 'Mid day' : part === 'OTHER' ? 'Other' : part))
+    .join(', ');
+}
+
+function officePortionText(when) {
+  const parts = absencePortions(when).map((part) => (part === 'MID' ? 'Midday' : part));
+  return parts.join(', ');
+}
+
+// Newest post for the day first. A row with no time falls to the bottom.
+function newestFirst(a, b) {
+  const aTime = Date.parse(a?.addedAt || '') || 0;
+  const bTime = Date.parse(b?.addedAt || '') || 0;
+  if (aTime !== bTime) return bTime - aTime;
+  return compareRoutes(a?.route, b?.route) || String(a?.name || '').localeCompare(String(b?.name || ''));
+}
+
+function busIconMarkup(bus) {
+  const label = bus ? `Bus ${bus}` : 'Bus';
+  return `<span class="board-bus-mark" title="${escapeHtml(label)}" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M6 9.5h15.2A3.3 3.3 0 0 1 24.5 13v7.2H5.5V13A3.5 3.5 0 0 1 9 9.5z" /><path d="M5.5 16.2h19" /><path d="M9.2 9.6 11 6.8h8.2l1.6 2.8" /><circle cx="10.2" cy="22.6" r="1.7" /><circle cx="20.2" cy="22.6" r="1.7" /></svg></span>`;
+}
+
+function paddleIconMarkup(bus) {
+  const label = bus ? `Bus ${bus} is stopped` : 'Bus is stopped';
+  return `<span class="board-paddle" title="${escapeHtml(label)}"><svg viewBox="0 0 36 32" aria-hidden="true"><path d="M2 16.5h7" /><polygon points="14,7 22,7 27,12 27,21 22,26 14,26 9,21 9,12" /><text x="18" y="19.4" font-size="5.4" font-weight="800" text-anchor="middle">STOP</text></svg><span class="board-sr">${escapeHtml(label)}. Try the radio.</span></span>`;
+}
+
+// The office board is a plain table. Notes stay newest first.
+// Absent students are soonest stop first. A stop the bus has already made
+// sinks to the bottom. The hallway keeps the colored route lines.
+export function officeTableMarkup(absences, { only = 'student', clocksFor, driverFor, controls = false, nowMinutes = null, stopsFor, clockOutsFor, busFor, speedFor } = {}) {
+  const kind = only === 'note' ? 'note' : 'student';
+  const source = (absences || []).filter((item) => absenceKind(item?.kind) === kind);
+  if (!source.length) {
+    return `<p class="board-empty">${kind === 'note' ? 'No route-specific notes.' : 'No absent students.'}</p>`;
+  }
+  const head = kind === 'note'
+    ? '<th>Added</th><th>Route</th><th>When</th><th>Note</th>'
+    : '<th>Student Name</th><th>Route Number</th><th>AM or Midday or PM</th><th>Driver Name</th><th>Driver contacted</th>';
+  const actionHead = controls ? '<th></th>' : '';
+  const contextFor = (item) => ({
+    nowMinutes,
+    clocks: typeof clocksFor === 'function' ? clocksFor(item.route) : clocksFor,
+    stops: typeof stopsFor === 'function' ? stopsFor(item) : [],
+    clockOuts: typeof clockOutsFor === 'function' ? clockOutsFor(item) : {},
+  });
+  const ranked = kind === 'note' ? source.sort(newestFirst).map((item) => ({ item, state: null })) : rankAbsenceRows(source, contextFor);
+  const body = ranked
+    .map(({ item, state }) => {
+      const clocks = typeof clocksFor === 'function' ? clocksFor(item.route) : clocksFor;
+      const id = escapeHtml(item.id);
+      const actions = controls
+        ? `<td><button type="button" data-absence-edit="${id}">Edit</button> <button type="button" data-absence-delete="${id}">Delete</button></td>`
+        : '';
+      if (kind === 'note') {
+        const added = addedClockText(item) || '—';
+        const when = noteWhenText(item.when) || '—';
+        const stay = item.until === 'indefinitely' ? 'Every day' : '';
+        const whenCell = [when, stay].filter(Boolean).join(' · ');
+        return `<tr><td>${escapeHtml(added)}</td><td>${escapeHtml(routeLabel(item.route))}</td><td>${escapeHtml(whenCell)}</td><td>${escapeHtml(item.name)}</td>${actions}</tr>`;
+      }
+      const stopClock = state?.scheduled && state.minutes != null ? formatBoardClock(state.minutes) : '';
+      const portion = [officePortionText(item.when), stopClock].filter(Boolean).join(' · ') || '—';
+      const driver = typeof driverFor === 'function' ? clean(driverFor(item.route)) : '';
+      const contacted = driverContacted(item, clocks);
+      const spoken = escapeHtml(`Driver contacted for ${clean(item.name)}, route ${routeLabel(item.route)}`);
+      const knows = `<td class="board-knows-cell"><label class="board-knows"><input class="board-knows-check" type="checkbox" data-absence-contacted="${id}"${contacted ? ' checked' : ''}${contacted && !item.contactedAt && !item.radioAt && !item.toldAt ? ' disabled' : ''} aria-label="${spoken}" /></label></td>`;
+      const bus = typeof busFor === 'function' ? clean(busFor(item, state)) : '';
+      const speed = typeof speedFor === 'function' ? speedFor(item, state) : null;
+      const stopped = !state?.settled && !contacted && busIsStopped(speed);
+      const name = `<td class="board-student-cell">${busIconMarkup(bus)}${stopped ? paddleIconMarkup(bus) : ''}<span>${escapeHtml(item.name)}</span></td>`;
+      const rowClass = [state?.settled ? 'is-settled' : '', stopped ? 'is-stopped' : ''].filter(Boolean).join(' ');
+      return `<tr${rowClass ? ` class="${rowClass}"` : ''}>${name}<td>${escapeHtml(routeLabel(item.route))}</td><td>${escapeHtml(portion)}</td><td>${escapeHtml(driver || '—')}</td>${knows}${actions}</tr>`;
+    })
+    .join('');
+  return `<table class="board-office-table"><thead><tr>${head}${actionHead}</tr></thead><tbody>${body}</tbody></table>`;
+}
+
+export function absentStudentManagerMarkup(absences, options = {}) {
+  return officeTableMarkup(absences, { ...options, only: 'student' });
 }
 
 export function availableMarkup(drivers) {
   if (!drivers.length) {
     return '<p class="board-empty">No drivers are available.</p>';
   }
+  const cell = (value) => escapeHtml(clean(value) || '—');
   const rows = drivers
-    .map((driver) => {
-      const status = driver.status
-        ? `<span class="board-available-status">${escapeHtml(driver.status)}</span>`
-        : '<span class="board-available-status is-quiet">—</span>';
-      const clock = driver.clockOut == null ? '—' : formatBoardClock(driver.clockOut);
-      const available = driver.status ? ' is-available' : '';
-      return `<li class="board-available-row${available}"><span class="board-available-route">${escapeHtml(driver.route)}</span><span class="board-available-driver">${escapeHtml(driver.driver)}</span>${status}<span class="board-available-out">${clock}</span></li>`;
-    })
+    .map(
+      (driver) =>
+        `<tr><td>${cell(driver.route)}</td><td>${cell(driver.driver)}</td><td>${cell(driver.location)}</td><td>${cell(driver.timeAvailable)}</td><td>${cell(driver.commitment)}</td></tr>`
+    )
     .join('');
-  return `<div class="board-available"><div class="board-available-head"><span>Route</span><span>Driver</span><span>Status</span><span>Clock out</span></div><ul class="board-available-list">${rows}</ul></div>`;
+  return `<div class="board-available"><table class="board-available-table"><thead><tr><th>Route number</th><th>Usual driver name</th><th>Current location</th><th>Time available</th><th>Next commitment</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }

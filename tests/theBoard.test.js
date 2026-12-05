@@ -7,8 +7,47 @@ import {
   absenceSchedules,
   replaceAbsenceSchedule,
   absenceMarkup,
+  absenceNeedsRadio,
+  absenceStopState,
+  busIsStopped,
+  driverContacted,
+  markAbsenceStop,
+  rankAbsenceRows,
+  setDriverContacted,
+  shouldMarkAbsenceStop,
+  absentStudentManagerMarkup,
+  officeTableMarkup,
+  setAbsenceNotice,
+  carryAbsenceNotices,
   absencesForDate,
   absentColumns,
+  driverNoteLayout,
+  hallwayDisplaySettings,
+  hallwayRoutePlacements,
+  hallwayScanLayout,
+  hallwayLineLayout,
+  announcementSpans,
+  announcementInk,
+  announcementTableMarkup,
+  announcementTypeMarkup,
+  announcementTypes,
+  saveAnnouncementType,
+  removeAnnouncementType,
+  postAnnouncement,
+  removeAnnouncement,
+  defaultOfficePanes,
+  dispatchTileCopy,
+  layoutOfficeTiles,
+  moveOfficePane,
+  moveOfficeTile,
+  officeTileIndexAt,
+  officeTileOrderFromFractions,
+  outOfServiceBusesOn,
+  resizeOfficePane,
+  resizeOfficePaneBy,
+  officePaneFocus,
+  officePaneFractions,
+  officePanesFromFractions,
   absentRouteBorder,
   absentRouteColor,
   absentRouteGroups,
@@ -18,6 +57,13 @@ import {
   pairedAbsenceBus,
   pairedAbsenceRoute,
   postAbsenceDays,
+  recordAdminAbsenceNote,
+  removeAdminAbsenceNote,
+  adminAbsenceNotesMarkup,
+  postRouteNote,
+  postRouteNotes,
+  noteWhenParts,
+  hallwayExamples,
   toggleAbsenceDay,
   rememberedNames,
   resolveAbsenceRoute,
@@ -26,14 +72,15 @@ import {
   assignOutOfServiceSpare,
   keyRackMarkup,
   keyRackPanelMarkup,
+  tagReminderMarkup,
   normalizeOutOfServicePeriods,
   outOfServiceDateChoices,
   outOfServiceManagerView,
   placeOutOfServiceSpare,
   availableDrivers,
   availableMarkup,
+  nextSchoolStop,
   isSchoolZone,
-  normalizeEarlyMinutes,
   noteSchoolVisits,
   noteYardReturns,
   darkBuses,
@@ -46,6 +93,7 @@ import {
   spareAssignmentWarnings,
   spareAssignPrompt,
   spareForPortion,
+  spareBusyFacts,
   sparePortionWarnings,
   sparePoolChoiceMarkup,
   sparePoolMarkup,
@@ -68,6 +116,7 @@ import {
   darkBusPillTone,
   darkBusScreen,
   darkBusSwitchNote,
+  earlyReleaseScreenFromRuns,
   earlyReleaseWatch,
   restoreRegularPmClocks,
   powerOnForRun,
@@ -75,6 +124,7 @@ import {
   applyPowerOns,
   busesInService,
   busesStarted,
+  busesAwaitingPower,
   rememberPowerOns,
   withRememberedPowerOns,
   rememberAlertTimes,
@@ -83,6 +133,7 @@ import {
   lookupStudents,
   normalizeDarkBusAlert,
   normalizeStudentCheckAlert,
+  flashReaches,
   isStudentCheckConfig,
   countsAsStudentCheck,
   studentCheckDepartures,
@@ -105,6 +156,8 @@ import {
   removeOutOfService,
   removePairing,
   routeRunChoices,
+  routeSegmentStartMinutes,
+  substitutionSyncDue,
   savePairing,
   applyScheduleClocks,
   assignRouteBuses,
@@ -140,26 +193,51 @@ describe('dark bus alert', () => {
     assert.deepEqual(normalizeDarkBusAlert(null), {
       graceMinutes: 5,
       sound: true,
-      flash: true,
+      flash: 'screen',
       cover: true,
       midAt: '09:30',
       pmAt: '13:00',
+      earlyMidAt: '',
+      earlyPmAt: '11:00',
       activityLog: false,
     });
     assert.deepEqual(normalizeDarkBusAlert({ graceMinutes: 0, sound: false, flash: false, cover: false }), {
       graceMinutes: 0,
       sound: false,
-      flash: false,
+      flash: 'buttons',
       cover: false,
       midAt: '09:30',
       pmAt: '13:00',
+      earlyMidAt: '',
+      earlyPmAt: '11:00',
       activityLog: false,
     });
     assert.equal(normalizeDarkBusAlert({ activityLog: true }).activityLog, true);
     assert.equal(normalizeDarkBusAlert({ midAt: '10:15', pmAt: '14:05' }).midAt, '10:15');
     assert.equal(normalizeDarkBusAlert({ midAt: '10:15', pmAt: '14:05' }).pmAt, '14:05');
+    assert.equal(normalizeDarkBusAlert({ earlyPmAt: '10:45', earlyMidAt: '10:00' }).earlyPmAt, '10:45');
+    assert.equal(normalizeDarkBusAlert({ earlyPmAt: '10:45', earlyMidAt: '10:00' }).earlyMidAt, '10:00');
+    assert.equal(normalizeDarkBusAlert({ earlyMidAt: 'noon' }).earlyMidAt, '');
+    assert.equal(normalizeDarkBusAlert({ earlyPmAt: 'noon' }).earlyPmAt, '11:00');
     assert.equal(normalizeDarkBusAlert({ midAt: 'noon' }).midAt, '09:30');
-    assert.equal(normalizeDarkBusAlert({ sound: false }).flash, true);
+    assert.equal(normalizeDarkBusAlert({ sound: false }).flash, 'screen');
+    assert.equal(normalizeDarkBusAlert({ flash: false }).flash, 'buttons');
+    assert.equal(normalizeDarkBusAlert({ flash: 'off' }).flash, 'off');
+    assert.equal(normalizeDarkBusAlert({ flash: true }).flash, 'screen');
+    assert.equal(normalizeDarkBusAlert({ flash: 'buttons' }).flash, 'buttons');
+    assert.equal(normalizeDarkBusAlert({ flash: 'pills' }).flash, 'pills');
+    assert.equal(normalizeDarkBusAlert({ flash: 'nope' }).flash, 'screen');
+    assert.equal(flashReaches('off', 'buttons'), false);
+    assert.equal(flashReaches('buttons', 'buttons'), true);
+    assert.equal(flashReaches('buttons', 'pills'), false);
+    assert.equal(flashReaches('pills', 'buttons'), true);
+    assert.equal(flashReaches('pills', 'pills'), true);
+    assert.equal(flashReaches('pills', 'screen'), false);
+    assert.equal(flashReaches(false, 'buttons'), true);
+    assert.equal(flashReaches(false, 'pills'), false);
+    assert.equal(flashReaches('off', 'screen'), false);
+    assert.equal(flashReaches(true, 'pills'), true);
+    assert.equal(flashReaches('screen', 'screen'), true);
     assert.equal(normalizeDarkBusAlert({ sound: false }).cover, true);
     assert.equal(normalizeDarkBusAlert({ graceMinutes: 90 }).graceMinutes, 60);
     assert.equal(normalizeDarkBusAlert({ graceMinutes: 'soon' }).graceMinutes, 5);
@@ -473,11 +551,55 @@ describe('dark bus screen', () => {
       ['53', '10']
     );
     assert.equal(darkBuses(runs, 11 * 60 + 56, 1).some((alert) => alert.run === 'PM'), false);
-    const earlyView = { midAt: '11:50', pmAt: '11:50', earlyRelease: true };
-    assert.equal(darkBusScreen(11 * 60 + 49, earlyView), 'AM');
-    assert.equal(darkBusScreen(11 * 60 + 50, earlyView), 'PM');
-    assert.match(darkBusSwitchNote('AM', 'AM', earlyView), /AM until 11:50 AM/);
+    const earlyView = { earlyPmAt: '11:00', earlyRelease: true };
+    assert.equal(darkBusScreen(10 * 60 + 59, earlyView), 'AM');
+    assert.equal(darkBusScreen(11 * 60, earlyView), 'PM');
+    assert.equal(darkBusScreen(10 * 60, { earlyRelease: true }), 'AM');
+    assert.equal(darkBusScreen(11 * 60, { earlyRelease: true }), 'PM');
+    assert.equal(darkBusScreen(12 * 60, { midAt: '09:30', pmAt: '13:00', earlyRelease: true }), 'PM');
+    assert.equal(darkBusScreen(11 * 60 + 30, { earlyPmAt: '12:00', earlyRelease: true }), 'AM');
+    assert.equal(darkBusScreen(12 * 60, { earlyPmAt: '12:00', earlyRelease: true }), 'PM');
+    const earlyWithMid = { earlyMidAt: '10:15', earlyPmAt: '11:30', earlyRelease: true };
+    assert.equal(darkBusScreen(10 * 60, earlyWithMid), 'AM');
+    assert.equal(darkBusScreen(10 * 60 + 15, earlyWithMid), 'MID');
+    assert.equal(darkBusScreen(11 * 60 + 30, earlyWithMid), 'PM');
+    assert.match(darkBusSwitchNote('AM', 'AM', earlyView), /AM until 11:00 AM/);
+    assert.match(darkBusSwitchNote('AM', 'AM', { earlyRelease: true }), /AM until 11:00 AM/);
+    assert.match(darkBusSwitchNote('AM', 'AM', { earlyPmAt: '12:00', earlyRelease: true }), /AM until 12:00 PM/);
     assert.match(darkBusSwitchNote('AM', 'AM', earlyView), /Midday routes are not watched/);
+    assert.doesNotMatch(darkBusSwitchNote('AM', 'AM', earlyView), /MID until/);
+    const days = { Monday: false, Tuesday: false, Wednesday: false, Thursday: true, Friday: false };
+    const week = { Monday: true, Tuesday: true, Wednesday: true, Thursday: true, Friday: true };
+    const notThursday = { Monday: true, Tuesday: true, Wednesday: true, Thursday: false, Friday: true };
+    const watchedTrips = earlyReleaseWatch(runs, { 10: '11:55', 53: '11:50' }, {
+      date: '2026-12-03',
+      trips: [
+        { name: '10 AM', session: 0, start: '06:50:00', end: '08:30:00', ...week },
+        { name: 'MD 10 Cosmo W/Th', session: 2, start: '11:40:00', end: '12:00:00', Wednesday: true, Thursday: true },
+        { name: 'MD 10 Cosmo M/T/F', session: 2, start: '12:25:00', end: '12:40:00', ...notThursday, Wednesday: false },
+        { name: '10 PM NORTHERN HEIGHTS Early Release', session: 1, start: '12:27:00', end: '13:11:00', ...days },
+        { name: '10 PM SHUKSAN Early Release', session: 1, start: '14:07:00', end: '14:37:00', ...days },
+        { name: '10 PM NORTHERN HEIGHTS', session: 1, start: '14:37:00', end: '16:30:00', ...notThursday },
+        { name: 'TH MD 53', session: 2, start: '12:07:00', end: '13:25:00', disabled: true, ...days },
+        { name: '53 PM Early Release', session: 1, start: '12:20:00', end: '13:00:00', ...days },
+      ],
+    });
+    const mid = watchedTrips.runs.filter((run) => run.run === 'MID');
+    assert.deepEqual(mid.map((run) => [run.route, run.clockIn, run.clockOut]), [['10', '11:40', '12:00']]);
+    const afternoon = watchedTrips.runs.filter((run) => run.route === '10' && run.run === 'PM');
+    assert.deepEqual(afternoon.map((run) => [run.clockIn, run.clockOut]), [
+      ['11:55', '13:11'],
+      ['14:07', '14:37'],
+    ]);
+    assert.equal(watchedTrips.runs.find((run) => run.route === '53' && run.run === 'PM').clockIn, '11:50');
+    assert.equal(watchedTrips.runs.some((run) => run.route === '53' && run.run === 'MID'), false);
+    const screen = earlyReleaseScreenFromRuns({ earlyPmAt: '11:00', earlyMidAt: '', earlyRelease: true }, watchedTrips.runs);
+    assert.equal(screen.earlyMidAt, '11:40');
+    assert.equal(screen.earlyPmAt, '11:50');
+    assert.equal(darkBusScreen(11 * 60 + 40, screen), 'MID');
+    assert.equal(darkBusScreen(11 * 60 + 50, screen), 'PM');
+    assert.match(darkBusSwitchNote('AM', 'AM', earlyWithMid), /AM until 10:15 AM/);
+    assert.match(darkBusSwitchNote('AM', 'AM', earlyWithMid), /MID until 11:30 AM/);
 
     const stored = [
       { route: '10', run: 'PM', clockIn: '11:55' },
@@ -509,6 +631,17 @@ describe('dark bus screen', () => {
     assert.deepEqual(busesStarted([am], 9 * 60), ['61']);
     assert.deepEqual(busesInService([am], 9 * 60), []);
     assert.deepEqual(busesStarted([am], 6 * 60 + 40), []);
+    assert.deepEqual(busesAwaitingPower([am], [], null, 6 * 60 + 40), []);
+    assert.deepEqual(busesAwaitingPower([am], [], null, 6 * 60 + 50), ['61']);
+    assert.deepEqual(busesAwaitingPower([am], [], null, 9 * 60), ['61']);
+    const remembered = rememberPowerOns(null, [{ ...am, poweredOnAt: '6:51' }], '2026-12-03');
+    assert.deepEqual(busesAwaitingPower([am], [], remembered, 9 * 60, '2026-12-03'), []);
+    const afternoon = { ...am, run: 'PM', clockIn: '14:00', clockOut: '16:00' };
+    assert.deepEqual(busesAwaitingPower([am, afternoon], [], remembered, 14 * 60, '2026-12-03'), ['61']);
+    assert.deepEqual(
+      busesAwaitingPower([am], [{ route: '10', usualBus: '61', spareBus: '9' }], null, 6 * 60 + 50),
+      ['9']
+    );
     assert.equal(darkBusHasFlash([am], 6 * 60 + 52, 5), false);
     assert.equal(darkBusHasFlash([am, sameStart, earlier], 6 * 60, 5), false);
     assert.equal(darkBusHasFlash([am], 6 * 60 + 56, 5), true);
@@ -861,6 +994,42 @@ describe('dark buses', () => {
   });
 });
 
+describe('out of service Routefinder sync', () => {
+  const at = (hour, minute, second = 0) => new Date(2026, 10, 20, hour, minute, second);
+  const seven = [7 * 60];
+
+  it('collects each route segment clock-in once', () => {
+    assert.deepEqual(
+      routeSegmentStartMinutes([
+        { route: '12', run: 'AM', clockIn: '6:15' },
+        { route: '4', run: 'AM', clockIn: '6:15' },
+        { route: '12', run: 'PM', clockIn: '14:00' },
+        { route: '', bus: '9', clockIn: '6:40' },
+        { route: '8', run: 'MID', clockIn: '' },
+      ]),
+      [6 * 60 + 15, 14 * 60]
+    );
+  });
+
+  it('asks Routefinder every ten minutes, and every minute in the ten minutes before a segment starts', () => {
+    assert.equal(substitutionSyncDue({ now: at(6, 0), lastCheckAt: null, starts: seven }), true);
+    assert.equal(substitutionSyncDue({ now: at(6, 9), lastCheckAt: at(6, 0), starts: seven }), false);
+    assert.equal(substitutionSyncDue({ now: at(6, 10), lastCheckAt: at(6, 0), starts: seven }), true);
+    assert.equal(substitutionSyncDue({ now: at(6, 49), lastCheckAt: at(6, 40), starts: seven }), false);
+    assert.equal(substitutionSyncDue({ now: at(6, 50), lastCheckAt: at(6, 40), starts: seven }), true);
+    assert.equal(substitutionSyncDue({ now: at(6, 50, 30), lastCheckAt: at(6, 50), starts: seven }), false);
+    assert.equal(substitutionSyncDue({ now: at(6, 51), lastCheckAt: at(6, 50), starts: seven }), true);
+    assert.equal(substitutionSyncDue({ now: at(6, 59), lastCheckAt: at(6, 58), starts: seven }), true);
+    assert.equal(substitutionSyncDue({ now: at(7, 0), lastCheckAt: at(6, 59), starts: seven }), false);
+    assert.equal(substitutionSyncDue({ now: at(7, 9), lastCheckAt: at(7, 0), starts: seven }), false);
+    assert.equal(substitutionSyncDue({ now: at(7, 10), lastCheckAt: at(7, 0), starts: seven }), true);
+    assert.equal(
+      substitutionSyncDue({ now: at(6, 16), lastCheckAt: at(6, 15), starts: [6 * 60 + 15, 6 * 60 + 20] }),
+      true
+    );
+  });
+});
+
 describe('out of service', () => {
   it('keeps one spare assignment per route and names the usual bus', () => {
     const once = addOutOfService([], { route: '12', usualBus: '42', spareBus: '7', note: 'In the shop' });
@@ -929,6 +1098,228 @@ describe('out of service', () => {
     assert.match(panel, /data-oos-edit="14"/);
     assert.match(panel, /Back in service/);
     assert.equal(keyRackPanelMarkup(saved, '15'), '');
+    const row = {
+      route: '12',
+      usualBus: '14',
+      spares: { AM: '9', MID: '9', PM: '45' },
+      periods: [{ start: '2026-12-03', end: '2026-12-03' }],
+    };
+    const cell = (markup, bus) => {
+      const at = markup.indexOf(`data-oos-hook="${bus}"`);
+      return markup.slice(markup.lastIndexOf('<button', at), markup.indexOf('</button>', at));
+    };
+    const covering = keyRackMarkup([row], '2026-12-03', 'AM');
+    assert.match(cell(covering, '9'), /board-key-icon/);
+    assert.match(cell(covering, '9'), /class="board-key is-assigned"/);
+    assert.match(cell(covering, '9'), /Spare for route 12/);
+    assert.doesNotMatch(covering, /board-key-route/);
+    assert.match(cell(covering, '14'), /board-key-tag/);
+    const afternoon = keyRackMarkup([row], '2026-12-03', 'PM');
+    assert.match(cell(afternoon, '45'), /board-key-icon/);
+    assert.match(cell(afternoon, '45'), /Spare for route 12/);
+    assert.doesNotMatch(cell(afternoon, '9'), /Spare for route/);
+    assert.doesNotMatch(afternoon, /board-key-route/);
+    const unnamed = {
+      usualBus: '14',
+      spares: { AM: '9', MID: '9', PM: '9' },
+      periods: [{ start: '2026-12-03', end: '2026-12-03' }],
+    };
+    const lookedUp = keyRackMarkup([unnamed], '2026-12-03', 'AM', { '14': '12' });
+    assert.match(cell(lookedUp, '9'), /Spare for route 12/);
+    assert.match(cell(lookedUp, '9'), /board-key-icon/);
+    assert.doesNotMatch(lookedUp, /board-key-route/);
+    const morningOnly = {
+      route: '6',
+      usualBus: '11',
+      spareBus: '38',
+      run: 'AM',
+      periods: [{ start: '2026-12-03', end: '2026-12-03' }],
+    };
+    const duringMorning = keyRackMarkup([morningOnly], '2026-12-03', 'AM');
+    assert.match(cell(duringMorning, '11'), /<span class="board-key-tag"/);
+    assert.doesNotMatch(cell(duringMorning, '11'), /is-remembered/);
+    const afterMorning = keyRackMarkup([morningOnly], '2026-12-03', 'MID');
+    const afterDay = keyRackMarkup([morningOnly], '2026-12-03', 'PM');
+    for (const later of [afterMorning, afterDay]) {
+      assert.match(cell(later, '11'), /board-key-tag is-remembered/);
+      assert.match(cell(later, '11'), /is-remembered/);
+      assert.match(cell(later, '11'), /Tag was up for AM/);
+      assert.match(cell(later, '11'), /aria-pressed="false"/);
+      assert.doesNotMatch(cell(later, '11'), /board-key-icon/);
+    }
+    const afternoonOnly = keyRackMarkup(
+      [{ usualBus: '40', spareBus: '69', run: 'PM', periods: [{ start: '2026-12-03', end: '2026-12-03' }] }],
+      '2026-12-03',
+      'AM'
+    );
+    assert.match(cell(afternoonOnly, '40'), /board-key-tag is-later/);
+    assert.match(cell(afternoonOnly, '40'), /Tag goes up for PM/);
+    assert.doesNotMatch(cell(afternoonOnly, '40'), /board-key-icon/);
+    assert.doesNotMatch(cell(afternoonOnly, '40'), /is-remembered/);
+    const returns = {
+      usualBus: '19',
+      spares: { AM: '62', MID: '19', PM: '62' },
+      periods: [{ start: '2026-12-03', end: '2026-12-03' }],
+    };
+    const midReturn = keyRackMarkup([returns], '2026-12-03', 'MID');
+    assert.match(cell(midReturn, '19'), /board-key-tag is-later/);
+    assert.match(cell(midReturn, '19'), /Tag was up for AM/);
+    assert.match(cell(midReturn, '19'), /Tag goes up for PM/);
+    assert.doesNotMatch(cell(midReturn, '19'), /is-remembered/);
+    const backOn = {
+      usualBus: '10',
+      spares: { AM: '38', MID: '10', PM: '10' },
+      periods: [{ start: '2026-12-03', end: '2026-12-03' }],
+    };
+    const backMorning = keyRackMarkup([backOn], '2026-12-03', 'AM');
+    assert.match(cell(backMorning, '10'), /<span class="board-key-tag"/);
+    assert.doesNotMatch(cell(backMorning, '10'), /is-remembered/);
+    const backAfternoon = keyRackMarkup([backOn], '2026-12-03', 'PM');
+    assert.match(cell(backAfternoon, '10'), /board-key-tag is-remembered/);
+    assert.match(cell(backAfternoon, '10'), /Tag was up for AM/);
+    assert.doesNotMatch(cell(backAfternoon, '10'), /board-key-icon/);
+  });
+
+  it('lists when a red tag goes on a hook and when it comes off', () => {
+    const rows = [
+      { usualBus: '10', spares: { AM: '38', MID: '10', PM: '10' }, periods: [{ start: '2026-12-03', end: '2026-12-03' }] },
+      { usualBus: '19', spares: { AM: '62', MID: '19', PM: '62' }, periods: [{ start: '2026-12-03', end: '2026-12-03' }] },
+      { usualBus: '37', spares: { AM: '37', MID: '52', PM: '52' }, periods: [{ start: '2026-12-03', end: '2026-12-03' }] },
+      { usualBus: '40', spares: { AM: '40', MID: '40', PM: '69' }, periods: [{ start: '2026-12-03', end: '2026-12-03' }] },
+    ];
+    const morning = tagReminderMarkup(rows, { date: '2026-12-03', portion: 'AM' });
+    const at930 = morning.indexOf('9:30 AM');
+    const at100 = morning.indexOf('1:00 PM');
+    const midday = morning.slice(at930, at100);
+    assert.match(midday, /Put a tag on 37/);
+    assert.match(midday, /Take the tag off 10 and 19/);
+    assert.doesNotMatch(midday, /40/);
+    const afternoon = morning.slice(at100, morning.indexOf('Tomorrow, before AM'));
+    assert.match(afternoon, /Put a tag on 19 and 40/);
+    assert.doesNotMatch(afternoon, /37/);
+    assert.match(morning, /Tomorrow, before AM/);
+    assert.match(morning, /Take the tag off 19, 37, and 40/);
+    const evening = tagReminderMarkup(rows, { date: '2026-12-03', portion: 'PM' });
+    assert.doesNotMatch(evening, /9:30 AM/);
+    assert.doesNotMatch(evening, /1:00 PM/);
+    assert.match(evening, /Take the tag off 19, 37, and 40/);
+    assert.doesNotMatch(evening, /Take the tag off 10/);
+    const duringMid = tagReminderMarkup(rows, { date: '2026-12-03', portion: 'MID' });
+    assert.doesNotMatch(duringMid, /9:30 AM/);
+    assert.match(duringMid, /1:00 PM/);
+    assert.match(duringMid, /Put a tag on 19 and 40/);
+    const steady = tagReminderMarkup(
+      [{ usualBus: '14', spares: { AM: '9', MID: '9', PM: '9' }, periods: [{ start: '2026-12-03', end: 'indefinitely' }] }],
+      { date: '2026-12-03', portion: 'AM' }
+    );
+    assert.match(steady, /No tag changes left today/);
+    const swapped = tagReminderMarkup(
+      [{ usualBus: '14', spares: { AM: '9', MID: '9', PM: '45' }, periods: [{ start: '2026-12-03', end: 'indefinitely' }] }],
+      { date: '2026-12-03', portion: 'AM' }
+    );
+    assert.match(swapped, /No tag changes left today/);
+    const later = tagReminderMarkup(
+      [{ usualBus: '22', spareBus: '45', run: 'PM', periods: [{ start: '2026-12-04', end: '2026-12-04' }] }],
+      { date: '2026-12-03', portion: 'PM' }
+    );
+    assert.match(later, /Tomorrow 1:00 PM/);
+    assert.match(later, /Put a tag on 22/);
+    assert.doesNotMatch(later, /Tomorrow, before AM/);
+    const early = tagReminderMarkup(
+      [{ usualBus: '11', spareBus: '38', run: 'AM', periods: [{ start: '2026-12-03', end: '2026-12-03' }] }],
+      { date: '2026-12-03', portion: 'AM', screen: { earlyRelease: true, earlyPmAt: '11:00', earlyMidAt: '' } }
+    );
+    assert.match(early, /11:00 AM/);
+    assert.match(early, /Take the tag off 11/);
+    assert.doesNotMatch(early, /9:30 AM/);
+    const view = outOfServiceManagerView(rows, { date: '2026-12-03', portion: 'PM' });
+    assert.match(view.reminders, /Tomorrow, before AM/);
+  });
+
+  it('checks each out-of-service bus against the bus assigned to it', () => {
+    const rows = [
+      {
+        usualBus: '14',
+        spares: { AM: '9', MID: '9', PM: '45' },
+        days: { '2026-12-04': { AM: '22', MID: '22', PM: '22' } },
+        periods: [{ start: '2026-12-03', end: '2026-12-04' }],
+      },
+      {
+        route: '6',
+        usualBus: '11',
+        spareBus: '38',
+        run: 'AM',
+        periods: [{ start: '2026-12-03', end: '2026-12-03' }],
+      },
+      {
+        usualBus: '10',
+        spares: { AM: '38', MID: '10', PM: '10' },
+        periods: [{ start: '2026-12-03', end: '2026-12-03' }],
+      },
+    ];
+    const options = {
+      date: '2026-12-03',
+      portion: 'PM',
+      busRoutes: { '14': '12' },
+      busRoutesByPortion: {
+        AM: { '14': '12' },
+        MID: { '14': '12' },
+        PM: { '14': '19' },
+      },
+      reg: [{ bus: '11', kind: 'HDX 78P' }],
+      wheelchairs: { '12': 2 },
+    };
+    const view = outOfServiceManagerView(rows, options);
+    const cell = (markup, bus) => {
+      const at = markup.indexOf(`data-oos-hook="${bus}"`);
+      return markup.slice(markup.lastIndexOf('<button', at), markup.indexOf('</button>', at));
+    };
+    const grid = (markup, portion) => {
+      const at = markup.indexOf(`data-logic-portion="${portion}"`);
+      const start = markup.lastIndexOf('<section', at);
+      return markup.slice(start, markup.indexOf('</section>', at));
+    };
+    const mark = (chart, bus, spare) => {
+      const rowAt = chart.indexOf(`data-logic-bus="${bus}"`);
+      const row = chart.slice(chart.lastIndexOf('<tr', rowAt), chart.indexOf('</tr>', rowAt));
+      const at = row.indexOf(`data-logic-spare="${spare}"`);
+      return row.slice(row.lastIndexOf('<td', at), row.indexOf('>', at));
+    };
+    assert.equal(view.currentPortion, 'PM');
+    assert.match(cell(view.rack, '45'), /board-key-icon/);
+    assert.match(cell(view.rack, '45'), /Spare for route 12/);
+    assert.doesNotMatch(view.rack, /board-key-route/);
+    const morning = grid(view.logic, 'AM');
+    const midday = grid(view.logic, 'MID');
+    const afternoon = grid(view.logic, 'PM');
+    assert.match(morning, /data-logic-column="9"/);
+    assert.match(morning, /data-logic-column="38"/);
+    assert.match(morning, /Route 12/);
+    assert.match(morning, /Needs 2 wheelchairs/);
+    assert.match(morning, /HDX 78P/);
+    assert.match(morning, /Route 6/);
+    assert.match(mark(morning, '14', '9'), /is-match/);
+    assert.doesNotMatch(mark(morning, '14', '38'), /is-match/);
+    assert.match(mark(morning, '11', '38'), /is-match/);
+    assert.match(mark(morning, '10', '38'), /is-match/);
+    assert.doesNotMatch(midday, /data-logic-bus="11"/);
+    assert.match(mark(midday, '14', '9'), /is-match/);
+    assert.doesNotMatch(mark(midday, '10', '9'), /is-match/);
+    assert.doesNotMatch(midday, /data-logic-column="10"/);
+    assert.match(midday, /data-logic-column="\?"/);
+    assert.match(midday, /aria-label="No spare"/);
+    assert.match(mark(midday, '10', '?'), /is-match/);
+    assert.match(midday, /Bus 10 has no spare/);
+    assert.match(afternoon, /is-now/);
+    assert.match(afternoon, /Route 19/);
+    assert.match(mark(afternoon, '14', '45'), /is-match/);
+    assert.match(mark(afternoon, '10', '?'), /is-match/);
+    assert.doesNotMatch(afternoon, /data-logic-bus="11"/);
+    const nextDay = outOfServiceManagerView(rows, { ...options, date: '2026-12-04', portion: '' });
+    assert.match(mark(grid(nextDay.logic, 'AM'), '14', '22'), /is-match/);
+    assert.doesNotMatch(grid(nextDay.logic, 'AM'), /data-logic-bus="11"/);
+    assert.match(grid(outOfServiceManagerView(rows, { ...options, date: '2026-12-05' }).logic, 'AM'), /None/);
+    assert.equal(outOfServiceManagerView([]).logic.match(/None/g).length, 3);
   });
 
   it('keeps a bus out between a start date and an end date, including more than one period', () => {
@@ -1116,6 +1507,79 @@ describe('out of service', () => {
     assert.match(view.buses, /Edit days/);
     assert.equal(other.length, 2);
   });
+
+  it('tells which spare is already covering another bus for the part of the day being chosen', () => {
+    const rows = [
+      {
+        id: 'a',
+        usualBus: '11',
+        route: '6',
+        note: 'Shop',
+        spares: { AM: '9', MID: '', PM: '9' },
+        periods: [{ start: '2026-11-30', end: 'indefinitely' }],
+        days: { '2026-12-02': { AM: '12', MID: '9', PM: '9' } },
+      },
+    ];
+    const morning = spareBusyFacts({
+      bus: '9',
+      portions: ['AM'],
+      periods: [{ start: '2026-11-30', end: '2026-12-04' }],
+      outOfService: rows,
+    });
+    assert.equal(morning.substitutions[0].usualBus, '11');
+    assert.equal(morning.substitutions[0].route, '6');
+    assert.equal(morning.substitutions[0].note, 'Shop');
+    assert.deepEqual(morning.substitutions[0].portions, ['AM']);
+    assert.equal(morning.substitutions[0].spares.PM, '9');
+    const midday = spareBusyFacts({
+      bus: '9',
+      portions: ['MID'],
+      periods: [{ start: '2026-12-01', end: '2026-12-05' }],
+      outOfService: rows,
+    });
+    assert.deepEqual(midday.substitutions[0].portions, ['MID']);
+    const before = spareBusyFacts({
+      bus: '9',
+      portions: ['AM'],
+      periods: [{ start: '2026-10-01', end: '2026-10-02' }],
+      outOfService: rows,
+    });
+    assert.equal(before.substitutions.length, 0);
+    const editing = spareBusyFacts({
+      bus: '9',
+      portions: ['AM'],
+      periods: [{ start: '2026-11-30', end: 'indefinitely' }],
+      outOfService: rows,
+      ignoreId: 'a',
+    });
+    assert.equal(editing.substitutions.length, 0);
+    const sameBus = spareBusyFacts({
+      bus: '9',
+      portions: ['AM'],
+      periods: [{ start: '2026-11-30', end: 'indefinitely' }],
+      outOfService: rows,
+      usualBus: '11',
+    });
+    assert.equal(sameBus.substitutions.length, 0);
+    const routeBus = spareBusyFacts({
+      bus: '61',
+      portions: ['AM', 'PM'],
+      fleet: [{ bus: '61', routes: [{ route: '10', portions: ['AM', 'PM'] }] }],
+    });
+    assert.deepEqual(routeBus.routes, [{ route: '10', portions: ['AM', 'PM'] }]);
+    const middayRoute = spareBusyFacts({
+      bus: '61',
+      portions: ['MID'],
+      fleet: [{ bus: '61', routes: [{ route: '10', portions: ['AM', 'PM'] }] }],
+    });
+    assert.equal(middayRoute.routes.length, 0);
+    const unscheduled = spareBusyFacts({
+      bus: '86',
+      portions: ['AM'],
+      fleet: [{ bus: '86', routes: [{ route: '4', portions: [] }] }],
+    });
+    assert.equal(unscheduled.routes.length, 0);
+  });
 });
 
 describe('bus assignments', () => {
@@ -1242,27 +1706,31 @@ describe('available drivers', () => {
     note: 'AW, BHS/LOW, BHS',
   };
 
-  it('lists only drivers who are empty or back early', () => {
+  it('lists a driver who is done with schools until clock-out', () => {
     const drivers = availableDrivers([...rhys, angela, { ...am, driver: '' }], 8 * 60, [
       { fleet: '61', zone: 'Sehome' },
     ]);
     assert.deepEqual(
-      drivers.map((driver) => [driver.route, driver.driver, driver.status]),
-      [['10', 'Rhys', 'Empty']]
+      drivers.map((driver) => [driver.route, driver.driver, driver.commitment, driver.minutes]),
+      [['10', 'Rhys', 'Clock-out 9:00 AM', 60]]
     );
-    assert.equal(drivers[0].clockOut, 9 * 60);
+    assert.equal(drivers[0].location, 'Sehome');
+    assert.equal(drivers[0].timeAvailable, '1 hr');
     const markup = availableMarkup(drivers);
     assert.match(markup, /Rhys/);
-    assert.match(markup, /Empty/);
-    assert.match(markup, /9:00 AM/);
-    assert.match(markup, /Clock out/);
+    assert.match(markup, /Route number/);
+    assert.match(markup, /Usual driver name/);
+    assert.match(markup, /Current location/);
+    assert.match(markup, /Time available/);
+    assert.match(markup, /Next commitment/);
+    assert.match(markup, /Sehome/);
+    assert.match(markup, /1 hr/);
+    assert.match(markup, /Clock-out 9:00 AM/);
     assert.doesNotMatch(markup, /Angela/);
-    assert.equal(normalizeEarlyMinutes(null), 15);
-    assert.equal(normalizeEarlyMinutes({ minutes: 200 }), 180);
-    assert.equal(normalizeEarlyMinutes('soon'), 15);
+    assert.doesNotMatch(markup, /Next School/);
   });
 
-  it('uses Empty at the morning school and Back Early only for an early return', () => {
+  it('uses clock-out once the route is done, and ignores a school departure', () => {
     const yard = [{ fleet: '01', zone: 'Transportation' }];
     assert.equal(availableDrivers([angela], 8 * 60, yard).length, 0);
     assert.equal(isSchoolZone('Lowell'), true);
@@ -1280,16 +1748,62 @@ describe('available drivers', () => {
     assert.deepEqual(noteSchoolVisits([angela], 8 * 60, [{ fleet: '01', zone: 'Alderwood' }]), []);
     const left = noteSchoolVisits([angela], 8 * 60, school);
     assert.deepEqual(left, ['68|am|1']);
-    assert.equal(availableDrivers([angela], 8 * 60, school, left)[0].status, 'Empty');
+    const atBhs = availableDrivers([angela], 8 * 60, school, left);
+    assert.equal(atBhs[0].commitment, 'Clock-out 9:20 AM');
+    assert.equal(atBhs[0].minutes, 80);
+    assert.equal(atBhs[0].timeAvailable, '1 hr 20 min');
+    assert.equal(atBhs[0].location, 'Bellingham High (South)');
+    const withStops = availableDrivers(
+      [{ ...angela, stops: [{ school: 'AW', depart: '7:40' }, { school: 'BHS', depart: '8:50' }] }],
+      8 * 60,
+      school,
+      left
+    );
+    assert.equal(withStops[0].commitment, 'Clock-out 9:20 AM');
+    assert.equal(withStops[0].minutes, 80);
+    assert.match(availableMarkup(withStops), /Clock-out 9:20 AM/);
+    assert.doesNotMatch(availableMarkup(withStops), /8:50 AM/);
+    assert.equal(
+      availableDrivers(
+        [{ ...angela, stops: [{ school: 'BHS', depart: '8:05' }] }],
+        8 * 60 + 10,
+        school,
+        left
+      )[0].commitment,
+      'Clock-out 9:20 AM'
+    );
+    assert.equal(
+      availableDrivers(
+        [{ ...angela, stops: [{ school: 'BHS', depart: '8:05' }] }],
+        8 * 60 + 10,
+        school,
+        left
+      )[0].minutes,
+      70
+    );
+    const stillAtLowell = availableDrivers(
+      [{ ...rhys[0], stops: [{ school: 'LOW', depart: '7:30' }, { school: 'SHS', depart: '8:40' }] }],
+      8 * 60,
+      [{ fleet: '61', zone: 'Lowell' }],
+      ['10|am|61']
+    );
+    assert.equal(stillAtLowell[0].location, 'Lowell');
+    assert.equal(stillAtLowell[0].commitment, 'Clock-out 9:00 AM');
+    assert.equal(stillAtLowell[0].minutes, 60);
+    assert.equal(nextSchoolStop(rhys[0], 'Sehome', 8 * 60).school, 'SHS');
     assert.deepEqual(noteYardReturns([angela], 8 * 60, school, left), []);
     const returned = noteYardReturns([angela], 8 * 60, yard, left);
     assert.deepEqual(returned, [{ key: '68|am|1', at: 8 * 60 }]);
-    const back = availableDrivers([angela], 8 * 60, yard, left, 15, returned);
-    assert.equal(back[0].status, 'Back Early');
-    const late = availableDrivers([angela], 9 * 60 + 10, yard, left, 15, [{ key: '68|am|1', at: 9 * 60 + 10 }]);
-    assert.equal(late.length, 0);
-    const stillEarly = availableDrivers([angela], 9 * 60 + 10, yard, left, 15, returned);
-    assert.equal(stillEarly[0].status, 'Back Early');
+    const back = availableDrivers([angela], 8 * 60, yard, left, returned);
+    assert.equal(back[0].commitment, 'Clock-out 9:20 AM');
+    assert.equal(back[0].location, 'Transportation');
+    assert.equal(back[0].minutes, 80);
+    const late = availableDrivers([angela], 9 * 60 + 10, yard, left, [{ key: '68|am|1', at: 9 * 60 + 10 }]);
+    assert.equal(late[0].commitment, 'Clock-out 9:20 AM');
+    assert.equal(late[0].minutes, 10);
+    const stillEarly = availableDrivers([angela], 9 * 60 + 10, yard, left, returned);
+    assert.equal(stillEarly[0].commitment, 'Clock-out 9:20 AM');
+    assert.equal(stillEarly[0].timeAvailable, '10 min');
     const pmRun = {
       route: '68',
       driver: 'Angela',
@@ -1302,18 +1816,23 @@ describe('available drivers', () => {
     assert.deepEqual(noteSchoolVisits([pmRun], 15 * 60, [{ fleet: '01', zone: 'Lowell' }]), []);
     const pmLeft = noteSchoolVisits([pmRun], 15 * 60, school);
     assert.deepEqual(pmLeft, ['68|pm|1']);
-    assert.equal(availableDrivers([pmRun], 15 * 60, school, pmLeft)[0].status, 'Empty');
+    assert.equal(availableDrivers([pmRun], 15 * 60, school, pmLeft)[0].commitment, 'Clock-out 4:30 PM');
+    assert.equal(availableDrivers([pmRun], 15 * 60, school, pmLeft)[0].minutes, 90);
     const pmBack = noteYardReturns([pmRun], 15 * 60 + 40, yard, pmLeft);
-    assert.equal(availableDrivers([pmRun], 15 * 60 + 40, yard, pmLeft, 15, pmBack)[0].status, 'Back Early');
+    assert.equal(availableDrivers([pmRun], 15 * 60 + 40, yard, pmLeft, pmBack)[0].commitment, 'Clock-out 4:30 PM');
+    assert.equal(availableDrivers([pmRun], 15 * 60 + 40, yard, pmLeft, pmBack)[0].minutes, 50);
     assert.equal(availableDrivers([angela, pmRun], 15 * 60, yard, left).length, 0);
-    const finished = availableDrivers([{ ...angela, inYard: true }], 9 * 60 + 10, yard, left, 15, [
-      { key: '68|am|1', at: 9 * 60 + 10 },
+    const finished = availableDrivers([{ ...angela, inYard: true }], 9 * 60 + 19, yard, left, [
+      { key: '68|am|1', at: 9 * 60 + 19 },
     ]);
-    assert.equal(finished.length, 0);
+    assert.equal(finished[0].commitment, 'Clock-out 9:20 AM');
+    assert.equal(finished[0].timeAvailable, '1 min');
     const afternoon = availableDrivers(rhys, 15 * 60, [{ fleet: '61', zone: 'Bellingham High (South)' }]);
     assert.equal(afternoon.length, 0);
     const done = availableDrivers([rhys[1]], 15 * 60, [{ fleet: '61', zone: 'Lowell' }]);
-    assert.equal(done[0].status, 'Empty');
+    assert.equal(done[0].commitment, 'Clock-out 4:30 PM');
+    assert.equal(done[0].minutes, 90);
+    assert.equal(done[0].timeAvailable, '1 hr 30 min');
     const midday = {
       route: '50',
       driver: 'Angela',
@@ -1352,8 +1871,10 @@ describe('available drivers', () => {
     assert.equal(drivers.length, 1);
     assert.equal(drivers[0].route, '10');
     assert.equal(drivers[0].bus, '70');
-    assert.equal(drivers[0].status, 'Empty');
-    assert.equal(drivers[0].clockOut, 9 * 60 + 5);
+    assert.equal(drivers[0].commitment, 'Clock-out 9:05 AM');
+    assert.equal(drivers[0].minutes, 65);
+    assert.equal(drivers[0].timeAvailable, '1 hr 5 min');
+    assert.equal(drivers[0].location, 'Lowell');
     assert.equal(availableDrivers(covered, 8 * 60, [{ fleet: '61', zone: 'Lowell' }]).length, 0);
     assert.equal(availableDrivers(runs, 8 * 60, [{ fleet: '61', zone: 'Lowell' }])[0].bus, '61');
 
@@ -1373,13 +1894,113 @@ describe('available drivers', () => {
     });
     const later = watchOutOfService(runs, day, {}, '2026-11-21');
     assert.equal(later.find((run) => run.run === 'AM').bus, '12');
-    assert.equal(availableDrivers(later, 8 * 60, [{ fleet: '12', zone: 'Lowell' }])[0].status, 'Empty');
+    assert.equal(availableDrivers(later, 8 * 60, [{ fleet: '12', zone: 'Lowell' }])[0].commitment, 'Clock-out 9:05 AM');
     const parked = addOutOfService([], {
       route: '10',
       usualBus: '61',
       spares: { AM: '', MID: '', PM: '' },
     });
     assert.equal(watchOutOfService(runs, parked, {}, '2026-11-20').length, 0);
+  });
+
+  it('orders makeup time from clock-out, and keeps a gap inside the same run', () => {
+    const yard = [{ fleet: '61', zone: 'Transportation' }];
+    assert.equal(availableDrivers(rhys, 6 * 60, yard).length, 0);
+    assert.equal(availableDrivers(rhys, 10 * 60, yard).length, 0);
+    assert.equal(availableDrivers(rhys, 10 * 60, [{ fleet: '61', zone: 'Fraser St' }]).length, 0);
+    assert.equal(availableDrivers([rhys[1]], 17 * 60, yard).length, 0);
+    const during = availableDrivers(rhys, 8 * 60, [{ fleet: '61', zone: 'Sehome' }]);
+    assert.equal(during[0].commitment, 'Clock-out 9:00 AM');
+    assert.equal(during[0].minutes, 60);
+    const overlaps = [
+      rhys[0],
+      { ...rhys[1], clockIn: '8:30' },
+    ];
+    const stillIn = availableDrivers(overlaps, 8 * 60, [{ fleet: '61', zone: 'Sehome' }]);
+    assert.equal(stillIn[0].commitment, 'Clock-out 9:00 AM');
+    assert.equal(stillIn[0].minutes, 60);
+    assert.equal(availableDrivers(overlaps, 9 * 60, [{ fleet: '61', zone: 'Sehome' }]).length, 0);
+
+    const morning = (route, driver, bus, clockIn, clockOut, note) => ({
+      route,
+      driver,
+      bus,
+      run: 'AM',
+      clockIn,
+      clockOut,
+      note,
+    });
+    const afternoon = (route, driver, bus, clockIn, clockOut, note) => ({
+      ...morning(route, driver, bus, clockIn, clockOut, note),
+      run: 'PM',
+    });
+    const route54 = [
+      morning('54', 'Cody', '13', '6:55', '7:30', 'WK, SHS/WK, SHS'),
+      morning('54', 'Cody', '13', '7:45', '8:20', 'WK, SHS/WK, SHS'),
+      afternoon('54', 'Cody', '13', '14:37', '15:10', 'WK, SHS/WK, SHS'),
+    ];
+    assert.equal(
+      availableDrivers(route54, 8 * 60, [{ fleet: '13', zone: 'Sehome' }])[0].commitment,
+      'Clock-out 8:20 AM'
+    );
+    assert.equal(availableDrivers(route54, 8 * 60 + 33, [{ fleet: '13', zone: 'Sehome' }]).length, 0);
+    assert.equal(
+      availableDrivers(route54, 7 * 60 + 35, [{ fleet: '13', zone: 'Transportation' }])[0].commitment,
+      'AM begin 7:45 AM'
+    );
+    const stillPaid = [
+      morning('55', 'Athena', '4', '7:01', '15:00', 'SB, SQHS/SB, SQHS'),
+      afternoon('55', 'Athena', '4', '14:37', '16:14', 'SB, SQHS/SB, SQHS'),
+    ];
+    assert.equal(
+      availableDrivers(stillPaid, 8 * 60 + 33, [{ fleet: '4', zone: 'Squalicum' }])[0].commitment,
+      'Clock-out 3:00 PM'
+    );
+
+    const split = [
+      { route: '61', driver: 'Ada', bus: '12', run: 'AM', clockIn: '6:20', clockOut: '7:40', note: 'WMS' },
+      { route: '61', driver: 'Ada', bus: '12', run: 'AM', clockIn: '8:24', clockOut: '9:00', note: 'WMS' },
+    ];
+    const between = availableDrivers(split, 7 * 60 + 50, [{ fleet: '12', zone: 'Transportation' }]);
+    assert.equal(between.length, 1);
+    assert.equal(between[0].driver, 'Ada');
+    assert.equal(between[0].location, 'Transportation');
+    assert.equal(between[0].commitment, 'AM begin 8:24 AM');
+    assert.equal(between[0].minutes, 34);
+    assert.equal(between[0].timeAvailable, '34 min');
+    const atSchool = availableDrivers(split, 7 * 60 + 20, [{ fleet: '12', zone: 'Whatcom Middle School' }]);
+    assert.equal(atSchool[0].commitment, 'Clock-out 7:40 AM');
+    assert.equal(atSchool[0].minutes, 20);
+    assert.equal(atSchool[0].location, 'Whatcom Middle School');
+
+    const open = { route: '12', driver: 'Ada', bus: '12', run: 'AM', clockIn: '6:20', clockOut: '9:00', note: 'WMS' };
+    const soon = { ...rhys[0], stops: [{ school: 'SHS', depart: '8:20' }] };
+    const oneMinute = { route: '3', driver: 'Ada', bus: '3', run: 'AM', clockIn: '6:20', clockOut: '8:01', note: 'WMS' };
+    const ordered = availableDrivers([oneMinute, soon, open], 8 * 60, [
+      { fleet: '61', zone: 'Sehome' },
+      { fleet: '12', zone: 'Fraser St' },
+      { fleet: '3', zone: 'Transportation' },
+    ], ['12|am|12', '3|am|3']);
+    assert.deepEqual(
+      ordered.map((driver) => [driver.route, driver.commitment, driver.minutes]),
+      [
+        ['10', 'Clock-out 9:00 AM', 60],
+        ['12', 'Clock-out 9:00 AM', 60],
+        ['3', 'Clock-out 8:01 AM', 1],
+      ]
+    );
+    assert.equal(ordered[2].timeAvailable, '1 min');
+    assert.equal(ordered[2].driver, 'Ada');
+
+    const afternoonTake = [
+      { route: '81', driver: 'Jaycob', bus: '28', run: 'AM', clockIn: '7:53', clockOut: '8:56', note: 'KMS' },
+      { route: '81', driver: 'Jaycob', bus: '28', run: 'AM', clockIn: '14:00', clockOut: '15:15', note: 'KMS' },
+    ];
+    const take = availableDrivers(afternoonTake, 13 * 60 + 54, [{ fleet: '28', zone: 'B&amp;G Club' }]);
+    assert.equal(take[0].commitment, 'Begin 2:00 PM');
+    assert.equal(take[0].location, 'B&G Club');
+    assert.match(availableMarkup(take), /B&amp;G Club/);
+    assert.doesNotMatch(availableMarkup(take), /B&amp;amp;G/);
   });
 });
 
@@ -1418,7 +2039,7 @@ describe('absent students', () => {
       ['PM', 'PM']
     );
     assert.deepEqual(removeAbsencePortion(morningsGone, { name: 'Maya Chen', route: 'S 05', portion: 'PM' }), []);
-    assert.match(absenceMarkup([]), /No absent students/);
+    assert.match(absenceMarkup([]), /No route notes/);
     const midday = postAbsence([], { name: 'Luis Ortiz', route: '12', date: '2026-11-16', when: 'MID' });
     assert.equal(midday[0].when, 'MID');
     const allDay = postAbsence(midday, { name: 'Luis Ortiz', route: '12', date: '2026-11-16', when: ['AM', 'MID', 'PM'] });
@@ -1439,7 +2060,7 @@ describe('absent students', () => {
 
     assert.deepEqual(absentRouteGroups([], routes), []);
     const clear = absenceMarkup([], { routes });
-    assert.match(clear, /No absent students/);
+    assert.match(clear, /No route notes/);
     assert.doesNotMatch(clear, /None|board-route-name/);
     assert.equal(absentRouteNumber('S 01'), '01');
     assert.equal(absentRouteNumber('S-04'), '04');
@@ -1624,9 +2245,14 @@ describe('absent students', () => {
     assert.equal(both.find((row) => row.kind === 'note').when, 'AM');
     assert.equal(both.find((row) => row.kind !== 'note').when, 'PM');
     const markup = absenceMarkup(both);
-    assert.match(markup, /class="board-student is-note"/);
-    assert.match(markup, /board-note-tag">Note</);
-    assert.match(markup, /Wheelchair pickup/);
+    const absentBlock = markup.split('board-route-notes')[0];
+    const notesBlock = markup.split('board-route-notes')[1] || '';
+    assert.match(absentBlock, /board-route-kind is-absent/);
+    assert.match(absentBlock, /Wheelchair pickup/);
+    assert.doesNotMatch(absentBlock, /is-note/);
+    assert.match(notesBlock, /class="board-student is-note"/);
+    assert.match(notesBlock, /board-note-tag">Note</);
+    assert.match(notesBlock, /Wheelchair pickup/);
     const noteGone = removeAbsencePortion(both, {
       name: 'Wheelchair pickup',
       route: '12',
@@ -1647,6 +2273,35 @@ describe('absent students', () => {
     });
     assert.equal(studentKept.filter((row) => row.kind !== 'note').length, 1);
     assert.equal(absenceSchedule(studentKept, { name: 'Meet the driver', route: '12', kind: 'note' })[0].date, '2026-11-21');
+    const staying = postRouteNote([], {
+      name: 'Gate code 1942',
+      route: '12',
+      when: ['AM', 'PM'],
+      span: 'indefinitely',
+      start: '2026-11-20',
+    });
+    assert.equal(absencesForDate(staying, '2026-11-19').length, 0);
+    assert.equal(absencesForDate(staying, '2026-11-20')[0].until, 'indefinitely');
+    assert.equal(absencesForDate(staying, '2026-12-01')[0].name, 'Gate code 1942');
+    assert.match(absenceMarkup(absencesForDate(staying, '2026-12-01')), /Every day/);
+    const todayOnly = postRouteNote([], {
+      name: 'Sub at the yard',
+      route: '55',
+      when: 'AM',
+      span: 'today',
+      start: '2026-11-20',
+    });
+    assert.equal(absencesForDate(todayOnly, '2026-11-21').length, 0);
+    const picked = postRouteNote([], {
+      name: 'Field trip',
+      route: '70',
+      when: 'MID',
+      span: 'calendar',
+      dates: ['2026-11-20', '2026-11-24'],
+    });
+    assert.equal(absencesForDate(picked, '2026-11-20')[0].when, 'MID');
+    assert.equal(absencesForDate(picked, '2026-11-21').length, 0);
+    assert.equal(absencesForDate(picked, '2026-11-24').length, 1);
     assert.equal(absenceSchedule(studentKept, { name: 'Wheelchair pickup', route: '12' }).length, 1);
     const cells = calendarCells(2026, 10, ['2026-11-17']);
     assert.equal(cells.length, 42);
@@ -1774,7 +2429,9 @@ describe('absent students', () => {
     });
     assert.match(alone, /board-route-name">12/);
     assert.match(alone, /aria-label="Bus 42 is out of service"><s>42<\/s>/);
-    assert.doesNotMatch(alone, /Use spare|board-student|No absent students/);
+    assert.match(alone, /Out of service/);
+    assert.match(alone, /board-oos-note">In the shop/);
+    assert.doesNotMatch(alone, /Use spare|board-student|No route notes|board-kind-label">Absent/);
     assert.equal(alone.match(/board-route-name/g).length, 1);
     assert.equal(alone.match(/<s>42<\/s>/g).length, 1);
 
@@ -1782,6 +2439,8 @@ describe('absent students', () => {
     const shared = absenceMarkup(posted, { outOfService: out, assignments, controls: true });
     assert.equal(shared.match(/<article/g).length, 1);
     assert.match(shared, /Maya Chen/);
+    assert.match(shared, /board-kind-label">Absent/);
+    assert.match(shared, /board-oos-note">In the shop/);
     assert.match(shared, /<s>42<\/s>/);
     assert.doesNotMatch(shared, /data-absence-delete="[^"]*out|Use spare/i);
     assert.match(shared, /data-absence-edit="maya"/);
@@ -1818,6 +2477,1061 @@ describe('absent students', () => {
     assert.match(elsewhere, /Jonah Hale/);
     assert.match(elsewhere, /board-route-name">12/);
     assert.ok(elsewhere.indexOf('board-route-name">12') < elsewhere.indexOf('board-route-name">50'));
+  });
+});
+
+describe('driver route notes', () => {
+  it('puts the driver, the absence, the note, and the spare bus on each route line', () => {
+    const assignments = [
+      { route: '10', bus: '61', run: 'AM' },
+      { route: '12', bus: '49', run: 'AM' },
+      { route: '12', bus: '49', run: 'PM' },
+    ];
+    const out = addOutOfService([], { route: '12', usualBus: '49', spareBus: '7', note: 'In the shop' });
+    const markup = absenceMarkup(
+      [
+        { id: 'maya', name: 'Maya Chen', route: '10', when: 'AM' },
+        { id: 'gate', name: 'Gate code 1942', route: '12', when: 'PM', kind: 'note' },
+      ],
+      {
+        driverView: true,
+        drivers: [
+          { route: '10', name: 'Rhys Smoker', photo: 'driver-photos/rhys-smoker.jpg' },
+          { route: '12', name: 'Masoud Meskinimood', photo: '' },
+        ],
+        outOfService: out,
+        assignments,
+        width: 1600,
+        height: 900,
+        sparePools: { sped: [{ bus: '7', kind: 'WC(2)' }] },
+      }
+    );
+    assert.match(markup, /board-driver-line/);
+    assert.match(markup, /board-route-badge board-route-name">10/);
+    assert.match(markup, /Maya Chen/);
+    assert.match(markup, /Gate code 1942/);
+    assert.match(markup, /--board-cols:3/);
+    const routeTwelve = markup.slice(markup.indexOf('board-route-name">12'));
+    const morning = routeTwelve.slice(routeTwelve.indexOf('board-period-am'), routeTwelve.indexOf('board-period-pm'));
+    assert.match(morning, /board-oos-number">49[\s\S]*board-spare-pill[\s\S]*board-spare-badge">7[\s\S]*board-chair-icon/);
+    assert.equal(morning.match(/board-chair-icon/g).length, 2);
+    assert.match(morning, /aria-label="2 wheelchair bays"/);
+    assert.match(routeTwelve, /board-period-pm[\s\S]*board-oos-number">49[\s\S]*board-spare-badge">7/);
+    assert.doesNotMatch(routeTwelve, /board-oos-label|<s>|board-oos-note|In the shop/);
+    assert.doesNotMatch(markup, /Rhys Smoker|Masoud|board-driver-face|board-driver-photo|Radio communicated|Driver told/);
+  });
+
+  it('fills an empty hallway with example drivers, students, one note, and one spare', () => {
+    const sample = hallwayExamples('2026-12-03');
+    assert.equal(sample.absences.filter((item) => item.kind === 'note').length, 1);
+    assert.equal(sample.outOfService.length, 1);
+    const markup = absenceMarkup(sample.absences, {
+      driverView: true,
+      date: '2026-12-03',
+      outOfService: sample.outOfService,
+      drivers: [
+        { route: '4', name: 'Loriena Bobb' },
+        { route: '10', name: 'Rhys Smoker' },
+        { route: '11', name: 'Sheila McAuley' },
+        { route: '12', name: 'Masoud Meskinimood' },
+        { route: '15', name: 'Ricardo Broberg' },
+      ],
+      width: 1600,
+      height: 900,
+      sparePools: { sped: [{ bus: '38', kind: 'WC(2)' }] },
+    });
+    const routes = [...markup.matchAll(/board-route-name">([^<]+)/g)].map((match) => match[1]);
+    assert.equal(routes.length, 18);
+    assert.deepEqual(routes.slice(0, 4), ['1', '2', '3', '4']);
+    assert.deepEqual(routes.slice(-2), ['17', '18']);
+    assert.match(markup, /--board-cols:3/);
+    assert.match(markup, /--board-row:77px/);
+    assert.match(markup, /Elena Brooks/);
+    assert.match(markup, /Maya Chen/);
+    assert.match(markup, /Jonah Hale/);
+    assert.match(markup, /Owen Price/);
+    assert.match(markup, /Diego Alvarez/);
+    assert.match(markup, /Gate code is on the clipboard/);
+    const routeFifteen = markup.slice(markup.indexOf('board-route-name">15'), markup.indexOf('board-route-name">16'));
+    const morning = routeFifteen.slice(routeFifteen.indexOf('board-period-am'), routeFifteen.indexOf('board-period-pm'));
+    assert.match(morning, /board-oos-number">47[\s\S]*board-spare-pill[\s\S]*board-spare-badge">38[\s\S]*board-chair-icon/);
+    assert.equal(morning.match(/board-chair-icon/g).length, 2);
+    assert.match(morning, /aria-label="2 wheelchair bays"/);
+    assert.match(routeFifteen, /board-period-pm[\s\S]*board-oos-number">47[\s\S]*board-spare-badge">38/);
+    assert.doesNotMatch(routeFifteen, /board-oos-label|<s>|board-oos-note|in the shop/);
+    assert.doesNotMatch(markup, /Rhys Smoker|Loriena|Sheila|Masoud|Ricardo|board-driver-photo/);
+    assert.deepEqual(
+      absencesForDate(sample.absences, '2026-12-04').map((item) => item.name),
+      []
+    );
+  });
+
+  it('keeps AM and PM on every hallway line, and MID only when the route has one', () => {
+    const rows = [
+      { id: 'maya', name: 'Maya Chen', route: '10', when: 'AM' },
+      { id: 'gate', name: 'Gate code is on the clipboard.', route: '11', when: 'PM', kind: 'note' },
+      { id: 'luis', name: 'Luis Ortiz', route: '12', when: 'MID' },
+    ];
+    const markup = absenceMarkup(rows, {
+      driverView: true,
+      assignments: [
+        { route: '10', bus: '61', run: 'AM' },
+        { route: '10', bus: '61', run: 'PM' },
+        { route: '12', bus: '49', run: 'AM' },
+        { route: '12', bus: '49', run: 'MID' },
+        { route: '12', bus: '49', run: 'PM' },
+      ],
+      outOfService: addOutOfService([], {
+        route: '12',
+        usualBus: '49',
+        spares: { AM: '7', MID: '', PM: '3' },
+      }),
+      width: 1600,
+      height: 900,
+    });
+    const routeTen = markup.slice(markup.indexOf('board-route-name">10'), markup.indexOf('board-route-name">11'));
+    assert.match(routeTen, /board-period-am[\s\S]*board-absent-no">No<\/span><span class="board-student-name">Maya Chen/);
+    assert.match(routeTen, /board-period board-period-pm is-empty/);
+    assert.doesNotMatch(routeTen.slice(routeTen.indexOf('board-period-pm')), /board-route-students|board-student-name|board-spare-badge/);
+    assert.doesNotMatch(routeTen, /board-period-mid|board-kind-label">Absent/);
+    const routeEleven = markup.slice(markup.indexOf('board-route-name">11'), markup.indexOf('board-route-name">12'));
+    assert.match(routeEleven, /board-period board-period-am is-empty/);
+    assert.doesNotMatch(
+      routeEleven.slice(routeEleven.indexOf('board-period-am'), routeEleven.indexOf('board-period-pm')),
+      /board-route-students|board-spare-badge/
+    );
+    assert.match(routeEleven, /board-period-pm[\s\S]*Gate code is on the clipboard/);
+    assert.doesNotMatch(routeEleven, /board-absent-no|board-period-mid|board-note-tag|Every day/);
+    const lasting = absenceMarkup(
+      [{ id: 'stay', name: 'Gate code is on the clipboard.', route: '11', when: 'PM,OTHER', kind: 'note', until: 'indefinitely' }],
+      { driverView: true, width: 1200, height: 800 }
+    );
+    assert.match(lasting, /Gate code is on the clipboard/);
+    assert.doesNotMatch(lasting, /board-note-tag|Every day/);
+    const outside = absenceMarkup(
+      [{ id: 'yard', name: 'Yard gate is open', route: '4', when: 'OTHER', kind: 'note' }],
+      { driverView: true, width: 1200, height: 800 }
+    );
+    const routeFour = outside.slice(outside.indexOf('board-route-name">4'));
+    const pills = routeFour.slice(routeFour.indexOf('board-route-periods'), routeFour.indexOf('board-route-other'));
+    assert.match(routeFour, /board-route-other[\s\S]*Yard gate is open/);
+    assert.doesNotMatch(pills, /Yard gate is open/);
+    assert.match(pills, /board-period-am/);
+    assert.match(pills, /board-period-pm/);
+    const mixed = absenceMarkup(
+      [{ id: 'mix', name: 'Late start', route: '8', when: 'AM,OTHER', kind: 'note' }],
+      { driverView: true, width: 1200, height: 800 }
+    );
+    const routeEight = mixed.slice(mixed.indexOf('board-route-name">8'));
+    const morning = routeEight.slice(routeEight.indexOf('board-period-am'), routeEight.indexOf('board-period-pm'));
+    assert.match(morning, /Late start/);
+    assert.match(routeEight.slice(routeEight.indexOf('board-route-other')), /Late start/);
+    const routeTwelve = markup.slice(markup.indexOf('board-route-name">12'));
+    assert.match(routeTwelve, /board-period-am[\s\S]*board-spare-badge">7/);
+    assert.doesNotMatch(routeTwelve.slice(routeTwelve.indexOf('board-period-mid'), routeTwelve.indexOf('board-period-pm')), /board-spare-badge/);
+    assert.match(routeTwelve, /board-period-pm[\s\S]*board-spare-badge">3/);
+    assert.match(routeTwelve, /board-period-mid[\s\S]*MID[\s\S]*board-absent-no">No<\/span><span class="board-student-name">Luis Ortiz/);
+    assert.ok(routeTwelve.indexOf('board-period-am') < routeTwelve.indexOf('board-period-mid'));
+    assert.ok(routeTwelve.indexOf('board-period-mid') < routeTwelve.indexOf('board-period-pm'));
+  });
+
+  it('opens a line when the only news is the spare bus', () => {
+    const markup = absenceMarkup([], {
+      driverView: true,
+      outOfService: addOutOfService([], { route: '12', usualBus: '42', spareBus: '7' }),
+      assignments: [{ route: '12', bus: '42', run: 'AM' }],
+      drivers: [{ route: '12', name: 'Masoud Meskinimood', photo: 'driver-photos/masoud-meskinimood.jpg' }],
+    });
+    assert.match(markup, /board-route-name">12/);
+    assert.match(markup, /board-oos-number">42[\s\S]*board-spare-badge">7/);
+    assert.doesNotMatch(markup, /<s>/);
+    assert.doesNotMatch(markup, /Masoud|board-driver-photo/);
+    assert.doesNotMatch(markup, /No route notes/);
+  });
+
+  it('keeps the chosen columns and shortens rows so every route stays on the glass', () => {
+    assert.equal(driverNoteLayout({ count: 0 }).columns, 1);
+    assert.deepEqual(hallwayDisplaySettings(null), {
+      columns: 3,
+      maxRow: 77,
+      minRow: 38,
+      gap: 8,
+      badge: 90,
+      text: 100,
+      scan: false,
+      scanSize: 160,
+    });
+    assert.equal(hallwayDisplaySettings({ scan: 'true', scanSize: 12 }).scan, true);
+    assert.equal(hallwayDisplaySettings({ scan: 'true', scanSize: 12 }).scanSize, 80);
+    assert.equal(hallwayDisplaySettings({ scan: true, scanSize: 900 }).scanSize, 280);
+    const few = driverNoteLayout({ count: 6, width: 1600, height: 900 });
+    assert.equal(few.columns, 3);
+    assert.equal(few.rows, 6);
+    assert.equal(few.rowHeight, 77);
+    const down = driverNoteLayout({ count: 10, height: 900, columns: 3, maxRow: 96, minRow: 48, gap: 8 });
+    assert.equal(down.columns, 3);
+    assert.equal(down.rows, 8);
+    assert.equal(down.rowHeight, 96);
+    const squeezed = driverNoteLayout({ count: 25, height: 900, columns: 3, maxRow: 96, minRow: 48, gap: 8 });
+    assert.equal(squeezed.columns, 3);
+    assert.equal(squeezed.rows, 9);
+    assert.ok(squeezed.rowHeight < 96);
+    const crowded = driverNoteLayout({ count: 30, width: 1600, height: 812 });
+    assert.equal(crowded.columns, 3);
+    assert.equal(crowded.rows, 10);
+    assert.ok(crowded.rowHeight < 77);
+    assert.ok(crowded.rowHeight >= 38);
+    const tight = driverNoteLayout({ count: 40, height: 400, columns: 3, maxRow: 96, minRow: 80, gap: 8 });
+    assert.equal(tight.columns, 3);
+    assert.ok(tight.rowHeight < 80);
+    const custom = absenceMarkup(
+      [{ id: 'a', name: 'Ada', route: '1', when: 'AM' }],
+      { driverView: true, width: 1600, height: 900, display: { columns: 1, maxRow: 120, minRow: 60, gap: 4, badge: 80, text: 110 } }
+    );
+    assert.match(custom, /--board-cols:1/);
+    assert.match(custom, /--board-row:120px/);
+    assert.match(custom, /--board-gap:4px/);
+    assert.match(custom, /--route-badge-pct:80/);
+    assert.match(custom, /--note-size:1.1/);
+    const markup = absenceMarkup(
+      Array.from({ length: 8 }, (_, index) => ({
+        id: `n${index}`,
+        name: `Note ${index}`,
+        route: String(index + 1),
+        when: 'AM',
+        kind: 'note',
+      })),
+      { driverView: true, width: 0, height: 0 }
+    );
+    assert.match(markup, /--board-cols:3/);
+    assert.match(markup, /--board-row:77px/);
+    assert.doesNotMatch(markup, /board-driver-name|board-driver-photo/);
+    const scrambled = [10, 2, 1, 8, 3, 7, 4, 6].map((route) => ({
+      id: `r${route}`,
+      name: `Note ${route}`,
+      route: String(route),
+      when: 'AM',
+      kind: 'note',
+    }));
+    const ordered = absenceMarkup(scrambled, { driverView: true, width: 0, height: 0 });
+    const names = [...ordered.matchAll(/board-route-name">([^<]+)/g)].map((match) => match[1]);
+    assert.deepEqual(names, ['1', '2', '3', '4', '6', '7', '8', '10']);
+    assert.match(ordered, /is-route-order/);
+    const wrapped = hallwayRoutePlacements([1, 1, 2, 1], { columns: 3, rows: 3 });
+    assert.deepEqual(wrapped.placements, [
+      { column: 1, row: 1, span: 1 },
+      { column: 1, row: 2, span: 1 },
+      { column: 2, row: 1, span: 2 },
+      { column: 2, row: 3, span: 1 },
+    ]);
+    assert.equal(wrapped.rows, 3);
+    const moved = hallwayRoutePlacements([1, 1, 2], { columns: 2, rows: 3 });
+    assert.deepEqual(moved.placements[2], { column: 2, row: 1, span: 2 });
+    assert.equal(moved.placements[0].column, 1);
+    assert.equal(moved.placements[1].row, 2);
+    const across = hallwayRoutePlacements([1, 2], { columns: 1, rows: 6, scanRow: 3 });
+    assert.deepEqual(across.placements, [
+      { column: 1, row: 1, span: 1 },
+      { column: 1, row: 4, span: 2 },
+    ]);
+    const stacked = hallwayRoutePlacements([1, 1, 1, 1], { columns: 3, rows: 10 });
+    assert.deepEqual(
+      stacked.placements.map((item) => item.column),
+      [1, 1, 1, 1]
+    );
+  });
+});
+
+describe('office board panes', () => {
+  it('keeps absent students and driver notes in separate lists', () => {
+    const rows = [
+      { id: 'maya', name: 'Maya Chen', route: '12', when: 'AM' },
+      { id: 'gate', name: 'Gate code 1942', route: '12', when: 'PM', kind: 'note' },
+    ];
+    const out = addOutOfService([], { route: '4', usualBus: '15', spareBus: '3', note: 'In the shop' });
+    const assignments = [{ route: '4', bus: '15', run: 'AM' }];
+    const students = absenceMarkup(rows, { only: 'student', outOfService: out, assignments });
+    assert.match(students, /Maya Chen/);
+    assert.match(students, /board-route-name">12/);
+    assert.doesNotMatch(students, /board-route-badge|Gate code|Out of service|board-note-tag|board-kind-label/);
+    const notes = absenceMarkup(rows, { only: 'note', outOfService: out, assignments });
+    assert.match(notes, /Gate code 1942/);
+    assert.doesNotMatch(notes, /Maya Chen|Out of service|board-kind-label">Absent|board-note-tag">Note/);
+    assert.match(absenceMarkup([], { only: 'student' }), /No absent students/);
+    assert.match(absenceMarkup([], { only: 'note' }), /No route-specific notes/);
+  });
+
+  it('lists office notes newest first in a plain table', () => {
+    const rows = [
+      { id: 'old', name: 'Check the mirrors', route: '11', when: 'PM', kind: 'note', until: 'indefinitely', addedAt: '2026-11-16T14:00:00' },
+      { id: 'new', name: 'Phasers to friendly', route: '2', when: 'AM', kind: 'note', addedAt: '2026-11-16T18:30:00' },
+    ];
+    const markup = officeTableMarkup(rows, { only: 'note' });
+    assert.match(markup, /<table class="board-office-table"/);
+    assert.match(markup, /Every day/);
+    assert.doesNotMatch(markup, /background-color|board-driver-photo|board-period|board-note-tag/);
+    assert.ok(markup.indexOf('Phasers to friendly') < markup.indexOf('Check the mirrors'));
+    const posted = postRouteNote([], {
+      name: 'Sub at the yard',
+      route: '55',
+      when: 'AM',
+      span: 'today',
+      start: '2026-11-20',
+    });
+    assert.ok(Date.parse(posted[0].addedAt));
+    const again = postRouteNote(posted, {
+      name: 'Sub at the yard',
+      route: '55',
+      when: 'PM',
+      span: 'today',
+      start: '2026-11-20',
+    });
+    assert.equal(again[0].addedAt, posted[0].addedAt);
+    const other = postRouteNote([], {
+      name: 'Yard gate is open',
+      route: '4',
+      when: 'OTHER',
+      span: 'today',
+      start: '2026-11-20',
+    });
+    assert.equal(other[0].when, 'OTHER');
+    assert.equal(absencesForDate(other, '2026-11-20')[0].when, 'OTHER');
+    assert.deepEqual(noteWhenParts('AM,OTHER'), ['AM', 'OTHER']);
+    assert.deepEqual(absentRouteGroups(other)[0].students[0].when, 'OTHER');
+    const table = officeTableMarkup(other, { only: 'note' });
+    assert.match(table, /Other/);
+    assert.doesNotMatch(table, /AM, PM|Mid day/);
+    const many = postRouteNotes([], {
+      name: 'Ice on the hill',
+      routes: ['12', '2', '12'],
+      when: ['OTHER'],
+      span: 'today',
+      start: '2026-11-20',
+    });
+    assert.deepEqual(
+      many.map((row) => row.route),
+      ['12', '2']
+    );
+    assert.equal(many.every((row) => row.when === 'OTHER' && row.kind === 'note'), true);
+    const trimmed = removeAbsencePortion(
+      postRouteNote([], {
+        name: 'Late start',
+        route: '8',
+        when: ['AM', 'OTHER'],
+        span: 'today',
+        start: '2026-11-20',
+      }),
+      { name: 'Late start', route: '8', portion: 'AM', kind: 'note' }
+    );
+    assert.equal(trimmed[0].when, 'OTHER');
+    assert.deepEqual(removeAbsencePortion(trimmed, { name: 'Late start', route: '8', portion: 'OTHER', kind: 'note' }), []);
+    const office = absenceMarkup(other, { only: 'note' });
+    assert.match(office, /board-route-other[\s\S]*Yard gate is open/);
+    assert.doesNotMatch(office, /board-period/);
+    assert.throws(
+      () => postRouteNote([], { name: 'Yard gate', route: '4', when: '', span: 'today', start: '2026-11-20' }),
+      /AM, PM, mid day, or other/
+    );
+  });
+});
+
+describe('admin absence notes', () => {
+  it('keeps a private note with the student, routes, and days, newest first', () => {
+    const first = recordAdminAbsenceNote([], {
+      name: '  Maya   Chen ',
+      note: '  Mom called. Pickup at grandma. ',
+      routes: [
+        { portion: 'AM', route: 'S 01', bus: '8' },
+        { portion: 'PM', route: '12', bus: '' },
+        { portion: 'MID', route: '', bus: '' },
+      ],
+      days: ['2026-12-05', '2026-12-04', 'nope'],
+      studentId: 42,
+      now: new Date(2026, 11, 4, 14, 15),
+    });
+    assert.equal(first.length, 1);
+    assert.equal(first[0].name, 'Maya Chen');
+    assert.equal(first[0].note, 'Mom called. Pickup at grandma.');
+    assert.deepEqual(first[0].routes, [
+      { portion: 'AM', route: 'S 01', bus: '8' },
+      { portion: 'PM', route: '12', bus: '' },
+    ]);
+    assert.deepEqual(first[0].days, ['2026-12-04', '2026-12-05']);
+    assert.equal(first[0].studentId, 42);
+    const second = recordAdminAbsenceNote(first, {
+      name: 'Jonah Hale',
+      note: 'Nurse sent him home.',
+      routes: [{ portion: 'am', route: '4', bus: '19' }],
+      days: ['2026-12-04'],
+      now: new Date(2026, 11, 4, 15, 5),
+    });
+    assert.equal(second[0].name, 'Jonah Hale');
+    assert.equal(second[1].name, 'Maya Chen');
+    assert.equal(recordAdminAbsenceNote(second, { name: 'Maya Chen', note: '   ' }).length, 2);
+    assert.throws(() => recordAdminAbsenceNote([], { name: ' ', note: 'Remember this.' }), /student/);
+  });
+
+  it('groups notes by the day they were written so they can be read later', () => {
+    const notes = recordAdminAbsenceNote(
+      recordAdminAbsenceNote([], {
+        name: 'Maya Chen',
+        note: 'Called Friday.',
+        routes: [{ portion: 'AM', route: 'S 01', bus: '8' }],
+        days: ['2026-12-04'],
+        now: new Date(2026, 11, 4, 9, 0),
+      }),
+      {
+        name: 'Jonah Hale',
+        note: 'Will return Monday.',
+        routes: [{ portion: 'PM', route: '12' }],
+        days: ['2026-12-07'],
+        now: new Date(2026, 11, 5, 8, 30),
+      }
+    );
+    const markup = adminAbsenceNotesMarkup(notes);
+    const saturday = markup.indexOf('Saturday, December 5, 2026');
+    const friday = markup.indexOf('Friday, December 4, 2026');
+    assert.ok(saturday >= 0 && friday > saturday);
+    assert.match(markup, /Jonah Hale/);
+    assert.match(markup, /AM route S 01 \(bus 8\)/);
+    assert.match(markup, /Absent December 4, 2026/);
+    assert.match(markup, /Absent December 7, 2026/);
+    assert.match(markup, /8:30 AM/);
+    const missed = adminAbsenceNotesMarkup(notes, { query: 'grandma' });
+    assert.match(missed, /No notes match that search/);
+    const maya = adminAbsenceNotesMarkup(notes, { query: 'maya' });
+    assert.match(maya, /Maya Chen/);
+    assert.doesNotMatch(maya, /Jonah Hale/);
+    const safe = adminAbsenceNotesMarkup(
+      recordAdminAbsenceNote([], {
+        name: 'Ava & Sam',
+        note: 'Use <door>',
+        now: new Date(2026, 11, 4, 10, 0),
+      })
+    );
+    assert.match(safe, /Ava &amp; Sam/);
+    assert.match(safe, /Use &lt;door&gt;/);
+    assert.equal(adminAbsenceNotesMarkup([]), '<p class="board-empty">No admin notes yet.</p>');
+    const gone = removeAdminAbsenceNote(notes, notes[0].id);
+    assert.equal(gone.length, 1);
+    assert.equal(gone[0].name, 'Maya Chen');
+  });
+});
+
+describe('absent student radio', () => {
+  const clocks = { AM: '6:30', MID: '11:00', PM: '14:00' };
+  const on = (hour, minute) => new Date(2026, 10, 16, hour, minute).toISOString();
+
+  it('calls for a radio at five minutes before the shift, and not before that', () => {
+    const early = { name: 'Maya Chen', route: '12', date: '2026-11-16', when: 'AM', addedAt: on(5, 40) };
+    const edge = { ...early, addedAt: on(6, 25) };
+    const after = { ...early, addedAt: on(6, 40) };
+    const yesterday = { ...early, addedAt: new Date(2026, 10, 15, 18, 0).toISOString() };
+    const afternoon = { ...early, when: 'PM', addedAt: on(8, 0) };
+    const lateAfternoon = { ...early, when: 'PM', addedAt: on(13, 56) };
+    assert.equal(absenceNeedsRadio(early, clocks), false);
+    assert.equal(absenceNeedsRadio(edge, clocks), true);
+    assert.equal(absenceNeedsRadio(after, clocks), true);
+    assert.equal(absenceNeedsRadio(yesterday, clocks), false);
+    assert.equal(absenceNeedsRadio(afternoon, clocks), false);
+    assert.equal(absenceNeedsRadio(lateAfternoon, clocks), true);
+    assert.equal(absenceNeedsRadio({ ...early, addedAt: '' }, clocks), false);
+    assert.equal(absenceNeedsRadio({ ...after, kind: 'note' }, clocks), false);
+    assert.equal(absenceNeedsRadio({ ...early, when: 'BOTH', addedAt: on(6, 26) }, clocks), true);
+    const posted = postAbsence([], { name: 'Maya Chen', route: '12', date: '2026-11-16', when: 'AM', now: new Date(2026, 10, 16, 5, 40) });
+    const changed = postAbsence(posted, { name: 'Maya Chen', route: '12', date: '2026-11-16', when: 'PM', now: new Date(2026, 10, 16, 13, 56) });
+    assert.equal(changed[0].addedAt, posted[0].addedAt);
+    const checked = setAbsenceNotice(changed, changed[0].id, 'radio', true, new Date(2026, 10, 16, 14, 1));
+    assert.equal(checked[0].radioAt, new Date(2026, 10, 16, 14, 1).toISOString());
+    assert.equal(setAbsenceNotice(checked, checked[0].id, 'radio', false)[0].radioAt, undefined);
+    const legacy = [{ id: '2026-11-16|maya chen|12', name: 'Maya Chen', route: '12', date: '2026-11-16', when: 'AM' }];
+    const rebuilt = postAbsence([], { name: 'Maya Chen', route: '12', date: '2026-11-16', when: 'PM', now: new Date(2026, 10, 16, 13, 56) });
+    assert.equal(carryAbsenceNotices(legacy, rebuilt)[0].addedAt, undefined);
+  });
+
+  it('lists the office table newest first, without route colors or photos', () => {
+    const rows = [
+      { id: 'early', name: 'Jonah Hale', route: '4', date: '2026-11-16', when: 'AM', addedAt: on(5, 0) },
+      { id: 'late', name: 'Maya Chen', route: '20', date: '2026-11-16', when: 'AM', addedAt: on(6, 28) },
+      { id: 'note', name: 'Gate code', route: '4', date: '2026-11-16', when: 'AM', kind: 'note', addedAt: on(6, 28) },
+    ];
+    const open = absentStudentManagerMarkup(rows, {
+      clocksFor: () => clocks,
+      driverFor: (route) => (route === '20' ? 'Ada Lovelace' : 'Jonah Driver'),
+    });
+    assert.match(open, /<table class="board-office-table"/);
+    assert.match(open, /Student Name/);
+    assert.match(open, /Route Number/);
+    assert.match(open, /AM or Midday or PM/);
+    assert.match(open, /Driver Name/);
+    assert.match(open, /Driver contacted/);
+    assert.match(open, /Ada Lovelace/);
+    assert.match(open, /board-knows-check/);
+    assert.match(open, /board-bus-mark/);
+    assert.match(open, /data-absence-contacted="late"/);
+    assert.match(open, /data-absence-contacted="early" checked disabled/);
+    assert.doesNotMatch(open, /data-absence-contacted="late" checked/);
+    assert.doesNotMatch(open, /Gate code|background-color|board-driver-photo|board-period-am|is-late/);
+    assert.doesNotMatch(open, /Radio communicated|Driver told|>Told<|>Added</);
+    assert.ok(open.indexOf('Jonah Hale') < open.indexOf('Maya Chen'));
+    const told = setDriverContacted(rows, 'late', true, new Date(2026, 10, 16, 6, 40));
+    const closed = absentStudentManagerMarkup(told, { clocksFor: () => clocks });
+    assert.match(closed, /data-absence-contacted="late" checked/);
+    assert.doesNotMatch(closed, /Radio communicated|Driver told/);
+    assert.ok(closed.indexOf('Jonah Hale') < closed.indexOf('Maya Chen'));
+    const portions = absentStudentManagerMarkup(
+      [{ id: 'mid', name: 'Sam <Lee>', route: '7', date: '2026-11-16', when: 'ALL' }],
+      { driverFor: () => '' }
+    );
+    assert.match(portions, /AM, Midday, PM/);
+    assert.match(portions, /Sam &lt;Lee&gt;/);
+    assert.match(portions, /<td>—<\/td>/);
+    const hallway = absenceMarkup(rows, { driverView: true, width: 1200, height: 800 });
+    assert.match(hallway, /Gate code/);
+    assert.match(hallway, /board-route-badge/);
+    assert.doesNotMatch(hallway, /board-driver-photo/);
+    assert.doesNotMatch(hallway, /Radio communicated|Driver told|board-office-table/);
+    const names = [...hallway.matchAll(/board-route-name">([^<]+)/g)].map((match) => match[1]);
+    assert.deepEqual(names, ['4', '20']);
+  });
+});
+
+describe('absent student priority', () => {
+  const clocks = { AM: '6:30', MID: '11:00', PM: '14:00' };
+  const maya = { id: 'maya', name: 'Maya Chen', route: '12', date: '2026-12-04', when: 'AM', addedAt: new Date(2026, 11, 4, 6, 40).toISOString() };
+  const jonah = { id: 'jonah', name: 'Jonah Hale', route: '4', date: '2026-12-04', when: 'PM', addedAt: '2026-12-04T13:00:00.000Z' };
+
+  it('checks the box when the name was posted five minutes before the route', () => {
+    const early = { name: 'Jonah Hale', route: '4', date: '2026-11-16', when: 'AM,PM', addedAt: new Date(2026, 10, 16, 6, 0).toISOString() };
+    const late = { ...early, when: 'AM', addedAt: new Date(2026, 10, 16, 6, 28).toISOString() };
+    const mixed = { ...early, when: 'AM,PM', addedAt: new Date(2026, 10, 16, 8, 0).toISOString() };
+    assert.equal(driverContacted(early, clocks), true);
+    assert.equal(driverContacted(late, clocks), false);
+    assert.equal(driverContacted(mixed, clocks), false);
+    const clicked = setDriverContacted([late], undefined, true);
+    assert.equal(driverContacted({ ...late, contactedAt: '2026-11-16T14:40:00.000Z' }, clocks), true);
+    assert.equal(clicked.length, 1);
+  });
+
+  it('puts the soonest stop first, and a caught morning stop last', () => {
+    const rows = rankAbsenceRows([maya, jonah], (item) => ({
+      nowMinutes: 14 * 60 + 19,
+      clocks,
+      stops: [
+        { portion: 'AM', minutes: 7 * 60 + 45 },
+        { portion: 'PM', minutes: 14 * 60 + 20 },
+      ],
+      clockOuts: { AM: 9 * 60, PM: 16 * 60 },
+    }));
+    assert.deepEqual(rows.map((row) => row.item.name), ['Jonah Hale', 'Maya Chen']);
+    assert.equal(rows[0].state.watch, true);
+    assert.equal(rows[0].state.mark, false);
+    const morning = absenceStopState(maya, {
+      nowMinutes: 7 * 60 + 46,
+      clocks,
+      stops: [{ portion: 'AM', minutes: 7 * 60 + 45 }],
+      clockOuts: { AM: 9 * 60 },
+    });
+    assert.equal(morning.mark, true);
+    assert.equal(shouldMarkAbsenceStop(morning, 0), true);
+    assert.equal(shouldMarkAbsenceStop(morning, 12), false);
+    assert.equal(busIsStopped(0), true);
+    assert.equal(busIsStopped(8), false);
+    const met = markAbsenceStop([maya], 'maya', 'AM');
+    const after = rankAbsenceRows(met, {
+      nowMinutes: 8 * 60,
+      clocks,
+      stops: [{ portion: 'AM', minutes: 7 * 60 + 45 }],
+      clockOuts: { AM: 9 * 60 },
+    });
+    assert.equal(after[0].state.settled, true);
+    const listed = absentStudentManagerMarkup(met, {
+      nowMinutes: 8 * 60,
+      clocksFor: () => clocks,
+      stopsFor: () => [{ portion: 'AM', minutes: 7 * 60 + 45 }],
+      clockOutsFor: () => ({ AM: 9 * 60 }),
+      speedFor: () => 0,
+    });
+    assert.match(listed, /is-settled/);
+    assert.doesNotMatch(listed, /board-paddle/);
+  });
+
+  it('flashes the paddle when the bus is stopped and the driver still needs a call', () => {
+    const listed = absentStudentManagerMarkup([maya], {
+      nowMinutes: 7 * 60 + 20,
+      clocksFor: () => clocks,
+      stopsFor: () => [{ portion: 'AM', minutes: 7 * 60 + 45 }],
+      clockOutsFor: () => ({ AM: 9 * 60 }),
+      busFor: () => '49',
+      speedFor: () => 0,
+    });
+    assert.match(listed, /board-paddle/);
+    assert.match(listed, /is-stopped/);
+    assert.match(listed, /Bus 49 is stopped/);
+    assert.match(listed, /7:45 AM/);
+  });
+});
+
+describe('hallway announcements', () => {
+  const types = [{ id: 'weather', name: 'Weather', background: '#123456', border: '#abcdef' }];
+
+  it('saves a type by its colors, and keeps an edited announcement', () => {
+    assert.throws(() => saveAnnouncementType([], { name: '  ', background: '#fff4d6', border: '#8a6a2f' }), /Name the announcement type/);
+    assert.throws(() => saveAnnouncementType([], { name: 'Weather', background: 'red', border: '#8a6a2f' }), /background color/);
+    const saved = saveAnnouncementType([], { name: 'Weather', background: '#123456', border: '#abc' });
+    assert.equal(saved[0].background, '#123456');
+    assert.equal(saved[0].border, '#aabbcc');
+    assert.equal(announcementInk('#123456'), '#fffaf2');
+    assert.equal(announcementInk('#fff4d6'), '#1c1814');
+    const renamed = saveAnnouncementType(saved, { id: saved[0].id, name: 'Delay', background: '#fff4d6', border: '#8a6a2f' });
+    assert.equal(renamed.length, 1);
+    assert.equal(renamed[0].id, saved[0].id);
+    assert.equal(renamed[0].name, 'Delay');
+    assert.throws(
+      () => saveAnnouncementType(renamed, { name: 'delay', background: '#fff4d6', border: '#8a6a2f' }),
+      /already exists/
+    );
+    const posted = postAnnouncement([], { text: 'Roads are icy', typeId: saved[0].id }, new Date('2026-12-03T15:00:00Z'));
+    assert.equal(posted[0].addedAt, '2026-12-03T15:00:00.000Z');
+    const edited = postAnnouncement(posted, { id: posted[0].id, text: 'Two hour delay', typeId: saved[0].id }, new Date('2026-12-03T18:00:00Z'));
+    assert.equal(edited[0].addedAt, posted[0].addedAt);
+    assert.equal(edited[0].text, 'Two hour delay');
+    assert.equal(removeAnnouncement(edited, edited[0].id).length, 0);
+    assert.equal(removeAnnouncementType(renamed, renamed[0].id).length, 0);
+    assert.match(announcementTypeMarkup([]), /No announcement types/);
+    assert.match(announcementTableMarkup([], []), /No announcements/);
+  });
+
+  it('lists announcements newest first and escapes the text', () => {
+    const rows = [
+      { id: 'old', text: 'Check the gate', typeId: 'weather', addedAt: '2026-12-03T14:00:00Z' },
+      { id: 'new', text: '<script>alert(1)</script>', typeId: 'weather', addedAt: '2026-12-03T18:00:00Z' },
+    ];
+    const markup = announcementTableMarkup(rows, types);
+    assert.match(markup, /board-type-swatch/);
+    assert.match(markup, /background-color:#123456/);
+    assert.match(markup, /&lt;script&gt;/);
+    assert.doesNotMatch(markup, /<script>/);
+    assert.ok(markup.indexOf('&lt;script&gt;') < markup.indexOf('Check the gate'));
+    assert.match(markup, /data-announcement-edit="new"/);
+  });
+
+  it('pins every announcement in the third column and shortens rows when that column is crowded', () => {
+    const routes = Array.from({ length: 4 }, (_, index) => ({
+      id: `student-${index}`,
+      name: `Student ${index}`,
+      route: String(index + 1),
+      when: 'AM',
+    }));
+    const announcements = Array.from({ length: 6 }, (_, index) => ({
+      id: `note-${index}`,
+      text: `Notice ${index}`,
+      typeId: 'weather',
+      addedAt: `2026-12-03T1${index}:00:00.000Z`,
+    }));
+    const layout = hallwayLineLayout({ routes: 4, announcements: 6, height: 500, columns: 3, maxRow: 96, minRow: 48, gap: 8 });
+    assert.equal(layout.columns, 3);
+    assert.equal(layout.announcementColumn, 3);
+    assert.deepEqual(layout.routeColumns, [1, 2]);
+    assert.equal(layout.rows, 6);
+    assert.ok(layout.rowHeight < 96);
+    assert.ok(layout.rowHeight >= 48);
+    const tight = hallwayLineLayout({ routes: 2, announcements: 40, height: 400, columns: 3, maxRow: 96, minRow: 80, gap: 8 });
+    assert.ok(tight.rowHeight < 80);
+    assert.deepEqual(hallwayLineLayout({ routes: 3, announcements: 1, columns: 5 }).routeColumns, [1, 2, 4, 5]);
+    assert.equal(hallwayLineLayout({ routes: 4, announcements: 1, columns: 1 }).columns, 3);
+    assert.equal(hallwayLineLayout({ routes: 2, announcements: 0, columns: 3 }).columns, 2);
+
+    const markup = absenceMarkup(routes, {
+      driverView: true,
+      width: 1600,
+      height: 500,
+      announcements,
+      announcementTypes: types,
+    });
+    assert.match(markup, new RegExp(`--board-cols:3;--board-lines:6;--board-row:${layout.rowHeight}px`));
+    assert.equal(markup.match(/grid-column:3/g).length, 6);
+    assert.match(markup, /board-announcement[\s\S]*background-color:#123456;border-color:#abcdef;color:#fffaf2/);
+    assert.match(markup, /board-announcement-type">Weather/);
+    assert.match(markup, /Notice 5/);
+    const routeCards = [...markup.matchAll(/<article class="board-route board-driver-line has-absent/g)];
+    assert.equal(routeCards.length, 4);
+    assert.doesNotMatch(markup, /board-driver-line has-absent[^"]*" style="[^"]*grid-column:3/);
+    assert.match(markup, /grid-column:1;grid-row:1/);
+    assert.match(markup, /grid-column:1;grid-row:4/);
+    assert.doesNotMatch(markup, /board-driver-line has-absent[^"]*" style="[^"]*grid-column:2/);
+
+    const plain = absenceMarkup([], {
+      driverView: true,
+      announcements: [{ id: 'solo', text: 'Gym is closed', typeId: 'missing', addedAt: '2026-12-03T12:00:00Z' }],
+      announcementTypes: [],
+    });
+    assert.match(plain, /grid-column:3/);
+    assert.match(plain, /background-color:#fff4d6;border-color:#8a6a2f;color:#1c1814/);
+    assert.match(plain, /Gym is closed/);
+    assert.doesNotMatch(plain, /No route notes|board-announcement-type/);
+    assert.equal(announcementTypes([{ id: 'weather', name: 'Weather' }])[0].background, '#fff4d6');
+  });
+
+  it('keeps a chosen size, color, and font on the announcement', () => {
+    const posted = postAnnouncement([], {
+      text: 'Roads are icy',
+      typeId: 'weather',
+      size: 160,
+      color: '#ff00aa',
+      font: 'marker',
+      bold: true,
+      italic: true,
+    }, new Date('2026-12-03T15:00:00Z'));
+    assert.equal(posted[0].size, 160);
+    assert.equal(posted[0].color, '#ff00aa');
+    assert.equal(posted[0].font, 'marker');
+    assert.equal(posted[0].bold, true);
+    assert.equal(posted[0].italic, true);
+    const kept = postAnnouncement(posted, { id: posted[0].id, text: 'Still icy', typeId: 'weather' }, new Date('2026-12-03T16:00:00Z'));
+    assert.equal(kept[0].size, 160);
+    assert.equal(kept[0].font, 'marker');
+    const weird = postAnnouncement([], { text: 'Ok', typeId: 'weather', size: 9999, color: 'red', font: 'comic sans', bold: 'no' });
+    assert.equal(weird[0].size, 240);
+    assert.equal(weird[0].color, '');
+    assert.equal(weird[0].font, 'board');
+    assert.equal(weird[0].bold, false);
+    const markup = absenceMarkup([], {
+      driverView: true,
+      announcements: posted,
+      announcementTypes: types,
+    });
+    assert.match(markup, /class="board-announcement-text is-font-marker is-bold is-italic" style="font-size:160%;color:#ff00aa"/);
+    assert.match(markup, /Roads are icy/);
+  });
+
+  it('fills a column from the top before the next column, lowest route number first', () => {
+    const routes = [10, 2, 1, 4, 3].map((number) => ({
+      id: `student-${number}`,
+      name: `Student ${number}`,
+      route: String(number),
+      when: 'AM',
+    }));
+    const markup = absenceMarkup(routes, {
+      driverView: true,
+      display: { columns: 5 },
+      announcements: [{ id: 'a', text: 'One', typeId: 'weather', addedAt: '2026-12-03T12:00:00Z' }],
+      announcementTypes: types,
+    });
+    const names = [...markup.matchAll(/board-route-name">([^<]+)/g)].map((match) => match[1]);
+    assert.deepEqual(names, ['1', '2', '3', '4', '10']);
+    const places = [...markup.matchAll(/board-driver-line has-absent[^"]*" style="([^"]*)"/g)].map((match) => {
+      const column = match[1].match(/grid-column:(\d+)/)[1];
+      const row = match[1].match(/grid-row:(\d+)/)[1];
+      return `${column},${row}`;
+    });
+    assert.deepEqual(places, ['1,1', '1,2', '2,1', '2,2', '4,1']);
+    const open = absenceMarkup(routes.slice(0, 4), {
+      driverView: true,
+      height: 900,
+      display: { columns: 3, scan: true, scanSize: 160, maxRow: 96, minRow: 48, gap: 8 },
+    });
+    const scanned = [...open.matchAll(/board-driver-line has-absent[^"]*" style="([^"]*)"/g)].map((match) => {
+      const column = match[1].match(/grid-column:(\d+)/)[1];
+      const row = match[1].match(/grid-row:(\d+)/)[1];
+      return `${column},${row}`;
+    });
+    assert.deepEqual(scanned, ['1,1', '1,2', '1,4', '1,5']);
+  });
+
+  it('grows announcements into spare rows of the third column', () => {
+    assert.deepEqual(announcementSpans({ rows: 5, count: 2 }), [
+      { start: 1, end: 3 },
+      { start: 4, end: 5 },
+    ]);
+    assert.deepEqual(announcementSpans({ rows: 6, count: 6 }).map((span) => span.start), [1, 2, 3, 4, 5, 6]);
+    assert.deepEqual(announcementSpans({ rows: 5, count: 2, scanRow: 3 }), [
+      { start: 1, end: 2 },
+      { start: 4, end: 5 },
+    ]);
+    assert.deepEqual(announcementSpans({ rows: 5, count: 1, scanRow: 3 }), [{ start: 1, end: 2 }]);
+
+    const routes = Array.from({ length: 4 }, (_, index) => ({
+      id: `student-${index}`,
+      name: `Student ${index}`,
+      route: String(index + 1),
+      when: 'AM',
+    }));
+    const one = absenceMarkup(routes, {
+      driverView: true,
+      height: 800,
+      announcements: [{ id: 'only', text: 'Gym is closed', typeId: 'weather', addedAt: '2026-12-03T12:00:00Z' }],
+      announcementTypes: types,
+    });
+    assert.match(one, /--board-lines:4/);
+    assert.match(one, /grid-column:3;grid-row:1 \/ 5/);
+    assert.equal(one.match(/class="board-route board-driver-line board-announcement"/g).length, 1);
+
+    const shared = absenceMarkup(
+      Array.from({ length: 6 }, (_, index) => ({
+        id: `student-${index}`,
+        name: `Student ${index}`,
+        route: String(index + 1),
+        when: 'AM',
+      })),
+      {
+        driverView: true,
+        height: 800,
+        announcements: [
+          { id: 'a', text: 'One', typeId: 'weather', addedAt: '2026-12-03T12:00:00Z' },
+          { id: 'b', text: 'Two', typeId: 'weather', addedAt: '2026-12-03T13:00:00Z' },
+        ],
+        announcementTypes: types,
+      }
+    );
+    assert.match(shared, /--board-lines:6/);
+    assert.match(shared, /grid-column:3;grid-row:1 \/ 4/);
+    assert.match(shared, /grid-column:3;grid-row:4/);
+    assert.doesNotMatch(shared, /grid-row:3 \/ 4/);
+
+    const display = { scan: true, scanSize: 160, columns: 3, maxRow: 96, minRow: 48, gap: 8 };
+    const scanned = absenceMarkup(
+      Array.from({ length: 6 }, (_, index) => ({
+        id: `student-${index}`,
+        name: `Student ${index}`,
+        route: String(index + 1),
+        when: 'AM',
+      })),
+      {
+        driverView: true,
+        height: 900,
+        display,
+        announcements: [
+          { id: 'a', text: 'One', typeId: 'weather', addedAt: '2026-12-03T12:00:00Z' },
+          { id: 'b', text: 'Two', typeId: 'weather', addedAt: '2026-12-03T13:00:00Z' },
+        ],
+        announcementTypes: types,
+      }
+    );
+    assert.match(scanned, /class="board-scan-row"/);
+    assert.match(scanned, /grid-column:3;grid-row:1 \/ 3/);
+    assert.match(scanned, /grid-column:3;grid-row:4/);
+    assert.doesNotMatch(scanned, /grid-column:3;grid-row:3/);
+  });
+
+  it('puts the scan line on row 3 and leaves it off before a route line gets shorter', () => {
+    const display = { scan: true, scanSize: 160, columns: 3, maxRow: 96, minRow: 48, gap: 8 };
+    const notes = (count) =>
+      Array.from({ length: count }, (_, index) => ({
+        id: `n${index}`,
+        name: `Note ${index}`,
+        route: String(index + 1),
+        when: 'AM',
+        kind: 'note',
+      }));
+    const roomy = absenceMarkup(notes(6), {
+      driverView: true,
+      height: 900,
+      display,
+      scanUrl: 'https://yard.example/sms/signup.html',
+    });
+    assert.match(roomy, /is-scan-line/);
+    assert.match(roomy, /class="board-scan-row"/);
+    assert.match(roomy, /grid-column:1 \/ -1;grid-row:3/);
+    assert.match(roomy, /Scan to get text notifications/);
+    assert.match(roomy, /data-scan-url="https:\/\/yard\.example\/sms\/signup\.html"/);
+    assert.match(roomy, /--scan-size:160px/);
+    assert.match(roomy, /--board-row:96px/);
+    assert.match(roomy, /--board-rows:96px 96px 188px 96px 96px 96px 96px/);
+    assert.doesNotMatch(roomy, /grid-column:2;/);
+    assert.match(roomy, /grid-column:1;grid-row:1/);
+    assert.match(roomy, /grid-column:1;grid-row:2/);
+    assert.doesNotMatch(roomy, /grid-column:\d;grid-row:3/);
+    const tight = absenceMarkup(notes(6), { driverView: true, height: 380, display });
+    assert.doesNotMatch(tight, /board-scan-row/);
+    assert.match(tight, /--board-row:96px/);
+    const crowded = absenceMarkup(notes(30), { driverView: true, height: 812, display });
+    const plain = absenceMarkup(notes(30), { driverView: true, height: 812, display: { ...display, scan: false } });
+    const row = (markup) => markup.match(/--board-row:(\d+)px/)[1];
+    assert.doesNotMatch(crowded, /board-scan-row/);
+    assert.equal(row(crowded), row(plain));
+    assert.ok(Number(row(crowded)) < 96);
+    const held = hallwayScanLayout({ routes: 6, height: 900, ...display });
+    assert.equal(held.scan, true);
+    assert.equal(held.scanRow, 3);
+    assert.equal(hallwayScanLayout({ routes: 6, height: 380, ...display }).scan, false);
+    const withNotes = absenceMarkup(notes(4), {
+      driverView: true,
+      height: 900,
+      display,
+      announcements: [
+        { id: 'a', text: 'One', typeId: 'weather', addedAt: '2026-12-03T12:00:00Z' },
+        { id: 'b', text: 'Two', typeId: 'weather', addedAt: '2026-12-03T13:00:00Z' },
+        { id: 'c', text: 'Three', typeId: 'weather', addedAt: '2026-12-03T14:00:00Z' },
+      ],
+      announcementTypes: [{ id: 'weather', name: 'Weather', background: '#123456', border: '#abcdef' }],
+    });
+    assert.match(withNotes, /grid-column:3;grid-row:4/);
+    assert.doesNotMatch(withNotes, /grid-column:3;grid-row:3/);
+    assert.match(withNotes, /class="board-scan-row"/);
+  });
+});
+
+describe('office window layout', () => {
+  it('starts as equal square tiles and keeps a drag inside the board', () => {
+    const panes = defaultOfficePanes(1000, 800, 10);
+    const ids = ['absent', 'notes', 'announcements', 'available', 'hallway', 'oos', 'dark', 'student'];
+    const size = panes.absent.w;
+    assert.equal(size, Math.floor((800 - 40) / 3));
+    assert.equal(panes.absent.h, size);
+    for (const id of ids) {
+      assert.equal(panes[id].w, size);
+      assert.equal(panes[id].h, size);
+    }
+    assert.equal(panes.absent.x, 10);
+    assert.equal(panes.absent.y, 10);
+    assert.equal(panes.notes.x, 10 + size + 10);
+    assert.equal(panes.announcements.y, 10);
+    assert.equal(panes.available.x, 10);
+    assert.equal(panes.available.y, 10 + size + 10);
+    assert.equal(panes.student.x, 10 + size + 10);
+    assert.equal(panes.student.y, 10 + (size + 10) * 2);
+    assert.equal(panes.home, undefined);
+    assert.ok(panes.student.y + size <= 800);
+    assert.ok(panes.announcements.x + size <= 1000);
+    const shoved = moveOfficePane(panes.absent, -40, 900, 1000, 800);
+    assert.equal(shoved.x, 0);
+    assert.equal(shoved.y, 800 - size);
+    assert.equal(shoved.w, size);
+    assert.equal(shoved.h, size);
+    assert.equal(officePaneFocus('?pane=notes'), 'notes');
+    assert.equal(officePaneFocus('?pane=announcements'), 'announcements');
+    assert.equal(officePaneFocus('?pane=oos'), '');
+    assert.equal(officePaneFocus('?pane=dark'), '');
+    assert.equal(officePaneFocus('?pane=student'), '');
+    const fractions = officePaneFractions(panes, 1000, 800);
+    const { announcements: dropped, ...kept } = fractions;
+    assert.ok(dropped);
+    assert.equal(fractions.absent.w, undefined);
+    const restored = officePanesFromFractions(
+      { ...kept, available: { x: 'nope' }, absent: { ...fractions.absent, w: 0.9, h: 0.2 } },
+      1000,
+      800,
+      10
+    );
+    assert.equal(restored.absent.w, size);
+    assert.equal(restored.absent.h, size);
+    assert.equal(restored.available.x, panes.available.x);
+    assert.equal(restored.announcements.x, panes.announcements.x);
+    const smaller = officePanesFromFractions(fractions, 500, 400, 10);
+    assert.equal(smaller.absent.w, smaller.absent.h);
+    assert.ok(smaller.absent.w < size);
+  });
+
+  it('snaps a dropped tile onto the grid and shifts the others out of that cell', () => {
+    const ids = ['absent', 'notes', 'announcements', 'available', 'hallway', 'oos', 'dark', 'student'];
+    const panes = defaultOfficePanes(1000, 800, 10);
+    const overlaps = (left, right) =>
+      left.x < right.x + right.w &&
+      right.x < left.x + left.w &&
+      left.y < right.y + right.h &&
+      right.y < left.y + left.h;
+    const packed = Object.values(panes);
+    for (let i = 0; i < packed.length; i += 1) {
+      for (let j = i + 1; j < packed.length; j += 1) assert.equal(overlaps(packed[i], packed[j]), false);
+    }
+    const target = panes.student;
+    const index = officeTileIndexAt(target.x + target.w / 2, target.y + target.h / 2, 1000, 800, ids.length, 10);
+    assert.equal(index, ids.indexOf('student'));
+    assert.equal(officeTileIndexAt(panes.absent.x + 4, panes.absent.y + 4, 1000, 800, ids.length, 10), 0);
+    const order = moveOfficeTile(ids, 'absent', index);
+    assert.deepEqual(order, ['notes', 'announcements', 'available', 'hallway', 'oos', 'dark', 'student', 'absent']);
+    const laid = layoutOfficeTiles(order, 1000, 800, 10);
+    assert.equal(laid.absent.x, panes.student.x);
+    assert.equal(laid.absent.y, panes.student.y);
+    assert.equal(laid.notes.x, panes.absent.x);
+    assert.equal(laid.notes.y, panes.absent.y);
+    const spots = Object.values(laid);
+    for (let i = 0; i < spots.length; i += 1) {
+      for (let j = i + 1; j < spots.length; j += 1) assert.equal(overlaps(spots[i], spots[j]), false);
+    }
+    assert.deepEqual(moveOfficeTile(order, 'absent', index), order);
+    const piled = officeTileOrderFromFractions({
+      absent: { x: 0.2, y: 0.2 },
+      notes: { x: 0.2, y: 0.2 },
+      announcements: { x: 0.5, y: 0.2 },
+      student: { x: 0.1, y: 0.8 },
+    });
+    assert.deepEqual(piled.slice(0, 4), ['absent', 'notes', 'announcements', 'student']);
+    const repaired = Object.values(layoutOfficeTiles(piled, 1000, 800, 10));
+    assert.equal(repaired.length, ids.length);
+    for (let i = 0; i < repaired.length; i += 1) {
+      for (let j = i + 1; j < repaired.length; j += 1) assert.equal(overlaps(repaired[i], repaired[j]), false);
+    }
+  });
+
+  it('lists the preview each dispatch tile can show', () => {
+    const copy = dispatchTileCopy({
+      students: [
+        { name: 'Maya Chen', route: '12' },
+        { name: 'Jonah Hale', route: '4' },
+        { name: 'Maya Chen', route: '9' },
+      ],
+      notes: [
+        { name: 'Field trip leaves at 9', route: '12', addedAt: '2026-12-04T15:00:00.000Z' },
+        { name: 'Older note', route: '4', addedAt: '2026-12-04T14:00:00.000Z' },
+      ],
+      announcements: [{ text: 'Early release Friday', addedAt: '2026-12-04T16:00:00.000Z' }],
+      drivers: [
+        { driver: 'Sam Ortiz', route: '7', timeAvailable: '45 min' },
+        { driver: 'OPEN', route: '2', timeAvailable: '1 hr' },
+        { driver: 'Sam Ortiz', route: '8', timeAvailable: '20 min' },
+      ],
+      buses: ['61', '45', '61'],
+      darkRoutes: ['12', '4'],
+      studentRoutes: [],
+    });
+    assert.deepEqual(copy.absent.lines, ['Maya Chen', 'Jonah Hale']);
+    assert.deepEqual(copy.notes.lines, ['Field trip leaves at 9', 'Older note']);
+    assert.deepEqual(copy.announcements.lines, ['Early release Friday']);
+    assert.deepEqual(copy.available.lines, ['Sam Ortiz', 'Open · 2']);
+    assert.deepEqual(copy.oos.lines, ['61', '45']);
+    assert.deepEqual(copy.dark.lines, ['12', '4']);
+    assert.deepEqual(copy.student, { lines: [], empty: 'None waiting' });
+    const empty = dispatchTileCopy();
+    assert.equal(empty.absent.empty, 'No one is out');
+    assert.deepEqual(empty.absent.lines, []);
+    assert.equal(empty.available.empty, 'No one is free');
+    assert.equal(empty.oos.empty, 'Every bus is in');
+    assert.equal(empty.dark.empty, 'All powered on');
+    assert.deepEqual(
+      outOfServiceBusesOn(
+        [
+          { usualBus: '61', periods: [] },
+          { usualBus: '61', periods: [] },
+          { usualBus: '45', periods: [{ start: '2026-12-01', end: '2026-12-03' }] },
+        ],
+        '2026-12-04'
+      ),
+      ['61']
+    );
+  });
+
+  it('keeps a resize inside the board', () => {
+    const notes = { x: 340, y: 10, w: 320, h: 320 };
+    const available = { x: 10, y: 400, w: 980, h: 380 };
+    const absent = { x: 10, y: 10, w: 320, h: 320 };
+    const grown = resizeOfficePane(notes, 5000, 80, 1000, 800);
+    assert.equal(grown.x, notes.x);
+    assert.equal(grown.y, notes.y);
+    assert.equal(grown.w, 1000 - notes.x);
+    assert.equal(grown.h, 160);
+    const fromLeft = resizeOfficePaneBy(available, 'w', 40, 0, 1000, 800);
+    assert.equal(fromLeft.x, available.x + 40);
+    assert.equal(fromLeft.w, available.w - 40);
+    assert.equal(fromLeft.y, available.y);
+    const fromTop = resizeOfficePaneBy(available, 'n', 0, -30, 1000, 800);
+    assert.equal(fromTop.y, available.y - 30);
+    assert.equal(fromTop.h, available.h + 30);
+    assert.equal(fromTop.x, available.x);
+    const pinched = resizeOfficePaneBy(absent, 'se', -5000, -5000, 1000, 800);
+    assert.equal(pinched.w, 240);
+    assert.equal(pinched.h, 160);
   });
 });
 
@@ -1874,12 +3588,20 @@ describe('student check alerts', () => {
   const school = [{ fleet: '40', zone: 'Bellingham High' }];
   const yard = [{ fleet: '40', zone: 'Transportation' }];
   const visits = ['12|pm|40'];
-  const returns = [{ key: '12|pm|40', at: 16 * 60 }];
+  const returns = [{ key: '12|pm|40', at: 16 * 60, firm: true }];
 
   it('starts the wait at 10 minutes', () => {
     assert.equal(normalizeStudentCheckAlert(null).graceMinutes, 10);
+    assert.equal(normalizeStudentCheckAlert(null).flash, 'screen');
     assert.equal(normalizeStudentCheckAlert({ graceMinutes: 90 }).graceMinutes, 60);
     assert.equal(normalizeStudentCheckAlert({ graceMinutes: -4 }).graceMinutes, 0);
+    assert.equal(normalizeStudentCheckAlert({ flash: false, sound: false }).flash, 'buttons');
+    assert.equal(normalizeStudentCheckAlert({ flash: 'off' }).flash, 'off');
+    assert.equal(normalizeStudentCheckAlert({ flash: false, sound: false }).sound, false);
+    assert.equal(normalizeStudentCheckAlert({ flash: 'pills', sound: false }).flash, 'pills');
+    assert.equal(normalizeStudentCheckAlert({ flash: 'buttons' }).flash, 'buttons');
+    assert.equal(flashReaches(normalizeStudentCheckAlert({ flash: 'pills', sound: false }).flash, 'pills'), true);
+    assert.equal(flashReaches(normalizeStudentCheckAlert({ flash: 'pills', sound: false }).flash, 'screen'), false);
     assert.equal(studentCheckScreen(8 * 60, { midAt: '09:30', pmAt: '13:00' }), 'AM');
     assert.equal(studentCheckScreen(10 * 60, { midAt: '09:30', pmAt: '13:00' }), 'MID');
     assert.equal(studentCheckScreen(14 * 60, { midAt: '09:30', pmAt: '13:00' }), 'PM');
@@ -1929,8 +3651,22 @@ describe('student check alerts', () => {
     assert.deepEqual(studentCheckSchoolVisits([pm], 15 * 60, [{ fleet: '40', zone: 'Transportation' }], []), []);
     const back = studentCheckYardReturns([pm], 17 * 60 + 5, yard, visits, []);
     assert.equal(back[0].at, 17 * 60 + 5);
+    assert.equal(back[0].firm, false);
+    const held = studentCheckYardReturns([pm], 17 * 60 + 8, yard, visits, back);
+    assert.equal(held[0].firm, true);
+    assert.equal(held[0].at, 17 * 60 + 5);
     const morning = studentCheckYardReturns([am], 8 * 60 + 40, yard, ['12|am|40'], []);
     assert.equal(morning[0].at, 8 * 60 + 40);
+    const stamped = [{ key: '12|pm|40', at: 14 * 60 + 34, firm: true }];
+    const leftAgain = studentCheckYardReturns([pm], 15 * 60 + 40, school, visits, stamped);
+    assert.deepEqual(leftAgain, []);
+    const waiting = studentCheckPills([pm], 15 * 60 + 46, 10, {
+      visits,
+      returns: [{ key: '12|pm|40', at: 14 * 60 + 34 }],
+      inspectionsKnown: true,
+    });
+    assert.equal(waiting[0].returnedAt, null);
+    assert.deepEqual(studentCheckPillFacts(waiting[0], 15 * 60 + 46), ['Visited a school', 'Not back at the yard']);
   });
 
   it('counts a standalone Student Check and a Post Trip that includes the zone', () => {
@@ -1983,8 +3719,39 @@ describe('student check alerts', () => {
     assert.match(markup, /Route 12/);
     assert.match(markup, /data-student-key="40\|12\|pm\|840"/);
     assert.match(markup, /No Student Check/);
+    assert.match(markup, /data-student-done="40\|12\|pm\|840"/);
+    assert.match(markup, /Student check done/);
+    assert.match(markup, /<\/button><button type="button" class="board-student-done"/);
+    const marked = studentCheckPageMarkup([pm], {
+      nowMinutes: 16 * 60 + 10,
+      graceMinutes: 10,
+      tab: 'PM',
+      ...context,
+      done: ['40|12|pm|840'],
+    });
+    assert.match(marked, /is-on/);
+    assert.match(marked, /Student Check done/);
+    assert.doesNotMatch(marked, /data-student-done/);
+    assert.doesNotMatch(marked, /No Student Check/);
+    assert.equal(studentCheckAlerts([pm], 16 * 60 + 10, 10, { ...context, done: ['40|12|pm|840'] }).length, 0);
+    const heldMarkup = studentCheckPageMarkup([pm], {
+      nowMinutes: 16 * 60 + 10,
+      graceMinutes: 10,
+      tab: 'PM',
+      ...context,
+      acknowledged: ['40|12|pm|840'],
+    });
+    assert.match(heldMarkup, /is-held/);
+    assert.match(heldMarkup, /data-student-done="40\|12\|pm\|840"/);
+    const waitingMarkup = studentCheckPageMarkup([pm], {
+      nowMinutes: 16 * 60 + 4,
+      graceMinutes: 10,
+      tab: 'PM',
+      ...context,
+    });
+    assert.doesNotMatch(waitingMarkup, /data-student-done/);
     const am = { ...pm, run: 'AM', clockIn: 6 * 60 + 20, clockOut: 9 * 60 };
-    const morning = { visits: ['12|am|40'], returns: [{ key: '12|am|40', at: 8 * 60 + 10 }], checks: new Map(), inspectionsKnown: true };
+    const morning = { visits: ['12|am|40'], returns: [{ key: '12|am|40', at: 8 * 60 + 10, firm: true }], checks: new Map(), inspectionsKnown: true };
     const amAlert = studentCheckAlerts([am], 8 * 60 + 20, 10, morning);
     assert.equal(amAlert.length, 1);
     assert.equal(amAlert[0].run, 'AM');

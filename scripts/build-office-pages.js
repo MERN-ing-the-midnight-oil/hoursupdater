@@ -131,6 +131,10 @@ await fs.cp(path.join(webDir, 'driver-photos'), path.join(distDir, 'driver-photo
   recursive: true,
   force: true,
 });
+await fs.cp(path.join(webDir, 'fonts'), path.join(distDir, 'fonts'), {
+  recursive: true,
+  force: true,
+});
 
 // The dashboard loads this from /shared/helpMark.js. It adds the "?" buttons
 // after the page opens, so the published site has to include the file.
@@ -168,13 +172,24 @@ const boardHtmlPath = path.join(distDir, 'the-board.html');
 const boardHtml = await fs.readFile(boardHtmlPath);
 await fs.mkdir(path.join(distDir, 'the-board', 'darkbus'), { recursive: true });
 await fs.mkdir(path.join(distDir, 'the-board', 'studentcheck'), { recursive: true });
+await fs.mkdir(path.join(distDir, 'the-board', 'admin', 'darkbus'), { recursive: true });
+await fs.mkdir(path.join(distDir, 'the-board', 'admin', 'studentcheck'), { recursive: true });
 await fs.writeFile(path.join(distDir, 'the-board', 'index.html'), boardHtml);
 await fs.writeFile(path.join(distDir, 'the-board', 'darkbus', 'index.html'), boardHtml);
 await fs.writeFile(path.join(distDir, 'the-board', 'studentcheck', 'index.html'), boardHtml);
+await fs.writeFile(path.join(distDir, 'the-board', 'admin', 'index.html'), boardHtml);
+await fs.writeFile(path.join(distDir, 'the-board', 'admin', 'darkbus', 'index.html'), boardHtml);
+await fs.writeFile(path.join(distDir, 'the-board', 'admin', 'studentcheck', 'index.html'), boardHtml);
 await fs.unlink(boardHtmlPath);
 await fs.writeFile(
   path.join(distDir, '_redirects'),
-  ['/the-board.html /the-board 308', ''].join('\n')
+  [
+    '/the-board.html /the-board 308',
+    '/the-board/back /the-board/admin 308',
+    '/the-board/back/ /the-board/admin 308',
+    '/the-board/back/* /the-board/admin/:splat 308',
+    '',
+  ].join('\n')
 );
 
 console.log(`Wrote the Teamster Time Changes Dashboard to ${distDir}`);

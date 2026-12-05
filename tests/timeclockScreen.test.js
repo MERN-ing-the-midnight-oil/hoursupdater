@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   isExternalTimeclockSearch,
+  externalTimeclockScreens,
   otherTimeclockScreens,
   timeclockScreenLabel,
   timeclockWantsFill,
@@ -24,6 +25,16 @@ describe('timeclock screen placement', () => {
   it('finds no other screen when this computer has one display', () => {
     assert.deepEqual(otherTimeclockScreens({ screens: [laptop], currentScreen: laptop }), []);
     assert.deepEqual(otherTimeclockScreens({ screens: [laptop] }), []);
+    assert.deepEqual(externalTimeclockScreens({ screens: [laptop], currentScreen: laptop }), []);
+  });
+
+  it('keeps an external monitor and skips another built-in display', () => {
+    const sidecar = { left: 1440, top: 0, width: 1920, height: 1080, isInternal: true, label: 'Sidecar' };
+    assert.deepEqual(
+      externalTimeclockScreens({ screens: [laptop, door, leftDesk, sidecar], currentScreen: laptop }),
+      [leftDesk, door]
+    );
+    assert.deepEqual(externalTimeclockScreens({ screens: [laptop, sidecar], currentScreen: laptop }), []);
   });
 
   it('names a monitor from its label, side, and size', () => {

@@ -2,6 +2,17 @@ const OMI_URL = 'https://omi.zonarsystems.net/interface.php';
 const powerCache = new Map();
 const inspectionCache = { at: 0, rows: null };
 const postTripZoneCache = new Map();
+const FLEET_POSITION_MS = 30_000;
+const INSPECTION_LIST_MS = 5 * 60_000;
+const fleetPositionCache = new Map();
+
+export function clearZonarBoardCache() {
+  powerCache.clear();
+  inspectionCache.at = 0;
+  inspectionCache.rows = null;
+  postTripZoneCache.clear();
+  fleetPositionCache.clear();
+}
 
 function zonarAuth(auth) {
   return {
@@ -137,8 +148,12 @@ function powerEventsFromXml(xml) {
   return events;
 }
 
-// Current zone name for each bus. Coordinates stay on Zonar.
-export async function currentBusZones(auth) {
+function fleetPositionKey(auth) {
+  const creds = zonarAuth(auth);
+  return `${creds.customer}\n${creds.username}`;
+}
+
+async function fetchBusZones(auth) {
   const xml = await zonarXml(auth, {
     format: 'xml',
     version: '2',
@@ -152,10 +167,35 @@ export async function currentBusZones(auth) {
     const fleet = (chunk.match(/\bfleet="([^"]*)"/) || [])[1] || '';
     const id = (chunk.match(/\bid="([^"]*)"/) || [])[1] || '';
     const zone = (chunk.match(/<loi>([^<]*)<\/loi>/) || [])[1] || '';
+    const speed = Number((chunk.match(/<speed>([^<]*)<\/speed>/i) || [])[1]);
     if (!fleet.trim()) continue;
-    buses.push({ id: id.trim(), fleet: fleet.trim(), zone: zone.trim() });
+    const bus = { id: id.trim(), fleet: fleet.trim(), zone: zone.trim() };
+    if (Number.isFinite(speed)) bus.speed = speed;
+    buses.push(bus);
   }
   return buses;
+}
+
+// Current zone name for each bus. Coordinates stay on Zonar.
+// Yard status and every Power On batch share one download for half a minute.
+export async function currentBusZones(auth, options = {}) {
+  const maxAge = Number.isFinite(Number(options?.maxAge)) ? Number(options.maxAge) : FLEET_POSITION_MS;
+  const key = fleetPositionKey(auth);
+  const hit = fleetPositionCache.get(key);
+  if (hit?.buses && Date.now() - hit.at < maxAge) return hit.buses;
+  if (hit?.pending) return hit.pending;
+  const pending = fetchBusZones(auth).then(
+    (buses) => {
+      fleetPositionCache.set(key, { at: Date.now(), buses, pending: null });
+      return buses;
+    },
+    (error) => {
+      if (fleetPositionCache.get(key)?.pending === pending) fleetPositionCache.delete(key);
+      throw error;
+    }
+  );
+  fleetPositionCache.set(key, { at: hit?.at || 0, buses: hit?.buses || null, pending });
+  return pending;
 }
 
 // Current zone plus the coordinates used to recognize the yard.
@@ -293,11 +333,12 @@ async function studentZonesForPostTrips(rows, auth) {
   return zonesById;
 }
 
-// Today's inspections for the whole fleet. One list, cached for a minute.
+// Today's inspections for the whole fleet. One list, cached for five minutes.
+// A finished Student Check does not change, so the list is not reread every minute.
 // start is 4:00 AM Pacific, the same morning boundary Power On uses.
 // A post-trip gains studentZone when its detail includes the Student Check zone.
 export async function inspectionsToday(auth) {
-  if (inspectionCache.rows && Date.now() - inspectionCache.at < 60_000) return inspectionCache.rows;
+  if (inspectionCache.rows && Date.now() - inspectionCache.at < INSPECTION_LIST_MS) return inspectionCache.rows;
   const xml = await zonarXml(auth, {
     format: 'xml',
     action: 'showopen',

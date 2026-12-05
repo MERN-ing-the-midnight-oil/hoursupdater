@@ -43,7 +43,27 @@ import { parseMultipartPhoto } from './multipartPhoto.js';
 import extraWorkRouter from '../../src/routes/extraWorkRouter.js';
 import { startDailyAwardClock } from '../../src/logic/dailyWorkClock.js';
 import { currentBusZones, inspectionsToday, powerEventsForBuses } from './zonarBoard.js';
+import {
+  boardSubstitutions,
+  boardTrips,
+  checkLogin,
+  clearTripCache,
+  endSession,
+  parentForStudent,
+  searchByAddress,
+  searchByParent,
+  searchByPhone,
+  searchStudents,
+  studentRoutes,
+  syncAbsenceRequirements,
+  syncBoardSubstitutions,
+  updateContactPhone,
+} from './routefinderBoard.js';
+import { clearLogin, publicLogin, saveLogin } from './routefinderLogin.js';
 import { yardEventsForDate } from './yardDay.js';
+import { POSTED_ROUTE_BUSES } from './postedRouteBuses.js';
+import { readRouteTextOptIns, saveRouteTextOptIn } from './routeTextStore.js';
+import { getAppDataDir } from '../../src/config.js';
 
 const execFileAsync = promisify(execFile);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -240,13 +260,157 @@ app.post('/api/timesheet-capture/:token/restart', (req, res) => {
 
 let busZoneCache = { at: 0, buses: [] };
 
-app.get('/api/the-board/availability', async (_req, res) => {
+function studentLookupError(error) {
+  const message = error?.message || 'Student search is not available right now.';
+  const status = /not connected|in use|too broad|Choose a student|10-digit|not on a student/.test(message) ? 503 : 502;
+  return { status, message };
+}
+
+app.get('/api/the-board/text-opt-ins', async (_req, res) => {
   try {
-    if (Date.now() - busZoneCache.at < 20_000) {
+    const optIns = await readRouteTextOptIns(getAppDataDir());
+    res.json({ optIns });
+  } catch (error) {
+    res.status(500).json({ error: error.message || 'Sign-ups could not be read.' });
+  }
+});
+
+app.post('/api/the-board/text-opt-ins', express.json({ limit: '8kb' }), async (req, res) => {
+  try {
+    const optIns = await saveRouteTextOptIn(getAppDataDir(), req.body || {}, POSTED_ROUTE_BUSES);
+    res.json({ optIns });
+  } catch (error) {
+    const status = /route sheet|10-digit/.test(error.message || '') ? 400 : 500;
+    res.status(status).json({ error: error.message || 'That sign-up could not be saved.' });
+  }
+});
+
+app.get('/api/the-board/routefinder', (_req, res) => {
+  res.json(publicLogin());
+});
+
+app.put('/api/the-board/routefinder', express.json({ limit: '8kb' }), async (req, res) => {
+  const user = String(req.body?.user || '').trim();
+  const password = String(req.body?.password || '');
+  if (!user || !password) {
+    res.status(400).json({ error: 'Enter the Routefinder user and password.' });
+    return;
+  }
+  const login = { user, password, client: 'bellinghamschools', dbid: '71' };
+  try {
+    await endSession();
+    clearTripCache();
+    await checkLogin(login);
+    res.json(saveLogin(login));
+  } catch (error) {
+    const message = error?.message || 'That Routefinder sign-in was not accepted.';
+    const status = /not accepted|not connected|in use/.test(message) ? 401 : 502;
+    res.status(status).json({ error: message });
+  }
+});
+
+app.delete('/api/the-board/routefinder', async (_req, res) => {
+  await endSession();
+  clearTripCache();
+  res.json(clearLogin());
+});
+
+app.get('/api/the-board/students', async (req, res) => {
+  try {
+    if (req.query.id) {
+      const routes = await studentRoutes(req.query.id);
+      const contact = await parentForStudent(req.query.id);
+      res.json({ routes, contact });
+      return;
+    }
+    const matches = req.query.phone
+      ? await searchByPhone(req.query.phone)
+      : req.query.parent
+        ? await searchByParent(req.query.parent)
+        : req.query.address
+          ? await searchByAddress(req.query.address)
+          : await searchStudents(req.query.q || '');
+    res.json({ matches });
+  } catch (error) {
+    const { status, message } = studentLookupError(error);
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/the-board/students', express.json({ limit: '16kb' }), async (req, res) => {
+  try {
+    const phone = await updateContactPhone(req.body?.contactId, req.body?.phone);
+    res.json({ phone });
+  } catch (error) {
+    const { status, message } = studentLookupError(error);
+    res.status(status).json({ error: message });
+  }
+});
+
+app.get('/api/the-board/trips', async (_req, res) => {
+  try {
+    const trips = await boardTrips();
+    res.json({ trips });
+  } catch (error) {
+    const { status, message } = studentLookupError(error);
+    res.status(status).json({ error: message });
+  }
+});
+
+app.get('/api/the-board/substitutions', async (_req, res) => {
+  try {
+    res.json(await boardSubstitutions());
+  } catch (error) {
+    const { status, message } = studentLookupError(error);
+    res.status(status).json({ error: message });
+  }
+});
+
+app.put('/api/the-board/absences', express.json({ limit: '64kb' }), async (req, res) => {
+  const studentId = Number(req.body?.studentId);
+  const days = req.body?.days;
+  const requirementIds = req.body?.requirementIds;
+  if (!Number.isInteger(studentId) || studentId <= 0 || !Array.isArray(days)) {
+    res.status(400).json({ error: 'Choose a student.' });
+    return;
+  }
+  if (requirementIds != null && !Array.isArray(requirementIds)) {
+    res.status(400).json({ error: 'Choose a student.' });
+    return;
+  }
+  try {
+    res.json(await syncAbsenceRequirements({ studentId, days, requirementIds }));
+  } catch (error) {
+    const message = error?.message || 'Wayfinder did not take the absence.';
+    const status = /Choose a student|60 days/.test(message) ? 400 : /not connected|in use|not accepted/.test(message) ? 503 : 502;
+    res.status(status).json({ error: message });
+  }
+});
+
+app.put('/api/the-board/substitutions', express.json({ limit: '256kb' }), async (req, res) => {
+  const rows = req.body?.rows;
+  const previousBuses = req.body?.previousBuses;
+  if (!Array.isArray(rows) || (previousBuses != null && !Array.isArray(previousBuses))) {
+    res.status(400).json({ error: 'The out of service list is missing.' });
+    return;
+  }
+  try {
+    res.json(await syncBoardSubstitutions({ rows, previousBuses }));
+  } catch (error) {
+    const { status, message } = studentLookupError(error);
+    res.status(status).json({ error: message });
+  }
+});
+
+app.get('/api/the-board/availability', async (req, res) => {
+  try {
+    const watch = req.query.watch === '1';
+    const maxAge = watch ? 4_000 : 20_000;
+    if (Date.now() - busZoneCache.at < maxAge && Array.isArray(busZoneCache.buses)) {
       res.json({ buses: busZoneCache.buses });
       return;
     }
-    const buses = await currentBusZones();
+    const buses = await currentBusZones(undefined, watch ? { maxAge: 4_000 } : {});
     busZoneCache = { at: Date.now(), buses };
     res.json({ buses });
   } catch {
@@ -294,11 +458,41 @@ app.get('/api/the-board/power', async (req, res) => {
 
 app.use(express.json({ limit: '2mb' }));
 app.get(
-  ['/the-board', '/the-board/', '/the-board/darkbus', '/the-board/darkbus/', '/the-board/studentcheck', '/the-board/studentcheck/', '/the-board.html'],
+  [
+    '/the-board',
+    '/the-board/',
+    '/the-board/darkbus',
+    '/the-board/darkbus/',
+    '/the-board/studentcheck',
+    '/the-board/studentcheck/',
+    '/the-board/admin',
+    '/the-board/admin/',
+    '/the-board/admin/darkbus',
+    '/the-board/admin/darkbus/',
+    '/the-board/admin/studentcheck',
+    '/the-board/admin/studentcheck/',
+    '/the-board.html',
+  ],
   (_req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.sendFile(path.join(distDir, 'the-board', 'index.html'));
 });
+app.get(
+  [
+    '/the-board/back',
+    '/the-board/back/',
+    '/the-board/back/darkbus',
+    '/the-board/back/darkbus/',
+    '/the-board/back/studentcheck',
+    '/the-board/back/studentcheck/',
+  ],
+  (req, res) => {
+    const path = String(req.path || '').replace(/\/+$/, '') || '/';
+    const next = path.replace(/^\/the-board\/back(?=\/|$)/, '/the-board/admin');
+    const query = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
+    res.redirect(308, `${next}${query}`);
+  }
+);
 app.use(express.static(distDir, {
   setHeaders(res, filePath) {
     if (/\.(?:html|js|css)$/.test(filePath)) {
@@ -314,6 +508,7 @@ app.get(['/driver', '/driver/'], (_req, res) => {
 });
 app.use('/driver', express.static(path.join(publicDir, 'driver')));
 app.use('/board', express.static(path.join(publicDir, 'board')));
+app.use('/sms', express.static(path.resolve(__dirname, '../../docs/sms')));
 app.use('/shared', express.static(path.join(publicDir, 'shared')));
 app.use('/contract', express.static(path.join(publicDir, 'contract')));
 app.use('/api', extraWorkRouter);

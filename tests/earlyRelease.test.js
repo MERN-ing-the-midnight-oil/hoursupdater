@@ -108,10 +108,10 @@ test('known school codes come from the route notes, in alphabetical order', () =
   );
 });
 
-test('early dismissal is Thursday when school is in session, and the last day June 11, 2027', () => {
+test('early dismissal is Thursday when school is in session, the day before Thanksgiving, and the last day June 11, 2027', () => {
   assert.equal(isEarlyReleaseDate('2026-10-08', schoolDays), true);
   assert.equal(isEarlyReleaseDate('2026-10-09', schoolDays), false);
-  assert.equal(isEarlyReleaseDate('2026-11-25', schoolDays), false);
+  assert.equal(isEarlyReleaseDate('2026-11-25', schoolDays), true);
   assert.equal(isEarlyReleaseDate('2027-06-11', schoolDays), true);
   assert.equal(isEarlyReleaseDate('2026-11-26', schoolDays), false);
   assert.equal(isEarlyReleaseDate('2026-12-24', schoolDays), false);
@@ -182,6 +182,16 @@ test('early release PM clock-in follows the posted time for the first school', (
       times: { LOW: '11:40' },
     }),
     '14:05'
+  );
+  assert.equal(
+    pmClockForDate({
+      regularClock: '14:05',
+      note: s10,
+      date: '2026-11-25',
+      schoolDays,
+      times: { LOW: '11:40', BHS: '12:30' },
+    }),
+    '11:40'
   );
   assert.equal(
     pmClockForDate({

@@ -4,7 +4,8 @@ import { generateSchoolYearCalendar } from '../../src/logic/schoolCalendarGenera
 // Grades 1–12 start Monday, August 31, 2026.
 // Tentative last day is Friday, June 11, 2027 (early dismissal).
 // June 14–16 are weather makeup days only if needed, so they are not school days.
-// Every Thursday that school is in session is an early dismissal, and so is the last day.
+// Every Thursday that school is in session is an early dismissal.
+// So is Wednesday, November 25, 2026, the day before Thanksgiving, and the last day.
 export const BELLINGHAM_2026_2027_SOURCE = {
   name: 'Bellingham Public Schools',
   school_year: '2026-2027',

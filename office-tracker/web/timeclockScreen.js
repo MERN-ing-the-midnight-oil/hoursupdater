@@ -51,6 +51,11 @@ export function timeclockScreenLabel(screen) {
   return [kind, place, size].filter(Boolean).join(' · ');
 }
 
+// Monitors plugged into this computer, not another built-in display.
+export function externalTimeclockScreens(details) {
+  return otherTimeclockScreens(details).filter((screen) => screen.isInternal === false);
+}
+
 // Screens other than the one this window is on.
 // An external monitor comes before another built-in display, then left to right.
 export function otherTimeclockScreens(details) {

@@ -18,6 +18,7 @@ import {
   schoolYearMarks,
   schoolYearMonths,
   schoolYearSpan,
+  isOfficeEarlyReleaseDate,
 } from '../src/logic/schoolYear.js';
 import { buildMonthlySummaryMath } from '../office-tracker/src/monthlyTimeSummary.js';
 import { overtimeForPairs } from '../office-tracker/src/overtimeRules.js';
@@ -61,7 +62,8 @@ test('the built-in list is the Bellingham 2026-2027 year, with Thursday early di
   assert.equal(year.first_day, '2026-08-31');
   assert.equal(year.last_day, '2027-06-11');
   assert.equal(year.early_release_thursdays, true);
-  assert.deepEqual(year.early_release.map((day) => day.date), ['2027-06-11']);
+  assert.deepEqual(year.early_release.map((day) => day.date), ['2026-11-25', '2027-06-11']);
+  assert.equal(year.early_release[0].label, 'Day before Thanksgiving');
   const again = parseSchoolYearListing(formatSchoolYearListing(year));
   assert.deepEqual(again, year);
   assert.equal(getSchoolDays(schoolYearGeneration(year).calendar).length, 179);
@@ -172,10 +174,14 @@ test('calendar marks turn clicked holidays and early release days into a school 
   assert.ok(marks.closed.includes('2026-09-07'));
   assert.ok(marks.closed.includes('2026-11-26'));
   assert.ok(marks.early.includes('2026-10-08'));
+  assert.ok(marks.early.includes('2026-11-25'));
   assert.ok(marks.early.includes('2027-06-11'));
-  assert.equal(marks.early.includes('2026-11-25'), false);
+  assert.equal(marks.early.includes('2026-11-24'), false);
   assert.equal(marks.early.includes('2026-10-07'), false);
   assert.equal(marks.early.includes('2026-11-26'), false);
+  assert.equal(isOfficeEarlyReleaseDate({}, '2026-11-25'), true);
+  assert.equal(isOfficeEarlyReleaseDate({ schoolYear: null }, '2026-10-08'), true);
+  assert.equal(isOfficeEarlyReleaseDate({}, '2026-11-24'), false);
 
   const months = schoolYearMonths(marks.first_day, marks.last_day);
   assert.equal(months[0].title, 'August 2026');
@@ -203,6 +209,8 @@ test('calendar marks turn clicked holidays and early release days into a school 
   ]);
   const again = schoolYearMarks(saved);
   assert.deepEqual(again.early, ['2027-10-07', '2027-11-24']);
+  assert.equal(isOfficeEarlyReleaseDate({ schoolYear: saved }, '2027-11-24'), true);
+  assert.equal(isOfficeEarlyReleaseDate({ schoolYear: saved }, '2027-11-25'), false);
   assert.equal(getSchoolDays(schoolYearGeneration(saved).calendar).includes('2027-10-07'), true);
   assert.equal(getSchoolDays(schoolYearGeneration(saved).calendar).includes('2027-11-25'), false);
 });

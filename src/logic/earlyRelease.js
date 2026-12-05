@@ -1,5 +1,6 @@
 // Early release replaces a route's regular PM clock-in.
-// The built-in Bellingham year is every Thursday that school is in session, and also the last day, June 11, 2027.
+// The built-in Bellingham year is every Thursday that school is in session,
+// Wednesday, November 25, 2026 (the day before Thanksgiving), and the last day, June 11, 2027.
 // An imported school year lists its own early release days.
 // The clock-in is the time saved for the first school the route heads to.
 // Route notes write that school first: "LOW, SHS/BHS, LOW" heads to LOW.
@@ -72,8 +73,13 @@ export function schoolDestinationLabel(code) {
   return SCHOOL_DESTINATION_NAMES[key] || key;
 }
 
-// Early dismissal days that are not Thursdays. The last day of school is one.
-export const EARLY_RELEASE_EXTRA_DATES = ['2027-06-11'];
+// Early dismissal days that are not Thursdays.
+// November 25, 2026 is the Wednesday before Thanksgiving. June 11, 2027 is the last day.
+export const EARLY_RELEASE_EXTRA_DAYS = Object.freeze([
+  Object.freeze({ date: '2026-11-25', label: 'Day before Thanksgiving' }),
+  Object.freeze({ date: '2027-06-11', label: '' }),
+]);
+export const EARLY_RELEASE_EXTRA_DATES = EARLY_RELEASE_EXTRA_DAYS.map((day) => day.date);
 
 // Words that show up in route notes and are not school codes.
 const NOTE_WORDS = new Set([
@@ -371,7 +377,7 @@ export function earlyReleaseClock(note, times) {
   return saved[school] || earlyReleaseDefaultClock(school);
 }
 
-// The first posted PM clock-in. Dark Bus opens the afternoon screen then.
+// The first posted PM clock-in.
 // A saved time for a school replaces that school's posted time.
 export function earlyReleaseScreenClock(times) {
   const saved = normalizeEarlyReleaseTimes(times);
