@@ -61,6 +61,7 @@ import {
   useRoutefinderLogin,
 } from './routefinderBoard.js';
 import { activeLogin, clearLogin, publicLogin, saveLogin } from './routefinderLogin.js';
+import { routefinderAccount } from './routefinderSession.js';
 import { yardEventsForDate } from './yardDay.js';
 import { POSTED_ROUTE_BUSES } from './postedRouteBuses.js';
 import { readRouteTextOptIns, saveRouteTextOptIn } from './routeTextStore.js';
@@ -292,13 +293,11 @@ app.get('/api/the-board/routefinder', (_req, res) => {
 });
 
 app.put('/api/the-board/routefinder', express.json({ limit: '8kb' }), async (req, res) => {
-  const user = String(req.body?.user || '').trim();
-  const password = String(req.body?.password || '');
-  if (!user || !password) {
+  const login = routefinderAccount(req.body?.user, req.body?.password);
+  if (!login) {
     res.status(400).json({ error: 'Enter the Routefinder user and password.' });
     return;
   }
-  const login = { user, password, client: 'bellinghamschools', dbid: '71' };
   try {
     await endSession();
     clearTripCache();

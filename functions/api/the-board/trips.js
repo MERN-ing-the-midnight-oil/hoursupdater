@@ -1,17 +1,9 @@
 import { boardTrips } from '../../../office-tracker/src/routefinderBoard.js';
-
-function routeFinderAuth(env = {}) {
-  return {
-    client: env.TRANSFINDER_CLIENT,
-    user: env.TRANSFINDER_USER,
-    password: env.TRANSFINDER_PASSWORD,
-    dbid: env.TRANSFINDER_DBID,
-  };
-}
+import { authFromRequest } from '../../../office-tracker/src/routefinderSession.js';
 
 export async function onRequestGet(context) {
   try {
-    const trips = await boardTrips(routeFinderAuth(context.env));
+    const trips = await boardTrips(authFromRequest(context.request));
     return new Response(JSON.stringify({ trips }), {
       headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
     });

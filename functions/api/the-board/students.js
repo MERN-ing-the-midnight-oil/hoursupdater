@@ -7,15 +7,7 @@ import {
   studentRoutes,
   updateContactPhone,
 } from '../../../office-tracker/src/routefinderBoard.js';
-
-function routeFinderAuth(env = {}) {
-  return {
-    client: env.TRANSFINDER_CLIENT,
-    user: env.TRANSFINDER_USER,
-    password: env.TRANSFINDER_PASSWORD,
-    dbid: env.TRANSFINDER_DBID,
-  };
-}
+import { authFromRequest } from '../../../office-tracker/src/routefinderSession.js';
 
 function studentLookupError(error) {
   const message = error?.message || 'Student search is not available right now.';
@@ -33,7 +25,7 @@ function jsonResponse(body, status = 200) {
 export async function onRequestGet(context) {
   const url = new URL(context.request.url);
   try {
-    const auth = routeFinderAuth(context.env);
+    const auth = authFromRequest(context.request);
     if (url.searchParams.get('id')) {
       const routes = await studentRoutes(url.searchParams.get('id'), auth);
       const contact = await parentForStudent(url.searchParams.get('id'), auth);
@@ -56,7 +48,7 @@ export async function onRequestGet(context) {
 export async function onRequestPost(context) {
   try {
     const body = await context.request.json();
-    const phone = await updateContactPhone(body?.contactId, body?.phone, routeFinderAuth(context.env));
+    const phone = await updateContactPhone(body?.contactId, body?.phone, authFromRequest(context.request));
     return jsonResponse({ phone });
   } catch (error) {
     const { status, message } = studentLookupError(error);

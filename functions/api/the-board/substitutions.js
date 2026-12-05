@@ -1,13 +1,5 @@
 import { boardSubstitutions, syncBoardSubstitutions } from '../../../office-tracker/src/routefinderBoard.js';
-
-function routeFinderAuth(env = {}) {
-  return {
-    client: env.TRANSFINDER_CLIENT,
-    user: env.TRANSFINDER_USER,
-    password: env.TRANSFINDER_PASSWORD,
-    dbid: env.TRANSFINDER_DBID,
-  };
-}
+import { authFromRequest } from '../../../office-tracker/src/routefinderSession.js';
 
 function routeFinderError(error) {
   const message = error?.message || 'Routefinder substitutions are not available right now.';
@@ -24,7 +16,7 @@ function jsonResponse(body, status = 200) {
 
 export async function onRequestGet(context) {
   try {
-    return jsonResponse(await boardSubstitutions(routeFinderAuth(context.env)));
+    return jsonResponse(await boardSubstitutions(authFromRequest(context.request)));
   } catch (error) {
     const { status, message } = routeFinderError(error);
     return jsonResponse({ error: message }, status);
@@ -39,7 +31,7 @@ export async function onRequestPut(context) {
     if (!Array.isArray(rows) || (previousBuses != null && !Array.isArray(previousBuses))) {
       return jsonResponse({ error: 'The out of service list is missing.' }, 400);
     }
-    return jsonResponse(await syncBoardSubstitutions({ rows, previousBuses }, routeFinderAuth(context.env)));
+    return jsonResponse(await syncBoardSubstitutions({ rows, previousBuses }, authFromRequest(context.request)));
   } catch (error) {
     const { status, message } = routeFinderError(error);
     return jsonResponse({ error: message }, status);

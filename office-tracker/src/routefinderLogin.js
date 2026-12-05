@@ -2,21 +2,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loginStatus } from './routefinderLoginStatus.js';
+import { routefinderAccount } from './routefinderSession.js';
 
 export { loginStatus };
 
 const loginPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../data/routefinder-login.json');
 
 function savedLogin(parsed) {
-  const user = String(parsed?.user || '').trim();
-  const password = String(parsed?.password || '');
-  if (!user || !password) return null;
-  return {
-    user,
-    password,
-    client: String(parsed?.client || 'bellinghamschools').trim() || 'bellinghamschools',
-    dbid: String(parsed?.dbid || '71').trim() || '71',
-  };
+  return routefinderAccount(parsed?.user, parsed?.password);
 }
 
 export function readSavedLogin() {
@@ -28,15 +21,7 @@ export function readSavedLogin() {
 }
 
 function officeLogin() {
-  const user = String(process.env.TRANSFINDER_USER || '').trim();
-  const password = String(process.env.TRANSFINDER_PASSWORD || '');
-  if (!user || !password) return null;
-  return {
-    user,
-    password,
-    client: String(process.env.TRANSFINDER_CLIENT || 'bellinghamschools').trim() || 'bellinghamschools',
-    dbid: String(process.env.TRANSFINDER_DBID || '71').trim() || '71',
-  };
+  return routefinderAccount(process.env.TRANSFINDER_USER, process.env.TRANSFINDER_PASSWORD);
 }
 
 // A sign-in saved on this computer wins. Otherwise the office account in the environment is used.

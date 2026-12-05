@@ -1,13 +1,5 @@
 import { syncAbsenceRequirements } from '../../../office-tracker/src/routefinderBoard.js';
-
-function routeFinderAuth(env = {}) {
-  return {
-    client: env.TRANSFINDER_CLIENT,
-    user: env.TRANSFINDER_USER,
-    password: env.TRANSFINDER_PASSWORD,
-    dbid: env.TRANSFINDER_DBID,
-  };
-}
+import { authFromRequest } from '../../../office-tracker/src/routefinderSession.js';
 
 function routeFinderError(error) {
   const message = error?.message || 'Wayfinder did not take the absence.';
@@ -37,7 +29,7 @@ export async function onRequestPut(context) {
     }
     const result = await syncAbsenceRequirements(
       { studentId, days, requirementIds },
-      routeFinderAuth(context.env)
+      authFromRequest(context.request)
     );
     return jsonResponse(result);
   } catch (error) {
