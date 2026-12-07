@@ -160,6 +160,11 @@ await fs.writeFile(
   `${JSON.stringify({ url, anonKey })}\n`
 );
 
+await fs.writeFile(
+  path.join(distDir, 'hallway-config.json'),
+  `${JSON.stringify({ secret: envValue('HALLWAY_PUBLISH_SECRET') })}\n`
+);
+
 const shipped = Object.keys(appBuild.metafile.inputs)
   .filter((file) => !file.startsWith('node_modules/'))
   .sort();
@@ -181,6 +186,8 @@ await fs.writeFile(path.join(distDir, 'the-board', 'admin', 'index.html'), board
 await fs.writeFile(path.join(distDir, 'the-board', 'admin', 'darkbus', 'index.html'), boardHtml);
 await fs.writeFile(path.join(distDir, 'the-board', 'admin', 'studentcheck', 'index.html'), boardHtml);
 await fs.unlink(boardHtmlPath);
+await fs.cp(path.join(root, 'dispatch-dash-tour'), path.join(distDir, 'tour'), { recursive: true });
+
 await fs.writeFile(
   path.join(distDir, '_redirects'),
   [

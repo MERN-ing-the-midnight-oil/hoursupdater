@@ -99,6 +99,17 @@
             </span>
             <span class="tool-tile-label">Timechange Rules Explained</span>
           </button>
+          <button type="button" class="tool-tile" data-home="hallway">
+            <span class="tool-tile-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="4" y="3" width="16" height="18" rx="2" />
+                <path d="M8 8h8" />
+                <path d="M8 12h8" />
+                <path d="M8 16h5" />
+              </svg>
+            </span>
+            <span class="tool-tile-label">Hallway Board</span>
+          </button>
           <button type="button" class="tool-tile" data-home="coming">
             <span class="tool-tile-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
@@ -131,6 +142,52 @@
         </div>
         <div id="coming-tool" hidden>
           <div id="coming"></div>
+        </div>
+        <div id="hallway-tool" hidden>
+          <p id="hallway-freshness" class="hint" role="status"></p>
+          <div id="hallway-board" class="hallway-phone"></div>
+          <form id="hallway-alert">
+            <label for="hallway-route">One route on this phone</label>
+            <p class="hint">Every route is in this list. Pick one. A new announcement on the board is included too.</p>
+            <select id="hallway-route">
+              <option value="">Choose a route</option>
+            </select>
+            <p class="hint" id="hallway-strength-label">How strong the alerts are</p>
+            <div class="audit-hours-mode" id="hallway-strength" role="group" aria-label="How strong the alerts are">
+              <button type="button" data-strength="quiet" aria-pressed="false">Quiet</button>
+              <button type="button" data-strength="normal" aria-pressed="true">Normal</button>
+              <button type="button" data-strength="insistent" aria-pressed="false">Insistent</button>
+            </div>
+            <p class="hint" id="hallway-strength-hint">Normal plays a sound.</p>
+            <button type="submit" id="hallway-alert-toggle">Turn alerts on</button>
+            <div class="install-help" id="hallway-install-help">
+              <h2>How to get the alerts</h2>
+              <p id="hallway-install-state" class="install-note"></p>
+              <p class="install-note">An alert waits 5 minutes after the board changes, so the office can fix a mistake first.</p>
+              <section>
+                <h2>iPhone</h2>
+                <p class="install-note">Use Safari. The phone needs iOS 16.4 or newer.</p>
+                <ol>
+                  <li>Tap the Share button at the bottom of Safari. It is a square with an arrow pointing up.</li>
+                  <li>Scroll the share menu and tap Add to Home Screen.</li>
+                  <li>Tap Add. Teamster Tools shows up as an icon on your home screen.</li>
+                  <li>Open Teamster Tools from that icon, pick one route, and allow notifications. A Safari tab cannot deliver alerts.</li>
+                </ol>
+              </section>
+              <section>
+                <h2>Android</h2>
+                <p class="install-note">Use Chrome.</p>
+                <ol>
+                  <li>Tap the three dots in the top corner of Chrome.</li>
+                  <li>Tap Add to Home screen. If you see Install app, tap that.</li>
+                  <li>Tap Add or Install. Teamster Tools shows up as an icon on your home screen.</li>
+                  <li>Open Teamster Tools from that icon, pick one route, and allow notifications.</li>
+                </ol>
+              </section>
+            </div>
+            <button type="button" id="hallway-install" class="secondary">Save this app to your phone</button>
+            <p id="hallway-alert-status" class="status" role="status"></p>
+          </form>
         </div>
         <div id="contracts-tool" hidden>
           <div class="history-snap">

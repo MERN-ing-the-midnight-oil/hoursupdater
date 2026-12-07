@@ -62,9 +62,11 @@ import {
 } from './routefinderBoard.js';
 import { activeLogin, clearLogin, publicLogin, saveLogin } from './routefinderLogin.js';
 import { routefinderAccount } from './routefinderSession.js';
-import { yardEventsForDate } from './yardDay.js';
 import { POSTED_ROUTE_BUSES } from './postedRouteBuses.js';
 import { readRouteTextOptIns, saveRouteTextOptIn } from './routeTextStore.js';
+import { hallwayCors, hallwayRead, hallwayRemoveAlert, hallwaySaveAlert, hallwayWrite } from './hallwayApi.js';
+import { fileHallwayStore } from './hallwayFileStore.js';
+import { sendWebPush } from './webPush.js';
 import { getAppDataDir } from '../../src/config.js';
 
 const execFileAsync = promisify(execFile);
@@ -419,22 +421,6 @@ app.get('/api/the-board/availability', async (req, res) => {
   }
 });
 
-app.get('/api/driver-habits/yard', async (req, res) => {
-  const buses = String(req.query.buses || '')
-    .split(',')
-    .map((bus) => bus.trim())
-    .filter(Boolean);
-  try {
-    const result = await yardEventsForDate(req.query.date, buses);
-    res.json(result);
-  } catch (error) {
-    const badDate = error?.message === 'Choose a date.';
-    res.status(badDate ? 400 : 502).json({
-      error: error?.message || 'Yard times are not available right now.',
-    });
-  }
-});
-
 app.get('/api/the-board/inspections', async (_req, res) => {
   try {
     const inspections = await inspectionsToday();
@@ -442,6 +428,84 @@ app.get('/api/the-board/inspections', async (_req, res) => {
   } catch {
     res.status(502).json({ error: 'Student Checks are not available right now.' });
   }
+});
+
+const hallwayBoard = fileHallwayStore(getAppDataDir());
+
+function applyHallwayCors(req, res) {
+  const headers = hallwayCors(req.headers.origin || '');
+  for (const [name, value] of Object.entries(headers)) res.setHeader(name, value);
+}
+
+function sendHallway(req, res, result) {
+  applyHallwayCors(req, res);
+  res.status(result.status).json(result.body);
+}
+
+function sendHallwayNotice(notice) {
+  return sendWebPush({
+    subscription: notice.subscription,
+    payload: { title: notice.title, body: notice.body, strength: notice.strength || 'normal' },
+    urgency: notice.urgency || 'normal',
+    publicKey: process.env.HALLWAY_VAPID_PUBLIC_KEY || '',
+    privateKey: process.env.HALLWAY_VAPID_PRIVATE_KEY || '',
+  });
+}
+
+app.options('/api/the-board/hallway', (req, res) => {
+  applyHallwayCors(req, res);
+  res.status(204).end();
+});
+
+app.get('/api/the-board/hallway', async (req, res) => {
+  try {
+    sendHallway(req, res, hallwayRead(await hallwayBoard.readSnapshot(), req.get('x-teamster-pass')));
+  } catch (error) {
+    sendHallway(req, res, { status: 500, body: { error: error.message || 'The hallway board could not be read.' } });
+  }
+});
+
+app.post('/api/the-board/hallway', express.json({ limit: '256kb' }), async (req, res) => {
+  try {
+    sendHallway(
+      req,
+      res,
+      await hallwayWrite(hallwayBoard, {
+        secret: req.get('x-hallway-secret'),
+        expected: process.env.HALLWAY_PUBLISH_SECRET || '',
+        payload: req.body || {},
+        send: sendHallwayNotice,
+      })
+    );
+  } catch (error) {
+    sendHallway(req, res, { status: 500, body: { error: error.message || 'The hallway board could not be published.' } });
+  }
+});
+
+app.options('/api/the-board/hallway-alerts', (req, res) => {
+  applyHallwayCors(req, res);
+  res.status(204).end();
+});
+
+app.post('/api/the-board/hallway-alerts', express.json({ limit: '8kb' }), async (req, res) => {
+  try {
+    sendHallway(req, res, await hallwaySaveAlert(hallwayBoard, req.get('x-teamster-pass'), req.body || {}));
+  } catch (error) {
+    sendHallway(req, res, { status: 500, body: { error: error.message || 'That alert could not be saved.' } });
+  }
+});
+
+app.delete('/api/the-board/hallway-alerts', express.json({ limit: '8kb' }), async (req, res) => {
+  try {
+    sendHallway(req, res, await hallwayRemoveAlert(hallwayBoard, req.get('x-teamster-pass'), req.body || {}));
+  } catch (error) {
+    sendHallway(req, res, { status: 500, body: { error: error.message || 'That alert could not be removed.' } });
+  }
+});
+
+app.get('/hallway-config.json', (_req, res) => {
+  res.setHeader('cache-control', 'no-store');
+  res.json({ secret: process.env.HALLWAY_PUBLISH_SECRET || '' });
 });
 
 app.get('/api/the-board/power', async (req, res) => {

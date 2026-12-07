@@ -9,3 +9,12 @@ pages_build_output_dir = "office-tracker/dist"
 binding = "TIMECARD_CAPTURE"
 id = "3c27d6ad913d49e4af96e96f2d3d25cd"
 preview_id = "8be69ac8e5044884a22dbd1dd6237082"
+
+# Hallway snapshot and one-route phone subscriptions live in the same namespace.
+# Keys start with hallway-, separate from timecard capture.
+# Pages secrets, set in the Cloudflare project, not in this file:
+# HALLWAY_PUBLISH_SECRET, HALLWAY_VAPID_PUBLIC_KEY, HALLWAY_VAPID_PRIVATE_KEY.
+[[kv_namespaces]]
+binding = "HALLWAY_BOARD"
+id = "3c27d6ad913d49e4af96e96f2d3d25cd"
+preview_id = "8be69ac8e5044884a22dbd1dd6237082"

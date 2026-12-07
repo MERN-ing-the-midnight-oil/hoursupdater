@@ -22623,7 +22623,11 @@ var EARLY_RELEASE_SCHOOL_CLOCKS = Object.freeze({
   SUN: "11:55",
   WK: "11:55"
 });
-var EARLY_RELEASE_EXTRA_DATES = ["2027-06-11"];
+var EARLY_RELEASE_EXTRA_DAYS = Object.freeze([
+  Object.freeze({ date: "2026-11-25", label: "Day before Thanksgiving" }),
+  Object.freeze({ date: "2027-06-11", label: "" })
+]);
+var EARLY_RELEASE_EXTRA_DATES = EARLY_RELEASE_EXTRA_DAYS.map((day) => day.date);
 
 // src/logic/schoolYear.js
 var LABEL_MAX = 80;
@@ -22709,7 +22713,7 @@ function builtinSchoolYear() {
     holidays: BELLINGHAM_2026_2027_INPUT.holidays,
     breaks: BELLINGHAM_2026_2027_INPUT.breaks,
     no_school: [],
-    early_release: EARLY_RELEASE_EXTRA_DATES.map((date) => ({ date, label: "" })),
+    early_release: EARLY_RELEASE_EXTRA_DAYS.map((day) => ({ date: day.date, label: day.label })),
     early_release_thursdays: true
   });
   if (!year) throw new Error("The built-in school year is unreadable.");
@@ -24381,8 +24385,8 @@ function scheduleChangeKindLines(row) {
   if (cumulative) lines.push(`Cumulative change \xB7 ${cumulative}`);
   return lines;
 }
-function scheduleChangeKindHtml(row, escapeHtml3) {
-  const escape = typeof escapeHtml3 === "function" ? escapeHtml3 : (value) => String(value ?? "");
+function scheduleChangeKindHtml(row, escapeHtml4) {
+  const escape = typeof escapeHtml4 === "function" ? escapeHtml4 : (value) => String(value ?? "");
   return scheduleChangeKindLines(row).map((line) => `<span class="row-kind">${escape(line)}</span>`).join("");
 }
 function clockHistoryLabel(row) {
@@ -30212,6 +30216,1439 @@ function suggestedContractsHtml(profiles2, options = {}) {
     <div class="coming-list">${cards}</div>`;
 }
 
+// office-tracker/src/theBoard.js
+var SUBSTITUTION_SYNC_QUIET_MS = 10 * 60 * 1e3;
+var SUBSTITUTION_SYNC_LEAD_MS = 60 * 1e3;
+function clean(value) {
+  return String(value ?? "").trim();
+}
+function normalizeStudentName(name) {
+  return clean(name).replace(/\s+/g, " ");
+}
+function escapeHtml3(value) {
+  return clean(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+var FLASH_LEVELS = Object.freeze(["off", "buttons", "pills", "screen"]);
+var DEFAULT_DARK_BUS_ALERT = Object.freeze({
+  graceMinutes: 5,
+  sound: true,
+  flash: "screen",
+  cover: true,
+  // A regular day follows the clock from AM to MID, then MID to PM.
+  midAt: "09:30",
+  pmAt: "13:00",
+  // An early release day stays on AM until the first afternoon run.
+  // A blank midday time follows the midday trips that run that day.
+  earlyMidAt: "",
+  earlyPmAt: "11:00",
+  // A short list of Power On times paired with that run's clock-in.
+  activityLog: false
+});
+var DEFAULT_STUDENT_CHECK_ALERT = Object.freeze({
+  graceMinutes: 10,
+  sound: true,
+  flash: "screen",
+  cover: true
+});
+var DEFAULT_AVAILABLE_DRIVERS = Object.freeze({
+  postTripMinutes: 5
+});
+var DEFAULT_EARLY_RELEASE_PM = DEFAULT_DARK_BUS_ALERT.earlyPmAt;
+function busKey(value) {
+  return clean(value).toLowerCase().replace(/^0+(?=\d)/, "");
+}
+var ABSENCE_PERIODS = ["AM", "MID", "PM"];
+function absencePortions(value) {
+  const found = [];
+  const take = (token) => {
+    if (token === "am" || token === "morning") found.push("AM");
+    else if (token === "pm" || token === "afternoon") found.push("PM");
+    else if (token === "mid" || token === "midday") found.push("MID");
+    else if (token === "both") found.push("AM", "PM");
+    else if (token === "all") found.push("AM", "MID", "PM");
+  };
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      for (const part of absencePortions(item)) {
+        if (!found.includes(part)) found.push(part);
+      }
+    }
+  } else {
+    const text = clean(value).toLowerCase();
+    if (text) {
+      for (const token of text.split(/[^a-z]+/)) take(token);
+    }
+  }
+  return ABSENCE_PERIODS.filter((part) => found.includes(part));
+}
+function absenceWhenValue(value) {
+  const parts = absencePortions(value);
+  if (parts.length === 2 && parts[0] === "AM" && parts[1] === "PM") return "BOTH";
+  return parts.join(",");
+}
+function normalizeAbsenceWhen(value) {
+  return absenceWhenValue(value);
+}
+var NOTE_WHEN = ["AM", "MID", "PM", "OTHER"];
+function noteWhenParts(value) {
+  const found = [];
+  const take = (token) => {
+    if (token === "am" || token === "morning") found.push("AM");
+    else if (token === "pm" || token === "afternoon") found.push("PM");
+    else if (token === "mid" || token === "midday") found.push("MID");
+    else if (token === "both") found.push("AM", "PM");
+    else if (token === "all") found.push("AM", "MID", "PM");
+    else if (token === "other") found.push("OTHER");
+  };
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      for (const part of noteWhenParts(item)) {
+        if (!found.includes(part)) found.push(part);
+      }
+    }
+  } else {
+    const text = clean(value).toLowerCase();
+    if (text) {
+      for (const token of text.split(/[^a-z]+/)) take(token);
+    }
+  }
+  return NOTE_WHEN.filter((part) => found.includes(part));
+}
+function noteWhenValue(value) {
+  const parts = noteWhenParts(value);
+  if (parts.length === 2 && parts[0] === "AM" && parts[1] === "PM") return "BOTH";
+  return parts.join(",");
+}
+function absenceKind(value) {
+  return clean(value).toLowerCase() === "note" ? "note" : "student";
+}
+function isoStamp(value) {
+  if (value instanceof Date && !Number.isNaN(value.getTime())) return value.toISOString();
+  const parsed = Date.parse(value || "");
+  if (Number.isFinite(parsed)) return new Date(parsed).toISOString();
+  return "";
+}
+function portionNoteRecord(source, when) {
+  if (!source || typeof source !== "object" || Array.isArray(source)) return null;
+  const kept = {};
+  for (const part of absencePortions(when)) {
+    const text = clean(source[part]);
+    if (text) kept[part] = text;
+  }
+  return Object.keys(kept).length ? kept : null;
+}
+function routeLabel2(route) {
+  return clean(route).replace(/\s+/g, " ");
+}
+function routeKey(route) {
+  return routeLabel2(route).toLowerCase();
+}
+function compareRoutes(a, b) {
+  return routeLabel2(a).localeCompare(routeLabel2(b), void 0, { numeric: true, sensitivity: "base" });
+}
+function isSpedRoute(route) {
+  return /^s(?:-|\s+\d|\d)/i.test(routeLabel2(route));
+}
+function routeNameOf(route) {
+  if (typeof route === "string") return routeLabel2(route);
+  return routeLabel2(route?.name ?? route?.route);
+}
+function routeOrdinal(route) {
+  const match = routeLabel2(route).match(/(\d+)\s*$/);
+  if (!match) return null;
+  const number = Number(match[1]);
+  return Number.isFinite(number) ? number : null;
+}
+function compareAbsentRoutes(a, b) {
+  const aNumber = routeOrdinal(a);
+  const bNumber = routeOrdinal(b);
+  if (aNumber != null && bNumber != null && aNumber !== bNumber) return aNumber - bNumber;
+  if (aNumber != null && bNumber == null) return -1;
+  if (aNumber == null && bNumber != null) return 1;
+  return compareRoutes(a, b);
+}
+function absentRouteNumber(route) {
+  const label = routeLabel2(route);
+  const sped = label.match(/^s(?:-|\s+)?(\d+)$/i);
+  if (sped) return sped[1];
+  return label;
+}
+var ABSENT_ROUTE_PAINT = [
+  ["#d7f5df", "#5eae78"],
+  ["#d7e4fb", "#5e86c4"],
+  ["#fbf3d4", "#c2ae5a"],
+  ["#f8d7ea", "#c45e96"],
+  ["#d7f6f2", "#4eaea0"],
+  ["#fde2d4", "#d4845e"],
+  ["#e4dcfb", "#8a74c4"],
+  ["#f7f0c8", "#c2ae4e"],
+  ["#f8d7d7", "#c45e5e"],
+  ["#e5f6d4", "#78b44e"],
+  ["#dce7f8", "#6e8ec4"],
+  ["#fbe8d4", "#c49a5e"],
+  ["#eadcf8", "#a06ec4"],
+  ["#d4f3e4", "#4eae78"],
+  ["#f8e0d4", "#c4845e"],
+  ["#d7eef8", "#5e9ec4"],
+  ["#f8f0d4", "#c4b45e"],
+  ["#f3d7e8", "#c45e8a"],
+  ["#d7f5ea", "#4eae96"],
+  ["#e8dcf8", "#946ec4"],
+  ["#f8e8d4", "#c4a46e"],
+  ["#d7f8e0", "#5ec47a"],
+  ["#f8dce4", "#c46e88"],
+  ["#dceaf8", "#5e96c4"]
+];
+function absentRoutePaintIndex(route) {
+  const ordinal = routeOrdinal(route);
+  if (ordinal != null) return (ordinal - 1) % ABSENT_ROUTE_PAINT.length;
+  let seed = 0;
+  for (const char of routeLabel2(route).toLowerCase()) seed = (seed * 33 + char.charCodeAt(0)) % ABSENT_ROUTE_PAINT.length;
+  return seed;
+}
+function absentRouteColor(route) {
+  return ABSENT_ROUTE_PAINT[absentRoutePaintIndex(route)][0];
+}
+function absentRouteBorder(route) {
+  return ABSENT_ROUTE_PAINT[absentRoutePaintIndex(route)][1];
+}
+function storedAbsenceWhen(item) {
+  if (absenceKind(item?.kind) === "note") {
+    const noted = noteWhenValue(item?.when);
+    if (noted) return noted;
+  }
+  return normalizeAbsenceWhen(item?.when) || "BOTH";
+}
+function absentRouteGroups(absences) {
+  const byRoute = /* @__PURE__ */ new Map();
+  for (const item of absences || []) {
+    const route = routeNameOf(item?.route);
+    const name = normalizeStudentName(item?.name);
+    if (!route || !name) continue;
+    const key = routeKey(route);
+    let group = byRoute.get(key);
+    if (!group) {
+      group = { route, sped: isSpedRoute(route), students: [] };
+      byRoute.set(key, group);
+    }
+    const when = storedAbsenceWhen(item);
+    const portionNotes = portionNoteRecord(item?.portionNotes, when);
+    group.students.push({
+      id: item.id,
+      name,
+      route: group.route,
+      when,
+      kind: absenceKind(item?.kind),
+      until: item?.until === "indefinitely" ? "indefinitely" : "",
+      ...portionNotes ? { portionNotes } : {}
+    });
+  }
+  for (const group of byRoute.values()) {
+    group.students.sort((a, b) => {
+      const notes = (a.kind === "note" ? 1 : 0) - (b.kind === "note" ? 1 : 0);
+      if (notes) return notes;
+      return a.name.localeCompare(b.name);
+    });
+  }
+  return [...byRoute.values()].sort((a, b) => compareAbsentRoutes(a.route, b.route));
+}
+function sameBoardRoute(left, right) {
+  if (routeKey(left) === routeKey(right)) return true;
+  if (!routeLabel2(left) || !routeLabel2(right)) return false;
+  return absentRouteNumber(left) === absentRouteNumber(right) && isSpedRoute(left) === isSpedRoute(right);
+}
+function groupsWithOutOfService(groups, alerts) {
+  const next = (groups || []).map((group) => ({ ...group, alerts: [] }));
+  for (const alert of alerts || []) {
+    const route = routeNameOf(alert?.route);
+    const bus = clean(alert?.bus);
+    if (!route || !bus) continue;
+    let group = next.find((item) => sameBoardRoute(item.route, route));
+    if (!group) {
+      group = { route, sped: isSpedRoute(route), students: [], alerts: [] };
+      next.push(group);
+    }
+    const note = clean(alert?.note);
+    const portions = Array.isArray(alert?.portions) ? alert.portions : [];
+    const existing = group.alerts.find((item) => busKey(item.bus) === busKey(bus));
+    if (existing) {
+      if (!existing.note && note) existing.note = note;
+      const seen = new Set((existing.portions || []).map((part) => part.id));
+      existing.portions = existing.portions || [];
+      for (const part of portions) {
+        if (!part?.id || seen.has(part.id)) continue;
+        existing.portions.push(part);
+        seen.add(part.id);
+      }
+      continue;
+    }
+    group.alerts.push({ bus, note, portions });
+  }
+  for (const group of next) {
+    group.alerts.sort((a, b) => clean(a.bus).localeCompare(clean(b.bus), void 0, { numeric: true }));
+  }
+  return next.sort((a, b) => compareAbsentRoutes(a.route, b.route));
+}
+function absentColumns(absences, routes, alerts = [], columnCount = 0) {
+  const groups = groupsWithOutOfService(absentRouteGroups(absences, routes), alerts);
+  if (!groups.length) return { columns: [], lines: 0 };
+  const chosen = Number.isInteger(columnCount) && columnCount > 0 ? Math.min(groups.length, columnCount) : groups.length === 1 ? 1 : 2;
+  const columns = Array.from({ length: chosen }, (_, index) => ({
+    routes: groups.filter((_2, routeIndex) => routeIndex % chosen === index)
+  }));
+  const lines = Math.max(...columns.map((column) => column.routes.length));
+  return { columns, lines };
+}
+function clampDisplayNumber(value, min, max, fallback) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(number)));
+}
+function displayFlag(value, fallback) {
+  if (value === true || value === "true" || value === 1 || value === "1") return true;
+  if (value === false || value === "false" || value === 0 || value === "0") return false;
+  return fallback;
+}
+var SCAN_SIZE_MIN = 80;
+var SCAN_SIZE_MAX = 280;
+var SCAN_SIZE_DEFAULT = 160;
+var SCAN_ROW_PAD = 28;
+function hallwayDisplaySettings(value) {
+  const source = value && typeof value === "object" ? value : {};
+  const columns = clampDisplayNumber(source.columns, 1, 6, 3);
+  const maxRow = clampDisplayNumber(source.maxRow, 48, 280, 77);
+  const minRow = Math.min(maxRow, clampDisplayNumber(source.minRow, 28, 280, 38));
+  const gap = clampDisplayNumber(source.gap, 0, 40, 8);
+  const badge = clampDisplayNumber(source.badge, 50, 100, 90);
+  const text = clampDisplayNumber(source.text, 60, 160, 100);
+  const scan = displayFlag(source.scan, false);
+  const scanSize = clampDisplayNumber(source.scanSize, SCAN_SIZE_MIN, SCAN_SIZE_MAX, SCAN_SIZE_DEFAULT);
+  return { columns, maxRow, minRow, gap, badge, text, scan, scanSize };
+}
+function rowsThatFit(height, rowHeight, gap) {
+  const h = Number(height);
+  const row = Number(rowHeight);
+  const g = Math.max(0, Number(gap) || 0);
+  if (!(h > 0) || !(row > 0)) return 0;
+  return Math.floor((h + g) / (row + g));
+}
+function rowHeightFor(rows, height, gap, tall, short) {
+  const count = Math.max(1, Math.floor(Number(rows) || 1));
+  const h = Number(height);
+  const g = Math.max(0, Number(gap) || 0);
+  if (!(h > 0)) return tall;
+  const fit = (h - g * Math.max(0, count - 1)) / count;
+  return Math.floor(Math.max(1, fit >= short ? Math.min(tall, fit) : fit));
+}
+function driverNoteLayout({
+  count,
+  height,
+  gap = 8,
+  columns = 3,
+  maxRow = 77,
+  minRow = 38
+} = {}) {
+  const notes = Math.max(0, Math.floor(Number(count) || 0));
+  const tall = Math.max(32, Number(maxRow) || 77);
+  const short = Math.min(tall, Math.max(1, Number(minRow) || 38));
+  const limit = Math.max(1, Math.floor(Number(columns) || 3));
+  if (!notes) return { columns: 1, rows: 0, rowHeight: tall };
+  const g = Math.max(0, Number(gap) || 0);
+  const h = Number(height);
+  if (!(h > 0)) {
+    const chosen = Math.max(1, Math.min(notes, limit));
+    return { columns: chosen, rows: Math.ceil(notes / chosen), rowHeight: tall };
+  }
+  const fullRows = rowsThatFit(h, tall, g);
+  if (fullRows >= 1 && notes <= fullRows * limit) {
+    const rows2 = notes <= fullRows ? notes : fullRows;
+    return { columns: limit, rows: rows2, rowHeight: tall };
+  }
+  const rows = Math.ceil(notes / limit);
+  return { columns: limit, rows, rowHeight: rowHeightFor(rows, h, g, tall, short) };
+}
+var ANNOUNCEMENT_PAPER = "#fff4d6";
+var ANNOUNCEMENT_EDGE = "#8a6a2f";
+var HALLWAY_ANNOUNCEMENT_COLUMN = 1;
+function parseAnnouncementColor(value) {
+  const text = clean(value).toLowerCase();
+  const short = text.match(/^#([0-9a-f]{3})$/);
+  if (short) {
+    const [red, green, blue] = short[1];
+    return `#${red}${red}${green}${green}${blue}${blue}`;
+  }
+  if (/^#[0-9a-f]{6}$/.test(text)) return text;
+  return "";
+}
+function announcementInk(background) {
+  const hex = parseAnnouncementColor(background) || ANNOUNCEMENT_PAPER;
+  const red = Number.parseInt(hex.slice(1, 3), 16);
+  const green = Number.parseInt(hex.slice(3, 5), 16);
+  const blue = Number.parseInt(hex.slice(5, 7), 16);
+  const luminance = (0.2126 * red + 0.7152 * green + 0.0722 * blue) / 255;
+  return luminance > 0.62 ? "#1c1814" : "#fffaf2";
+}
+function announcementTypes(value) {
+  const rows = Array.isArray(value) ? value : [];
+  const seen = /* @__PURE__ */ new Set();
+  const out = [];
+  for (const row of rows) {
+    const name = clean(row?.name).replace(/\s+/g, " ");
+    const id = clean(row?.id);
+    if (!name || !id || seen.has(id)) continue;
+    seen.add(id);
+    out.push({
+      id,
+      name,
+      background: parseAnnouncementColor(row?.background) || ANNOUNCEMENT_PAPER,
+      border: parseAnnouncementColor(row?.border) || ANNOUNCEMENT_EDGE
+    });
+  }
+  out.sort((a, b) => a.name.localeCompare(b.name, void 0, { sensitivity: "base" }));
+  return out;
+}
+var ANNOUNCEMENT_TEXT_SIZE = { min: 60, max: 240, fallback: 100 };
+var ANNOUNCEMENT_FONTS = {
+  board: "",
+  sans: '"Avenir Next", "Segoe UI", system-ui, sans-serif',
+  serif: 'Georgia, "Iowan Old Style", Palatino, "Times New Roman", serif',
+  typewriter: '"American Typewriter", "Courier New", Courier, monospace',
+  marker: '"Permanent Marker", "Marker Felt", "Comic Sans MS", cursive',
+  alarm: '"Board Alarm", ui-monospace, monospace'
+};
+function announcementLook(value = {}) {
+  const source = value && typeof value === "object" ? value : {};
+  const rawSize = source.size;
+  const size = rawSize === "" || rawSize == null ? ANNOUNCEMENT_TEXT_SIZE.fallback : clampDisplayNumber(rawSize, ANNOUNCEMENT_TEXT_SIZE.min, ANNOUNCEMENT_TEXT_SIZE.max, ANNOUNCEMENT_TEXT_SIZE.fallback);
+  const font = Object.hasOwn(ANNOUNCEMENT_FONTS, clean(source.font)) ? clean(source.font) : "board";
+  return {
+    size,
+    color: parseAnnouncementColor(source.color) || "",
+    font,
+    fontFamily: ANNOUNCEMENT_FONTS[font],
+    bold: source.bold === true || source.bold === "true",
+    italic: source.italic === true || source.italic === "true"
+  };
+}
+function announcementTextClass(value) {
+  const look = announcementLook(value);
+  const classes = [];
+  if (look.font !== "board") classes.push(`is-font-${look.font}`);
+  if (look.bold) classes.push("is-bold");
+  if (look.italic) classes.push("is-italic");
+  return classes.join(" ");
+}
+function announcementTextStyle(value) {
+  const look = announcementLook(value);
+  const parts = [];
+  if (look.size !== 100) parts.push(`font-size:${look.size}%`);
+  if (look.color) parts.push(`color:${look.color}`);
+  return parts.join(";");
+}
+function announcementsForBoard(rows, types) {
+  const known = new Map(announcementTypes(types).map((item) => [item.id, item]));
+  return (Array.isArray(rows) ? rows : []).map((row) => {
+    const text = clean(row?.text).replace(/\s+/g, " ");
+    const id = clean(row?.id);
+    if (!text || !id) return null;
+    const type = known.get(clean(row?.typeId)) || null;
+    const look = announcementLook(row);
+    return {
+      id,
+      text,
+      typeId: type?.id || "",
+      typeName: type?.name || "",
+      background: type?.background || ANNOUNCEMENT_PAPER,
+      border: type?.border || ANNOUNCEMENT_EDGE,
+      addedAt: isoStamp(row?.addedAt),
+      size: look.size,
+      color: look.color,
+      font: look.font,
+      bold: look.bold,
+      italic: look.italic
+    };
+  }).filter(Boolean).sort((a, b) => (Date.parse(b.addedAt) || 0) - (Date.parse(a.addedAt) || 0) || a.text.localeCompare(b.text));
+}
+function rowsForAnnouncements(routeCount, noteCount, columnCount) {
+  const columns = Math.max(1, columnCount);
+  const notes = Math.max(0, noteCount);
+  const routes = Math.max(0, routeCount);
+  if (!notes) return routes ? Math.ceil(routes / columns) : 0;
+  return Math.max(notes, Math.ceil((routes + notes) / columns));
+}
+function hallwayLineLayout({
+  routes = 0,
+  announcements = 0,
+  height,
+  gap = 8,
+  columns = 3,
+  maxRow = 77,
+  minRow = 38
+} = {}) {
+  const routeCount = Math.max(0, Math.floor(Number(routes) || 0));
+  const notes = Math.max(0, Math.floor(Number(announcements) || 0));
+  const configured = Math.max(1, Math.floor(Number(columns) || 3));
+  if (!notes) {
+    const laid2 = driverNoteLayout({ count: routeCount, height, gap, columns: configured, maxRow, minRow });
+    return { ...laid2, announcementColumn: 0, routeColumns: [], routeRows: laid2.rows };
+  }
+  const routeColumns = Array.from({ length: configured }, (_, index) => index + 1);
+  const tall = Math.max(32, Number(maxRow) || 77);
+  const short = Math.min(tall, Math.max(1, Number(minRow) || 38));
+  const h = Number(height);
+  const g = Math.max(0, Number(gap) || 0);
+  const needed = Math.max(1, rowsForAnnouncements(routeCount, notes, configured));
+  const laid = {
+    columns: configured,
+    rows: needed,
+    announcementColumn: HALLWAY_ANNOUNCEMENT_COLUMN,
+    routeColumns,
+    routeRows: needed
+  };
+  if (!(h > 0)) return { ...laid, rowHeight: tall };
+  const fullRows = rowsThatFit(h, tall, g);
+  if (fullRows >= needed) return { ...laid, rowHeight: tall };
+  return { ...laid, rowHeight: rowHeightFor(needed, h, g, tall, short) };
+}
+function announcementBlocks(count, { scanRow = 0, parts = 1, rows = 0 } = {}) {
+  const notes = Math.max(0, Math.floor(Number(count) || 0));
+  const scan = Math.max(0, Math.floor(Number(scanRow) || 0));
+  const unit = Math.max(1, Math.floor(Number(parts) || 1));
+  const limit = Math.max(0, Math.floor(Number(rows) || 0));
+  const blocks = [];
+  let row = 1;
+  while (blocks.length < notes && row < 1e4) {
+    if (scan && row === scan) {
+      row += 1;
+      continue;
+    }
+    const end = row + unit - 1;
+    if (limit && end > limit) break;
+    blocks.push({ column: HALLWAY_ANNOUNCEMENT_COLUMN, start: row, end });
+    row = end + 1;
+  }
+  return blocks;
+}
+function hallwayScanLayout({
+  routes = 0,
+  announcements = 0,
+  height,
+  columns,
+  maxRow,
+  minRow,
+  gap,
+  scan,
+  scanSize
+} = {}) {
+  const screen = hallwayDisplaySettings({ columns, maxRow, minRow, gap, scan, scanSize });
+  const hidden = { scan: false, scanRow: 0, scanBand: 0, scanSize: screen.scanSize, rowTracks: "" };
+  if (!screen.scan) return hidden;
+  const routeCount = Math.max(0, Math.floor(Number(routes) || 0));
+  const noteCount = Math.max(0, Math.floor(Number(announcements) || 0));
+  const band = screen.scanSize + SCAN_ROW_PAD;
+  const available = Number(height);
+  const counted = noteCount ? hallwayLineLayout({
+    routes: routeCount,
+    announcements: noteCount,
+    height: 0,
+    gap: screen.gap,
+    columns: screen.columns,
+    maxRow: screen.maxRow,
+    minRow: screen.minRow
+  }) : driverNoteLayout({
+    count: routeCount,
+    height: 0,
+    gap: screen.gap,
+    columns: screen.columns,
+    maxRow: screen.maxRow,
+    minRow: screen.minRow
+  });
+  let contentRows = counted.rows;
+  if (available > 0) {
+    const pitch = screen.maxRow + screen.gap;
+    const scanCap = pitch > 0 ? Math.floor((available - band) / pitch) : 0;
+    const routeLimit = Math.max(1, screen.columns);
+    const needed2 = noteCount ? counted.rows : routeCount;
+    const fits = scanCap >= 2 && needed2 <= scanCap * (noteCount ? 1 : routeLimit);
+    if (!fits) return hidden;
+    contentRows = noteCount ? Math.max(2, counted.rows) : Math.max(2, routeCount <= scanCap ? routeCount : scanCap);
+  }
+  const total = contentRows >= 3 ? contentRows + 1 : 3;
+  const needed = (total - 1) * screen.maxRow + band + screen.gap * Math.max(0, total - 1);
+  if (available > 0 && available < needed) return hidden;
+  const columnCount = !noteCount && available > 0 ? screen.columns : counted.columns;
+  const routeColumns = noteCount ? counted.routeColumns : Array.from({ length: columnCount }, (_, index) => index + 1);
+  const tracks = Array.from(
+    { length: total },
+    (_, index) => index === 2 ? `${band}px` : `${screen.maxRow}px`
+  ).join(" ");
+  return {
+    scan: true,
+    scanRow: 3,
+    scanBand: band,
+    scanSize: screen.scanSize,
+    rowTracks: tracks,
+    columns: columnCount,
+    rows: total,
+    rowHeight: screen.maxRow,
+    routeColumns,
+    routeSlotRows: noteCount ? counted.routeRows : counted.rows,
+    announcementColumn: noteCount ? counted.announcementColumn : 0
+  };
+}
+function hallwayRoutePlacements(spans, { columns = 3, rows = 0, scanRow = 0, skipColumns = [], blocked = [] } = {}) {
+  const sizes = (Array.isArray(spans) ? spans : []).map((span) => Math.max(1, Math.floor(Number(span) || 1)));
+  const columnList = Array.isArray(columns) ? columns.map((column) => Math.max(0, Math.floor(Number(column) || 0))).filter((column) => column > 0) : Array.from({ length: Math.max(1, Math.floor(Number(columns) || 3)) }, (_, index) => index + 1);
+  const list = columnList.length ? columnList : [1];
+  const scan = Math.max(0, Math.floor(Number(scanRow) || 0));
+  const skip = new Set(
+    (Array.isArray(skipColumns) ? skipColumns : []).map((column) => Math.floor(Number(column) || 0)).filter((column) => column > 0)
+  );
+  const taken = (Array.isArray(blocked) ? blocked : []).map((block) => ({
+    column: Math.floor(Number(block?.column) || 0),
+    start: Math.floor(Number(block?.start) || 0),
+    end: Math.floor(Number(block?.end) || 0)
+  })).filter((block) => block.column > 0 && block.start > 0 && block.end >= block.start);
+  if (!sizes.length) return { columns: list, rows: 0, placements: [] };
+  function coversScan(start, span) {
+    return scan > 0 && start <= scan && start + span - 1 >= scan;
+  }
+  function skipTaken(column, row, span) {
+    let cursor = Math.max(1, row);
+    for (let guard = 0; guard < taken.length + 4; guard += 1) {
+      if (scan && cursor === scan) {
+        cursor += 1;
+        continue;
+      }
+      if (coversScan(cursor, span)) {
+        cursor = scan + 1;
+        continue;
+      }
+      const hit = taken.find(
+        (block) => block.column === column && cursor <= block.end && cursor + span - 1 >= block.start
+      );
+      if (!hit) return cursor;
+      cursor = hit.end + 1;
+    }
+    return cursor;
+  }
+  function pack(capacity, columnsInUse) {
+    const placements = [];
+    let columnIndex = 0;
+    let cursor = 1;
+    for (const span of sizes) {
+      let found = false;
+      for (let tryColumn = columnIndex; tryColumn < columnsInUse.length; tryColumn += 1) {
+        const column = columnsInUse[tryColumn];
+        const row = skipTaken(column, tryColumn === columnIndex ? cursor : 1, span);
+        if (row + span - 1 <= capacity) {
+          placements.push({ column, row, span });
+          columnIndex = tryColumn;
+          cursor = row + span;
+          found = true;
+          break;
+        }
+      }
+      if (!found) return null;
+    }
+    const used = placements.reduce((max, item) => Math.max(max, item.row + item.span - 1), 0);
+    return { placements, rows: used };
+  }
+  function openColumn(columnsInUse) {
+    let column = (columnsInUse[columnsInUse.length - 1] || 0) + 1;
+    while (skip.has(column)) column += 1;
+    return [...columnsInUse, column];
+  }
+  const tallest = Math.max(...sizes, scan || 1);
+  const asked = Math.max(0, Math.floor(Number(rows) || 0));
+  if (asked > 0) {
+    let columnsInUse = list.slice();
+    for (let extra = 0; extra <= sizes.length; extra += 1) {
+      const packed = pack(asked, columnsInUse);
+      if (packed) return { columns: columnsInUse, rows: packed.rows, placements: packed.placements };
+      columnsInUse = openColumn(columnsInUse);
+    }
+    return { columns: columnsInUse, rows: asked, placements: [] };
+  }
+  const ceiling = sizes.reduce((sum, span) => sum + span, 0) + (scan ? 1 : 0);
+  for (let capacity = tallest; capacity <= Math.max(ceiling, tallest); capacity += 1) {
+    const packed = pack(capacity, list);
+    if (packed) return { columns: list, rows: packed.rows, placements: packed.placements };
+  }
+  return { columns: list, rows: tallest, placements: [] };
+}
+var PORTION_RUNS = ["AM", "MID", "PM"];
+function portionRun(value) {
+  const text = clean(value).toLowerCase();
+  if (!text) return "";
+  if (text.startsWith("am")) return "AM";
+  if (text.startsWith("pm")) return "PM";
+  if (text.startsWith("mid")) return "MID";
+  return "";
+}
+function hasPortionSpares(row) {
+  return Boolean(row?.spares && typeof row.spares === "object" && !Array.isArray(row.spares));
+}
+function spareForPortion(row, run, date = "") {
+  const portion = portionRun(run);
+  if (!portion || !row) return null;
+  if (hasPortionSpares(row)) {
+    const days = row.days && typeof row.days === "object" ? row.days : null;
+    const day = date && days?.[date] && typeof days[date] === "object" ? days[date] : null;
+    if (day) return clean(day[portion]);
+    return clean(row.spares?.[portion]);
+  }
+  const limited = portionRun(row.run);
+  if (limited && limited !== portion) return null;
+  return clean(row.spareBus);
+}
+function wheelchairCount(kind) {
+  const text = clean(kind);
+  const match = text.match(/wc\s*\(\s*(\d+)\s*\)/i);
+  if (match) return Number(match[1]);
+  return text ? 0 : null;
+}
+function spareKind(bus, spedSpares, regSpares) {
+  const key = busKey(bus);
+  if (!key) return null;
+  const row = [...spedSpares || [], ...regSpares || []].find((item) => busKey(item?.bus ?? item?.route) === key);
+  if (!row) return null;
+  return clean(row.kind ?? row.spare);
+}
+function normalizeOutOfServicePeriods(value) {
+  const source = Array.isArray(value) ? value : [];
+  const periods = [];
+  for (const item of source) {
+    const start = clean(item?.start);
+    const end = clean(item?.end).toLowerCase() === "indefinitely" ? "indefinitely" : clean(item?.end);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(start)) continue;
+    if (end !== "indefinitely" && !/^\d{4}-\d{2}-\d{2}$/.test(end)) continue;
+    if (end !== "indefinitely" && end < start) continue;
+    periods.push({ start, end });
+  }
+  return periods;
+}
+function outOfServiceActiveOn(row, date) {
+  const periods = normalizeOutOfServicePeriods(row?.periods);
+  if (!periods.length || !date) return true;
+  return periods.some((period) => date >= period.start && (period.end === "indefinitely" || date <= period.end));
+}
+var ABSENCE_PERIOD_MARK = [
+  { id: "AM", label: "AM", className: "board-period-am" },
+  { id: "MID", label: "Mid day", className: "board-period-mid" },
+  { id: "PM", label: "PM", className: "board-period-pm" }
+];
+function absentPeriodMarkup(students, period, controls, { hideNoteTag = false, hideNoteStay = false, keepEmpty = false, markAbsent = false, spares = [] } = {}) {
+  const rows = students.filter((student) => absencePortions(student.when).includes(period.id)).map((student) => {
+    const actions = controls ? `<span class="board-student-actions"><button type="button" class="board-name-edit" data-absence-edit="${escapeHtml3(student.id)}">Edit</button><button type="button" class="board-name-delete" data-absence-delete="${escapeHtml3(student.id)}" data-absence-portion="${period.id}">Delete</button></span>` : "";
+    const note = student.kind === "note";
+    const tag = note && !hideNoteTag ? '<span class="board-note-tag">Note</span>' : "";
+    const stay = note && !hideNoteStay && student.until === "indefinitely" ? '<span class="board-note-tag">Every day</span>' : "";
+    const missing = !note && markAbsent ? '<span class="board-absent-no">No</span>' : "";
+    const written = !note ? clean(student.portionNotes?.[period.id]) : "";
+    const routeNote = written ? `<span class="board-student-note">${escapeHtml3(written)}</span>` : "";
+    const noted = written ? " has-route-note" : "";
+    return `<li class="board-student${note ? " is-note" : ""}${noted}">${tag}${stay}${missing}<span class="board-student-name">${escapeHtml3(student.name)}</span>${routeNote}${actions}</li>`;
+  }).join("");
+  const seenUsual = /* @__PURE__ */ new Set();
+  const badges = (spares || []).map((spare) => {
+    const bus = typeof spare === "string" ? spare : spare?.bus;
+    const chairs = typeof spare === "string" ? 0 : spare?.chairs;
+    const usual = typeof spare === "string" ? "" : clean(spare?.usual);
+    if (!clean(bus)) return "";
+    const usualKey = busKey(usual);
+    const crossed = usual && !seenUsual.has(usualKey) ? crossedBusMarkup(usual) : "";
+    if (usualKey) seenUsual.add(usualKey);
+    const chairsHtml = spareChairMarkup(chairs);
+    const badge = `<span class="board-spare-badge">${escapeHtml3(bus)}</span>`;
+    const spareMark = chairsHtml ? `<span class="board-spare-pill">${badge}${chairsHtml}</span>` : badge;
+    return `${crossed}${spareMark}`;
+  }).join("");
+  if (!rows && !badges && !keepEmpty) return "";
+  const heading = markAbsent && period.id === "MID" ? "MID" : period.label;
+  if (!rows && !badges) {
+    return `<section class="board-period ${period.className} is-empty"><h4 class="board-period-label">${heading}</h4></section>`;
+  }
+  const studentList = rows ? `<ul class="board-route-students">${rows}</ul>` : "";
+  return `<section class="board-period ${period.className}"><h4 class="board-period-label">${heading}</h4>${badges}${studentList}</section>`;
+}
+function otherNoteList(notes, controls, { hideNoteTag = false, hideNoteStay = false } = {}) {
+  const rows = (notes || []).filter((student) => student.kind === "note" && noteWhenParts(student.when).includes("OTHER")).map((student) => {
+    const actions = controls ? `<span class="board-student-actions"><button type="button" class="board-name-edit" data-absence-edit="${escapeHtml3(student.id)}">Edit</button><button type="button" class="board-name-delete" data-absence-delete="${escapeHtml3(student.id)}" data-absence-portion="OTHER">Delete</button></span>` : "";
+    const tag = hideNoteTag ? "" : '<span class="board-note-tag">Note</span>';
+    const stay = !hideNoteStay && student.until === "indefinitely" ? '<span class="board-note-tag">Every day</span>' : "";
+    return `<li class="board-student is-note">${tag}${stay}<span class="board-student-name">${escapeHtml3(student.name)}</span>${actions}</li>`;
+  }).join("");
+  if (!rows) return "";
+  return `<ul class="board-route-other">${rows}</ul>`;
+}
+function hallwayPortions(route, people, assignments, runsFor) {
+  const clockRuns = (typeof runsFor === "function" ? runsFor(route) : []).map((run) => portionRun(run?.run || run)).filter(Boolean);
+  const known = clockRuns.length ? clockRuns : runsOnRoute(assignments, route);
+  const postedMid = (people || []).some((item) => absencePortions(item?.when).includes("MID"));
+  const showMid = known.includes("MID") || postedMid;
+  return ABSENCE_PERIOD_MARK.filter((period) => period.id !== "MID" || showMid);
+}
+function outagePortions(row, date) {
+  const limited = portionRun(row?.run);
+  const names = limited ? [limited] : PORTION_RUNS;
+  return names.map((id) => ({ id, spare: spareForPortion(row, id, date) })).filter((part) => part.spare != null);
+}
+function runsOnRoute(assignments, route) {
+  const runs = [];
+  for (const item of assignments || []) {
+    if (!sameBoardRoute(item?.route, route)) continue;
+    const run = portionRun(item?.run);
+    if (run && !runs.includes(run)) runs.push(run);
+  }
+  return runs;
+}
+function routesForOutOfService(row, assignments) {
+  const named = routeLabel2(row?.route);
+  if (named) return [named];
+  const bus = busKey(row?.usualBus);
+  if (!bus) return [];
+  const limited = portionRun(row?.run);
+  const names = [];
+  for (const item of assignments || []) {
+    if (busKey(item?.bus) !== bus) continue;
+    const route = routeLabel2(item?.route);
+    if (!route) continue;
+    const itemRun = portionRun(item?.run);
+    if (limited && itemRun && itemRun !== limited) continue;
+    if (names.some((name) => sameBoardRoute(name, route))) continue;
+    names.push(route);
+  }
+  return names;
+}
+function outOfServiceRouteAlerts(rows, assignments, date) {
+  const alerts = [];
+  for (const row of rows || []) {
+    if (!outOfServiceActiveOn(row, date)) continue;
+    const bus = clean(row?.usualBus);
+    if (!bus) continue;
+    for (const route of routesForOutOfService(row, assignments)) {
+      const known = runsOnRoute(assignments, route);
+      const portions = outagePortions(row, date).filter((part) => !known.length || known.includes(part.id)).filter((part) => !(part.spare && busKey(part.spare) === busKey(bus))).map((part) => ({ id: part.id, spare: clean(part.spare) }));
+      if (!portions.length) continue;
+      alerts.push({ route, bus, note: clean(row?.note), portions });
+    }
+  }
+  return alerts;
+}
+var SPARE_CHAIR_ICON = '<svg class="board-chair-icon" viewBox="0 0 483.22 551.43" aria-hidden="true"><path fill="currentColor" d="M161.99 98.12c24.96-2.3 44.36-23.81 44.36-48.97C206.35 22.08 184.26 0 157.19 0S108.03 22.08 108.03 49.16c0 8.26 2.3 16.71 6.14 23.81l17.52 246.47 180.4.05 73.99 173.37 97.14-38.1-15.04-35.82-54.37 19.63-71.59-165.28-167.73 1.13-2.3-31.21 121.42.05v-46.18l-126.05-.05L161.99 98.12z"/><path fill="currentColor" d="M343.42 451.59c-30.45 60.19-94.17 99.84-162.15 99.84C81.43 551.43 0 470 0 370.16 0 300.06 42.49 234.92 105.88 206.04l4.1 53.54c-37.5 23.63-60.61 66.26-60.61 110.95 0 72.43 59.07 131.5 131.5 131.5 66.26 0 122.76-50.85 130.47-116.09l32.08 65.65z"/></svg>';
+function spareChairMarkup(count) {
+  const chairs = Math.max(0, Math.floor(Number(count) || 0));
+  if (!chairs) return "";
+  const shown = Math.min(chairs, 8);
+  const extra = chairs > shown ? `<span class="board-chair-more">+${chairs - shown}</span>` : "";
+  const label = chairs === 1 ? "1 wheelchair bay" : `${chairs} wheelchair bays`;
+  return `<span class="board-chair-row" aria-label="${escapeHtml3(label)}">${SPARE_CHAIR_ICON.repeat(shown)}${extra}</span>`;
+}
+function hallwaySpares(alerts, periodId, pools) {
+  const found = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const alert of alerts || []) {
+    for (const part of alert.portions || []) {
+      if (part.id !== periodId) continue;
+      const spare = clean(part.spare);
+      const key = busKey(spare);
+      if (!spare || seen.has(key)) continue;
+      seen.add(key);
+      const kind = spareKind(spare, pools?.sped, pools?.reg);
+      const chairs = kind == null ? 0 : wheelchairCount(kind) || 0;
+      found.push({ bus: spare, chairs, usual: clean(alert.bus) });
+    }
+  }
+  return found;
+}
+function crossedBusMarkup(bus) {
+  const number = escapeHtml3(clean(bus));
+  if (!number) return "";
+  return `<span class="board-oos-mark is-crossed" role="img" aria-label="${escapeHtml3(`Bus ${clean(bus)} is out.`)}"><span class="board-oos-number">${number}</span><span class="board-oos-x" aria-hidden="true"></span></span>`;
+}
+function outOfServiceAlertMarkup(alerts, { spare = false } = {}) {
+  if (spare) return "";
+  const marks = (alerts || []).map((alert) => {
+    const bus = escapeHtml3(alert.bus);
+    const note = clean(alert.note);
+    const written = note ? `<span class="board-oos-note">${escapeHtml3(note)}</span>` : "";
+    const spoken = `Bus ${clean(alert.bus)} is out of service`;
+    return `<span class="board-oos-line"><span class="board-oos-mark" role="img" aria-label="${escapeHtml3(spoken)}"><s>${bus}</s></span>${written}</span>`;
+  }).join("");
+  if (!marks) return "";
+  return `<span class="board-oos-label">Out of service</span><span class="board-oos-marks">${marks}</span>`;
+}
+function scanRowMarkup(layout, scanUrl) {
+  const size = layout.scanSize;
+  const url = escapeHtml3(scanUrl || "/sms/signup.html");
+  return `<aside class="board-scan-row" style="grid-column:1 / -1;grid-row:3;--scan-size:${size}px" aria-label="Scan to get text notifications"><canvas class="board-scan-qr" width="${size}" height="${size}" data-scan-url="${url}" data-scan-size="${size}" aria-hidden="true"></canvas><p class="board-scan-copy"><span class="board-scan-title">Scan to get text notifications</span><span class="board-scan-detail">A text when a rider is absent, or when a spare covers your bus.</span></p></aside>`;
+}
+function announcementLineMarkup(item, start, end = start) {
+  const ink = announcementInk(item.background);
+  const row = end > start ? `${start} / ${end + 1}` : String(start);
+  const paint = [
+    `grid-column:${HALLWAY_ANNOUNCEMENT_COLUMN}`,
+    `grid-row:${row}`,
+    `background-color:${item.background}`,
+    `border-color:${item.border}`,
+    `color:${ink}`
+  ].join(";");
+  const type = item.typeName ? `<span class="board-announcement-type">${escapeHtml3(item.typeName)}</span>` : "";
+  const label = item.typeName ? `${item.typeName}: ${item.text}` : item.text;
+  const textClass = ["board-announcement-text", announcementTextClass(item)].filter(Boolean).join(" ");
+  const textStyle = announcementTextStyle(item);
+  const styled = textStyle ? ` style="${textStyle}"` : "";
+  return `<article class="board-route board-driver-line board-announcement" style="${paint}" aria-label="${escapeHtml3(label)}"><p class="board-announcement-line">${type}<span class="${textClass}"${styled}>${escapeHtml3(item.text)}</span></p></article>`;
+}
+function absentRouteMarkup(group, controls, { driverView = false, only = "", portions = null, runsFor = null, assignments = [], sparePools = null, placement = "" } = {}) {
+  const students = only === "note" ? [] : (group.students || []).filter((student) => student.kind !== "note");
+  const notes = only === "student" ? [] : (group.students || []).filter((student) => student.kind === "note");
+  const marks = driverView ? portions || hallwayPortions(group.route, [...students, ...notes], assignments, runsFor) : ABSENCE_PERIOD_MARK;
+  const periods = driverView ? marks.map(
+    (period) => absentPeriodMarkup([...students, ...notes], period, controls, {
+      keepEmpty: true,
+      markAbsent: true,
+      hideNoteTag: true,
+      hideNoteStay: true,
+      spares: hallwaySpares(group.alerts, period.id, sparePools)
+    })
+  ).join("") : ABSENCE_PERIOD_MARK.map((period) => absentPeriodMarkup(students, period, controls)).join("");
+  const notePeriods = driverView ? "" : ABSENCE_PERIOD_MARK.map(
+    (period) => absentPeriodMarkup(notes, period, controls, { hideNoteTag: only === "note" })
+  ).join("");
+  const outside = otherNoteList(notes, controls, {
+    hideNoteTag: driverView || only === "note",
+    hideNoteStay: driverView
+  });
+  const alerts = only ? "" : outOfServiceAlertMarkup(group.alerts, { spare: driverView });
+  if (!periods && !notePeriods && !alerts && !outside) return "";
+  const paint = [`background-color:${absentRouteColor(group.route)}`, `border-color:${absentRouteBorder(group.route)}`, placement].filter(Boolean).join(";");
+  const flag = alerts ? " has-oos" : "";
+  const studentLabel = driverView || only === "student" ? "" : '<span class="board-kind-label">Absent</span>';
+  const studentBody = periods ? driverView ? `<div class="board-route-periods">${periods}</div>` : `<div class="board-route-kind is-absent">${studentLabel}<div class="board-route-periods">${periods}</div></div>` : "";
+  const oosBody = alerts ? `<div class="board-route-oos">${alerts}</div>` : "";
+  const noteBody = !driverView && (notePeriods || outside) ? `<div class="board-route-notes">${notePeriods}${outside}</div>` : "";
+  const beside = driverView ? outside : "";
+  const line = driverView ? " board-driver-line" : "";
+  const spoken = driverView ? ` aria-label="${escapeHtml3(`Route ${absentRouteNumber(group.route)}`)}"` : "";
+  const number = `<h3 class="${driverView ? "board-route-badge " : ""}board-route-name">${escapeHtml3(absentRouteNumber(group.route))}</h3>`;
+  return `<article class="board-route${line} has-absent${flag}" style="${paint}"${spoken}>${number}<div class="board-route-body">${studentBody}${oosBody}${noteBody}${beside}</div></article>`;
+}
+function absenceMarkup(absences, {
+  routes = [],
+  controls = false,
+  outOfService = [],
+  assignments = [],
+  date = "",
+  driverView = false,
+  width = 0,
+  height = 0,
+  only = "",
+  runsFor = null,
+  display = null,
+  sparePools = null,
+  announcements = [],
+  announcementTypes: announcementTypeRows = [],
+  scanUrl = ""
+} = {}) {
+  const pane = only === "note" || only === "student" ? only : "";
+  const rows = pane ? (absences || []).filter((item) => absenceKind(item?.kind) === (pane === "note" ? "note" : "student")) : absences;
+  const alerts = pane ? [] : outOfServiceRouteAlerts(outOfService, assignments, date);
+  if (driverView) {
+    const groups = groupsWithOutOfService(absentRouteGroups(rows, routes), alerts);
+    const screen = hallwayDisplaySettings(display);
+    const posted = announcementsForBoard(announcements, announcementTypeRows);
+    const scanLayout = hallwayScanLayout({
+      routes: groups.length,
+      announcements: posted.length,
+      height,
+      columns: screen.columns,
+      maxRow: screen.maxRow,
+      minRow: screen.minRow,
+      gap: screen.gap,
+      scan: screen.scan,
+      scanSize: screen.scanSize
+    });
+    if (!groups.length && !posted.length && !scanLayout.scan) return '<p class="board-empty">No route notes.</p>';
+    const layout = scanLayout.scan ? scanLayout : posted.length ? hallwayLineLayout({
+      routes: groups.length,
+      announcements: posted.length,
+      height,
+      columns: screen.columns,
+      maxRow: screen.maxRow,
+      minRow: screen.minRow,
+      gap: screen.gap
+    }) : driverNoteLayout({
+      count: groups.length,
+      width,
+      height,
+      columns: screen.columns,
+      maxRow: screen.maxRow,
+      minRow: screen.minRow,
+      gap: screen.gap
+    });
+    const routeColumns = layout.routeColumns?.length ? layout.routeColumns : Array.from({ length: Math.max(1, layout.columns) }, (_, column) => column + 1);
+    const scanRow = scanLayout.scan ? layout.scanRow : 0;
+    const blocks = announcementBlocks(posted.length, { scanRow, rows: layout.rows });
+    const placed = hallwayRoutePlacements(
+      groups.map(() => 1),
+      { columns: routeColumns, rows: layout.rows, scanRow, blocked: blocks }
+    );
+    const cards = groups.map((group, index) => {
+      const spot = placed.placements[index];
+      const placement = spot ? `grid-column:${spot.column};grid-row:${spot.row}` : "";
+      return absentRouteMarkup(group, controls, {
+        driverView: true,
+        only: pane,
+        assignments,
+        runsFor,
+        sparePools,
+        placement
+      });
+    }).join("");
+    const notices = posted.map((item, index) => {
+      const span = blocks[index];
+      return span ? announcementLineMarkup(item, span.start, span.end) : "";
+    }).join("");
+    const scan = scanLayout.scan ? scanRowMarkup(scanLayout, scanUrl) : "";
+    const style = [
+      `--board-cols:${layout.columns}`,
+      `--board-lines:${layout.rows}`,
+      `--board-row:${layout.rowHeight}px`,
+      scanLayout.scan ? `--board-rows:${scanLayout.rowTracks}` : "",
+      `--board-gap:${screen.gap}px`,
+      `--route-badge-pct:${screen.badge}`,
+      `--note-size:${screen.text / 100}`
+    ].filter(Boolean).join(";");
+    const scanClass = scanLayout.scan ? " is-scan-line" : "";
+    return `<div class="board-absent-columns is-route-order${scanClass}" style="${style}">${cards}${notices}${scan}</div>`;
+  }
+  const board = absentColumns(rows, routes, alerts, 0);
+  if (!board.columns.length) {
+    const empty = pane === "student" ? "No absent students." : pane === "note" ? "No route-specific notes." : "No route notes.";
+    return `<p class="board-empty">${empty}</p>`;
+  }
+  const columns = board.columns.map((column) => {
+    const cards = column.routes.map(
+      (group) => absentRouteMarkup(group, controls, {
+        driverView,
+        only: pane
+      })
+    ).join("");
+    return `<div class="board-absent-col">${cards}</div>`;
+  }).join("");
+  return `<div class="board-absent-columns" style="--board-cols:${board.columns.length};--board-lines:${board.lines}">${columns}</div>`;
+}
+
+// office-tracker/src/routeTextAlerts.js
+var DEFAULT_TEXT_ALERT_SETTINGS = Object.freeze({
+  absentAtClockIn: false
+});
+
+// office-tracker/src/hallwaySnapshot.js
+var HALLWAY_STALE_MS = 3 * 60 * 1e3;
+var HALLWAY_ALERT_DELAY_MS = 5 * 60 * 1e3;
+var HALLWAY_API_ORIGIN = "https://teamster-time-changes.pages.dev";
+var STRENGTHS = /* @__PURE__ */ new Set(["quiet", "normal", "insistent"]);
+function clean2(value) {
+  return String(value ?? "").replace(/\s+/g, " ").trim();
+}
+function hallwayRouteKey(route) {
+  const number = absentRouteNumber(route).toLowerCase();
+  if (!number) return "";
+  return isSpedRoute(route) ? `s-${number}` : number;
+}
+function hallwayRouteLabel(route) {
+  const number = absentRouteNumber(route);
+  if (!number) return "";
+  return isSpedRoute(route) ? `S-${number}` : number;
+}
+function hallwayStrength(value) {
+  const strength = clean2(value).toLowerCase();
+  return STRENGTHS.has(strength) ? strength : "normal";
+}
+function studentPortions(when) {
+  const parts = absencePortions(when);
+  return parts.length ? parts : absencePortions("BOTH");
+}
+function busToken(value) {
+  return clean2(value).toLowerCase().replace(/^0+(?=\d)/, "");
+}
+function hallwayCardItems(snapshot) {
+  const items = [];
+  for (const row of snapshot?.absences || []) {
+    const route = clean2(row?.route);
+    const routeKey2 = hallwayRouteKey(route);
+    const name = clean2(row?.name);
+    if (!routeKey2 || !name) continue;
+    if (absenceKind(row?.kind) === "note") {
+      const portions = noteWhenParts(row?.when);
+      items.push({
+        kind: "note",
+        key: `note|${routeKey2}|${clean2(row?.id) || name.toLowerCase()}`,
+        routeKey: routeKey2,
+        routeLabel: hallwayRouteLabel(route),
+        portions,
+        name
+      });
+      continue;
+    }
+    for (const portion of studentPortions(row?.when)) {
+      items.push({
+        kind: "absence",
+        key: `absence|${routeKey2}|${portion}|${name.toLowerCase()}`,
+        routeKey: routeKey2,
+        routeLabel: hallwayRouteLabel(route),
+        portion,
+        name
+      });
+    }
+  }
+  const alerts = outOfServiceRouteAlerts(snapshot?.outOfService, snapshot?.assignments, snapshot?.date);
+  for (const alert of alerts) {
+    const routeKey2 = hallwayRouteKey(alert.route);
+    if (!routeKey2) continue;
+    const bySpare = /* @__PURE__ */ new Map();
+    for (const part of alert.portions || []) {
+      const number = clean2(part?.spare);
+      const token = busToken(number);
+      if (!token || !part?.id) continue;
+      const found = bySpare.get(token) || { bus: number, portions: [] };
+      if (!found.portions.includes(part.id)) found.portions.push(part.id);
+      bySpare.set(token, found);
+    }
+    for (const [token, spare] of bySpare) {
+      items.push({
+        kind: "spare",
+        key: `spare|${routeKey2}|${token}`,
+        routeKey: routeKey2,
+        routeLabel: hallwayRouteLabel(alert.route),
+        portions: spare.portions,
+        bus: spare.bus,
+        usual: alert.bus
+      });
+    }
+  }
+  return items;
+}
+function hallwayRouteChoices(snapshot, extraRoutes = []) {
+  const seen = /* @__PURE__ */ new Map();
+  const add = (route) => {
+    const key = hallwayRouteKey(route);
+    const label = hallwayRouteLabel(route);
+    if (!key || !label || seen.has(key)) return;
+    seen.set(key, label);
+  };
+  for (const route of snapshot?.routes || []) add(route);
+  for (const route of extraRoutes || []) add(route);
+  for (const row of snapshot?.assignments || []) add(row?.route);
+  for (const row of snapshot?.absences || []) add(row?.route);
+  for (const row of snapshot?.outOfService || []) add(row?.route);
+  for (const item of hallwayCardItems(snapshot)) add(item.routeLabel);
+  return [...seen.entries()].map(([key, label]) => ({ key, label })).sort((a, b) => a.label.localeCompare(b.label, void 0, { numeric: true, sensitivity: "base" }));
+}
+function hallwayFreshness(publishedAt, now = Date.now()) {
+  const stamp = Date.parse(publishedAt || "");
+  if (!Number.isFinite(stamp)) {
+    return { stale: true, label: "Dispatch Dash has not published the board." };
+  }
+  const clock = new Date(stamp).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  if (Number(now) - stamp > HALLWAY_STALE_MS) {
+    return { stale: true, label: `Last published ${clock}. Dispatch Dash is not updating the board.` };
+  }
+  return { stale: false, label: `Dispatch Dash published this at ${clock}.` };
+}
+var PHONE_DISPLAY = { columns: 1, scan: false, maxRow: 120, minRow: 72, gap: 10, badge: 80, text: 100 };
+function phoneHallwayMarkup(snapshot) {
+  const board = snapshot || {};
+  return absenceMarkup(board.absences, {
+    date: board.date || "",
+    driverView: true,
+    controls: false,
+    outOfService: board.outOfService,
+    assignments: board.assignments,
+    display: PHONE_DISPLAY,
+    sparePools: board.sparePools,
+    announcements: board.announcements,
+    announcementTypes: board.announcementTypes,
+    scanUrl: ""
+  });
+}
+function hallwayApiOrigin(location2) {
+  const host = String(location2?.hostname || "");
+  if (host === "localhost" || host === "127.0.0.1") {
+    const protocol = location2?.protocol || "http:";
+    return `${protocol}//${host}:3847`;
+  }
+  return HALLWAY_API_ORIGIN;
+}
+
+// employee-tracker/web/hallwayPage.js
+var ALERT_KEY = "teamster-hallway-alert";
+var STRENGTH_KEY = "teamster-hallway-strength";
+var POLL_MS = 15 * 1e3;
+var STRENGTH_HINTS = {
+  quiet: "Quiet is a banner only. No sound.",
+  normal: "Normal plays a sound.",
+  insistent: "Insistent plays a sound, vibrates, and stays until you tap it."
+};
+function urlBase64ToBytes(value) {
+  const text = String(value || "").replace(/-/g, "+").replace(/_/g, "/");
+  const padded = text + "=".repeat((4 - text.length % 4) % 4);
+  const binary = atob(padded);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+  return bytes;
+}
+function savedAlert() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(ALERT_KEY) || "");
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+function phoneNeedsInstall() {
+  const phone = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent || "");
+  const installed = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+  return phone && !installed;
+}
+function mountHallwayBoard({ password, routes } = {}) {
+  const tool = document.querySelector("#hallway-tool");
+  const board = document.querySelector("#hallway-board");
+  const freshness = document.querySelector("#hallway-freshness");
+  const form = document.querySelector("#hallway-alert");
+  const routeSelect = document.querySelector("#hallway-route");
+  const strengthGroup = document.querySelector("#hallway-strength");
+  const strengthHint = document.querySelector("#hallway-strength-hint");
+  const toggle = document.querySelector("#hallway-alert-toggle");
+  const installState = document.querySelector("#hallway-install-state");
+  const installButton = document.querySelector("#hallway-install");
+  const status = document.querySelector("#hallway-alert-status");
+  const origin = hallwayApiOrigin(window.location);
+  let timer = 0;
+  let publicKey = "";
+  let alertsOn = Boolean(savedAlert()?.route);
+  function catalog() {
+    try {
+      const listed = typeof routes === "function" ? routes() : routes;
+      return Array.isArray(listed) ? listed : [];
+    } catch {
+      return [];
+    }
+  }
+  function setStatus2(message) {
+    if (status) status.textContent = message || "";
+  }
+  function chosenStrength() {
+    const pressed = strengthGroup?.querySelector('[aria-pressed="true"]');
+    return hallwayStrength(pressed?.dataset.strength || localStorage.getItem(STRENGTH_KEY));
+  }
+  function paintStrength(strength) {
+    const value = hallwayStrength(strength);
+    for (const button of strengthGroup?.querySelectorAll("[data-strength]") || []) {
+      button.setAttribute("aria-pressed", button.dataset.strength === value ? "true" : "false");
+    }
+    if (strengthHint) strengthHint.textContent = STRENGTH_HINTS[value];
+  }
+  function paintInstallNote() {
+    const phone = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent || "");
+    const installed = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+    if (installState) {
+      if (phone && installed) {
+        installState.textContent = "This phone has Teamster Tools on the home screen, so alerts can arrive here.";
+      } else if (phone) {
+        installState.textContent = "This is a browser tab. Finish the steps below, then open Teamster Tools from the home-screen icon and turn alerts on.";
+      } else {
+        installState.textContent = "On a phone, open Teamster Tools from the home-screen icon. A browser tab on a phone cannot deliver these alerts.";
+      }
+    }
+    if (installButton) installButton.hidden = phone && installed;
+  }
+  function paintToggle() {
+    if (!toggle) return;
+    const saved = savedAlert();
+    alertsOn = Boolean(saved?.route);
+    toggle.textContent = alertsOn ? "Turn alerts off" : "Turn alerts on";
+    const ready = (routeSelect?.options.length || 0) > 1;
+    toggle.disabled = !ready;
+    if (routeSelect) routeSelect.disabled = !ready;
+    if (alertsOn && saved?.route && routeSelect) {
+      const option = [...routeSelect.options].find((item) => item.value === saved.route);
+      if (option) routeSelect.value = saved.route;
+    }
+  }
+  function fillRoutes(snapshot) {
+    if (!routeSelect) return;
+    const current = routeSelect.value || savedAlert()?.route || "";
+    const choices = hallwayRouteChoices(snapshot, catalog());
+    routeSelect.replaceChildren();
+    const blank = document.createElement("option");
+    blank.value = "";
+    blank.textContent = "Choose a route";
+    routeSelect.append(blank);
+    for (const choice of choices) {
+      const option = document.createElement("option");
+      option.value = choice.key;
+      option.textContent = `Route ${choice.label}`;
+      routeSelect.append(option);
+    }
+    if ([...routeSelect.options].some((option) => option.value === current)) routeSelect.value = current;
+  }
+  async function refresh() {
+    if (!board) return;
+    try {
+      const response = await fetch(`${origin}/api/the-board/hallway`, {
+        cache: "no-store",
+        headers: { "x-teamster-pass": password }
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        freshness.textContent = data.error || "The hallway board is not available from this page yet.";
+        return;
+      }
+      const snapshot = data.snapshot;
+      board.innerHTML = snapshot ? phoneHallwayMarkup(snapshot) : '<p class="board-empty">Dispatch Dash has not published the board.</p>';
+      if (freshness) freshness.textContent = hallwayFreshness(snapshot?.publishedAt).label;
+      fillRoutes(snapshot);
+      paintToggle();
+    } catch {
+      if (freshness) freshness.textContent = "The hallway board is not available from this page yet.";
+    }
+  }
+  async function loadPublicKey() {
+    if (publicKey) return publicKey;
+    try {
+      const response = await fetch("./hallway-config.json", { cache: "no-store" });
+      const data = response.ok ? await response.json() : {};
+      publicKey = String(data?.publicKey || "");
+    } catch {
+      publicKey = "";
+    }
+    return publicKey;
+  }
+  async function enableAlerts() {
+    const route = routeSelect?.value || "";
+    if (!route) {
+      setStatus2("Choose a route.");
+      return;
+    }
+    if (phoneNeedsInstall()) {
+      setStatus2("Open Teamster Tools from the home-screen icon, then turn alerts on.");
+      document.querySelector("#install-dialog")?.showModal();
+      return;
+    }
+    if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
+      setStatus2("This browser cannot deliver these alerts.");
+      return;
+    }
+    const key = await loadPublicKey();
+    if (!key) {
+      setStatus2("Alerts are not turned on for this site yet.");
+      return;
+    }
+    const permission = await Notification.requestPermission();
+    if (permission !== "granted") {
+      setStatus2("Alerts stay off until this phone allows notifications.");
+      return;
+    }
+    await navigator.serviceWorker.register("./sw.js");
+    const ready = await navigator.serviceWorker.ready;
+    let subscription = await ready.pushManager.getSubscription();
+    if (!subscription) {
+      subscription = await ready.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToBytes(key)
+      });
+    }
+    const json = subscription.toJSON();
+    const response = await fetch(`${origin}/api/the-board/hallway-alerts`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-teamster-pass": password },
+      body: JSON.stringify({ endpoint: json.endpoint, keys: json.keys, route, strength: chosenStrength() })
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      setStatus2(data.error || "That alert could not be saved.");
+      return;
+    }
+    const strength = hallwayStrength(data.strength || chosenStrength());
+    localStorage.setItem(ALERT_KEY, JSON.stringify({ endpoint: json.endpoint, route: data.route || route, strength }));
+    localStorage.setItem(STRENGTH_KEY, strength);
+    paintStrength(strength);
+    paintToggle();
+    const label = routeSelect.selectedOptions[0]?.textContent || `Route ${hallwayRouteLabel(route)}`;
+    setStatus2(`Alerts are on for ${label}. A change waits 5 minutes, and announcements are included.`);
+  }
+  async function disableAlerts() {
+    const saved = savedAlert();
+    try {
+      const registration = "serviceWorker" in navigator ? await navigator.serviceWorker.getRegistration("./sw.js") : null;
+      const subscription = registration ? await registration.pushManager.getSubscription() : null;
+      const endpoint = subscription?.endpoint || saved?.endpoint || "";
+      if (subscription) await subscription.unsubscribe();
+      if (endpoint) {
+        await fetch(`${origin}/api/the-board/hallway-alerts`, {
+          method: "DELETE",
+          headers: { "content-type": "application/json", "x-teamster-pass": password },
+          body: JSON.stringify({ endpoint })
+        });
+      }
+    } catch {
+    }
+    localStorage.removeItem(ALERT_KEY);
+    alertsOn = false;
+    paintToggle();
+    setStatus2("Alerts are off on this phone.");
+  }
+  form?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    void (alertsOn ? disableAlerts() : enableAlerts()).catch(() => {
+      setStatus2("That alert could not be saved.");
+    });
+  });
+  routeSelect?.addEventListener("change", () => {
+    if (!alertsOn) return;
+    void enableAlerts().catch(() => {
+      setStatus2("That route could not be saved.");
+    });
+  });
+  strengthGroup?.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-strength]");
+    if (!button || !strengthGroup.contains(button)) return;
+    paintStrength(button.dataset.strength);
+    localStorage.setItem(STRENGTH_KEY, chosenStrength());
+    if (!alertsOn) return;
+    void enableAlerts().catch(() => {
+      setStatus2("That setting could not be saved.");
+    });
+  });
+  installButton?.addEventListener("click", () => {
+    document.querySelector("#install-dialog")?.showModal();
+  });
+  return {
+    show() {
+      if (tool) tool.hidden = false;
+      document.title = "Hallway Board \xB7 Teamster Tools";
+      paintInstallNote();
+      paintStrength(savedAlert()?.strength || localStorage.getItem(STRENGTH_KEY) || "normal");
+      fillRoutes(null);
+      paintToggle();
+      void refresh();
+      window.clearInterval(timer);
+      timer = window.setInterval(() => {
+        void refresh();
+      }, POLL_MS);
+    },
+    hide() {
+      if (tool) tool.hidden = true;
+      window.clearInterval(timer);
+      timer = 0;
+    }
+  };
+}
+
 // employee-tracker/web/historyPage.js
 var SESSION_KEY = "route-history-unlocked";
 var PAGE_TITLE = "Teamster Tools";
@@ -30235,6 +31672,12 @@ var contractSnapGroup = document.querySelector("#contract-snap");
 var contractSearch = document.querySelector("#contract-search");
 var auditTool = document.querySelector("#audit-tool");
 var toolHome = document.querySelector("#tool-home");
+var hallwayControls = mountHallwayBoard({
+  password: PAGE_PASSWORD,
+  routes() {
+    return historyOptions(profiles, { by: "route" }).map((row) => row.label);
+  }
+});
 var shareDialog = document.querySelector("#share-dialog");
 var guideDialog = document.querySelector("#guide-dialog");
 var guideFrame = document.querySelector("#guide-frame");
@@ -30282,6 +31725,7 @@ function showHome() {
   if (comingTool) comingTool.hidden = true;
   if (contractsTool) contractsTool.hidden = true;
   if (auditTool) auditTool.hidden = true;
+  hallwayControls.hide();
   document.querySelector("#audit-camera")?.close();
   document.title = PAGE_TITLE;
 }
@@ -30327,6 +31771,8 @@ function showTool(tool) {
     renderContracts();
     if (document.activeElement !== contractSearch) contractSearch?.focus();
   }
+  if (tool === "hallway") hallwayControls.show();
+  else hallwayControls.hide();
 }
 function showLanding() {
   sessionStorage.removeItem(SESSION_KEY);
@@ -30349,6 +31795,13 @@ function showApp() {
   app.hidden = false;
   fillLookup();
   showHome();
+  registerHallwayWorker();
+  if (new URLSearchParams(window.location.search).get("tool") === "hallway") showTool("hallway");
+}
+function registerHallwayWorker() {
+  if (!("serviceWorker" in navigator)) return;
+  navigator.serviceWorker.register("./sw.js").catch(() => {
+  });
 }
 function goBack() {
   const inTool = app && !app.hidden && toolHome?.hidden;

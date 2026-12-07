@@ -13,6 +13,18 @@ export const DEFAULT_DRIVER_NOTICE_BODY = 'Hi {{driver_name}},\n\n{{notices}}';
 
 export const DEFAULT_OOS_NOTICE_SUBJECT = '{{driver_name}}: Bus {{usual_bus}} is out of service';
 
+// Placeholders the out-of-service letter can use. `detail` is the definition shown in the editor.
+export const OOS_NOTICE_FIELDS = [
+  { key: 'driver_name', detail: 'The driver this letter is for.' },
+  { key: 'usual_bus', detail: 'The bus marked out of service.' },
+  { key: 'spare_bus', detail: 'The spare bus. A split day lists each spare.' },
+  { key: 'spare_plan', detail: 'The sentence that says which spare covers the day.' },
+  { key: 'route_name', detail: 'The route this bus runs.' },
+  { key: 'date', detail: 'The day this notice is written.' },
+  { key: 'covers', detail: 'How long the bus stays out: today, a number of days, or until further notice.' },
+  { key: 'note', detail: 'The note typed on this form.' },
+];
+
 export const DEFAULT_OOS_NOTICE_BODY = `Hi {{driver_name}},
 
 Bus {{usual_bus}} on route {{route_name}} is out of service as of {{date}}. {{spare_plan}}
@@ -420,6 +432,32 @@ export function outOfServiceSparePlan({ spareBus, spares, days, covers, periods 
   };
 }
 
+// The words each out-of-service placeholder becomes for one bus.
+export function outOfServiceNoticeValues({
+  driverName,
+  usualBus,
+  spareBus,
+  spares,
+  days,
+  routeName,
+  covers,
+  periods,
+  note,
+  asOf,
+} = {}) {
+  const plan = outOfServiceSparePlan({ spareBus, spares, days, covers, periods });
+  return {
+    driver_name: String(driverName || '').trim(),
+    usual_bus: String(usualBus || '').trim(),
+    spare_bus: plan.spareBus,
+    spare_plan: plan.sparePlan,
+    route_name: String(routeName || '').trim() || 'your route',
+    date: prettyDate(asOf),
+    covers: outOfServiceCoversPhrase(covers, periods),
+    note: String(note || '').trim(),
+  };
+}
+
 // The Outlook draft for the driver of a bus that was just marked out of service.
 export function outOfServiceNoticeMail({
   subject,
@@ -436,17 +474,18 @@ export function outOfServiceNoticeMail({
   asOf,
 }) {
   const settings = normalizeOutOfServiceNotice({ subject, body });
-  const plan = outOfServiceSparePlan({ spareBus, spares, days, covers, periods });
-  const values = {
-    driver_name: String(driverName || '').trim(),
-    usual_bus: String(usualBus || '').trim(),
-    spare_bus: plan.spareBus,
-    spare_plan: plan.sparePlan,
-    route_name: String(routeName || '').trim() || 'your route',
-    date: prettyDate(asOf),
-    covers: outOfServiceCoversPhrase(covers, periods),
-    note: String(note || '').trim(),
-  };
+  const values = outOfServiceNoticeValues({
+    driverName,
+    usualBus,
+    spareBus,
+    spares,
+    days,
+    routeName,
+    covers,
+    periods,
+    note,
+    asOf,
+  });
   const text = fillNoticeTemplate(settings.body, values)
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
@@ -457,9 +496,25 @@ export function outOfServiceNoticeMail({
   };
 }
 
-export function outOfServiceLetterFilename(usualBus) {
+// One filled letter per driver. A driver with no usable address is left out.
+export function outOfServiceDriverMails(drivers, details = {}) {
+  return (Array.isArray(drivers) ? drivers : []).flatMap((person) => {
+    const driverName = String(person?.driverName || '').trim();
+    const to = String(person?.email || '').trim();
+    if (!driverName || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return [];
+    const mail = outOfServiceNoticeMail({
+      ...details,
+      driverName,
+      routeName: person.route || details.routeName,
+    });
+    return [{ to, driverName, subject: mail.subject, body: mail.body }];
+  });
+}
+
+export function outOfServiceLetterFilename(usualBus, driverName = '') {
   const compact = String(usualBus ?? '').replace(/[^A-Za-z0-9]+/g, '');
-  return `Bus${compact || 'Out'}-out-of-service.eml`;
+  const who = String(driverName ?? '').replace(/[^A-Za-z0-9]+/g, '');
+  return `Bus${compact || 'Out'}${who ? `-${who}` : ''}-out-of-service.eml`;
 }
 
 export function fillNoticeTemplate(template, values) {

@@ -406,13 +406,6 @@
               <span class="visually-hidden">routes up for bid</span>
             </span>
           </button>
-          <button type="button" class="office-sheet" id="driver-habits-tab" role="tab" aria-selected="false">
-            <svg class="office-sheet-icon" viewBox="0 0 24 24" aria-hidden="true">
-              <circle cx="12" cy="12" r="8"/>
-              <path d="M12 8v4l2 2"/>
-            </svg>
-            Driver Habits
-          </button>
         </nav>
         <div class="sheet-actions">
           <button type="button" class="secondary route-backup-launch" id="export-btn">
@@ -3292,34 +3285,6 @@
             </div>
           </details>
         </div>
-      </section>
-
-      <section id="driver-habits-view" class="panel" hidden>
-        <h1 class="panel-title">
-          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-            <circle cx="12" cy="12" r="8" />
-            <path d="M12 8v4l2 2" />
-          </svg>
-          Driver Habits
-        </h1>
-        <p class="lead">
-          Published clock-in and clock-out times for each route segment, compared with the time
-          that route's bus usually leaves the yard or comes back. This uses the last 20 weekdays.
-          A row appears when the usual yard time and the published time differ by at least the number of minutes you choose.
-        </p>
-        <div class="habit-controls">
-          <div class="habit-threshold" role="group" aria-label="Smallest gap to show">
-            <button type="button" data-habit-threshold="10" aria-pressed="false">10 min</button>
-            <button type="button" data-habit-threshold="20" aria-pressed="true">20 min</button>
-            <button type="button" data-habit-threshold="30" aria-pressed="false">30 min</button>
-          </div>
-          <label class="habit-unsettled">
-            <input type="checkbox" id="driver-habits-unsettled" />
-            Show unsettled habits
-          </label>
-        </div>
-        <p id="driver-habits-status" class="status" role="status"></p>
-        <div id="driver-habits-body"></div>
       </section>
 
       <section id="drivers-view" class="panel" hidden>

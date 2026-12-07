@@ -222,7 +222,8 @@ label, legend { font-weight: 650; }
 
 #password,
 #lookup,
-#contract-search {
+#contract-search,
+#hallway-route {
   display: block;
   width: min(28rem, 100%);
   margin: 0.35rem 0 0.75rem;
@@ -1234,3 +1235,144 @@ button.tool-tile:hover {
 @media (max-width: 640px) {
   .topbar { align-items: flex-start; flex-direction: column; }
 }
+
+#hallway-alert {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.35rem;
+  margin-top: 1.1rem;
+}
+
+#hallway-strength {
+  grid-template-columns: 1fr 1fr 1fr;
+  width: min(100%, 28rem);
+}
+
+#hallway-install-help {
+  margin-top: 0.85rem;
+  padding-left: 0;
+  padding-right: 0;
+}
+
+#hallway-freshness { margin-bottom: 0.75rem; }
+
+.hallway-phone .board-absent-columns {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.hallway-phone .board-empty {
+  margin: 0;
+  color: var(--muted);
+}
+
+.hallway-phone .board-route,
+.hallway-phone .board-announcement {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem 0.7rem;
+  height: auto;
+  margin: 0;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 0.7rem;
+  font-size: 1.02rem;
+}
+
+.hallway-phone .board-route-name {
+  display: flex;
+  align-items: center;
+  min-width: 2.4rem;
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.45rem;
+  line-height: 1;
+}
+
+.hallway-phone .board-route-body,
+.hallway-phone .board-route-periods,
+.hallway-phone .board-route-students,
+.hallway-phone .board-route-other,
+.hallway-phone .board-announcement-line {
+  display: flex;
+  flex: 1 1 12rem;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.55rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hallway-phone .board-period {
+  display: flex;
+  flex: 1 1 8rem;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+  padding: 0.2rem 0.45rem;
+  border-radius: 0.45rem;
+  background: rgba(255, 255, 255, 0.78);
+  border-left: 0.32rem solid transparent;
+}
+
+.hallway-phone .board-period.is-empty { flex: 0 0 auto; }
+.hallway-phone .board-period-am { border-left-color: #c49a2a; }
+.hallway-phone .board-period-mid { border-left-color: #1f7a68; }
+.hallway-phone .board-period-pm { border-left-color: #6d4ea8; }
+
+.hallway-phone .board-period-label {
+  margin: 0;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.hallway-phone .board-period-am .board-period-label { color: #8a6410; }
+.hallway-phone .board-period-mid .board-period-label { color: #14685a; }
+.hallway-phone .board-period-pm .board-period-label { color: #5a3d92; }
+
+.hallway-phone .board-student {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.4rem;
+}
+
+.hallway-phone .board-absent-no { color: #c62828; font-weight: 800; }
+.hallway-phone .board-student-name,
+.hallway-phone .board-student-note { font-weight: 650; }
+
+.hallway-phone .board-spare-badge,
+.hallway-phone .board-oos-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.9rem;
+  height: 1.9rem;
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  background: #c4a15a;
+  color: #000;
+  font-weight: 800;
+}
+
+.hallway-phone .board-chair-icon { width: 1.15rem; height: 1.3rem; }
+.hallway-phone .board-chair-row { display: inline-flex; align-items: center; color: #1d4e89; }
+
+.hallway-phone .board-announcement-type {
+  padding: 0.05rem 0.45rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.82);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.hallway-phone .board-announcement-text { font-weight: 700; }

@@ -20,7 +20,7 @@
     <link rel="icon" href="./favicon.ico" sizes="48x48" />
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="./styles.css" />
-    <link rel="stylesheet" href="./office.css?v=board-dash-26" />
+    <link rel="stylesheet" href="./office.css?v=board-dash-48" />
   </head>
   <body class="the-board-page">
     <script>
@@ -120,8 +120,8 @@
       <section class="the-board-column the-board-notes" aria-labelledby="notes-heading">
         <button type="button" class="board-tile-face" data-tile-open="notes">
           <span class="board-tile-head">
-            <span class="board-tile-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 3.5h7.1L19.5 8.9V20.5H7z" /><path d="M14 3.6V9h5.4" /><path d="M10 13h6" /><path d="M10 16.4h4" /></svg></span>
-            <span class="board-tile-name">Route-specific notes</span>
+            <span class="board-tile-mark board-tile-mark-pair" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4.5 10.2v3.2l2 .5 1.2 4h2.2l-1-3.4" /><path d="M6.5 9.2 18 5.2v13.6l-11.5-4" /><path d="M18.2 8.4a3 3 0 0 1 0 7.2" /></svg><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.15" /><path d="M5.2 19.4v-.7a5 5 0 0 1 5-5h3.6a5 5 0 0 1 5 5v.7" /></svg></span>
+            <span class="board-tile-name">Route-specific notes for the Hallway Board</span>
           </span>
           <ul class="board-tile-preview" data-tile-preview><li class="is-empty">No route notes</li></ul>
         </button>
@@ -150,7 +150,7 @@
         <button type="button" class="board-tile-face" data-tile-open="announcements">
           <span class="board-tile-head">
             <span class="board-tile-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4.5 10.2v3.2l2 .5 1.2 4h2.2l-1-3.4" /><path d="M6.5 9.2 18 5.2v13.6l-11.5-4" /><path d="M18.2 8.4a3 3 0 0 1 0 7.2" /></svg></span>
-            <span class="board-tile-name">Announcements</span>
+            <span class="board-tile-name">Announcements for the Hallway Board</span>
           </span>
           <ul class="board-tile-preview" data-tile-preview><li class="is-empty">Nothing posted</li></ul>
         </button>
@@ -173,20 +173,20 @@
             </button>
           </div>
         </div>
-        <p class="board-cal-note">These show in the third column of the hallway board. A type sets the border and the background.</p>
+        <p class="board-cal-note">These show at the top of the first column of the hallway board. A type sets the border and the background.</p>
         <div id="announcement-list"></div>
       </section>
       <section class="the-board-column the-board-clear" aria-labelledby="available-heading">
         <button type="button" class="board-tile-face" data-tile-open="available">
           <span class="board-tile-head">
             <span class="board-tile-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3" /><path d="M3.6 19.2v-.6a4.4 4.4 0 0 1 4.4-4.4H10" /><path d="M13.2 16.2 15.3 18.3 19.5 13.9" /></svg></span>
-            <span class="board-tile-name">Available Drivers</span>
+            <span class="board-tile-name">Available Drivers (Currently available for make-up work)</span>
           </span>
           <ul class="board-tile-preview" data-tile-preview><li class="is-empty">No one is free</li></ul>
         </button>
         <div class="board-absent-head">
-          <h2 id="available-heading"><span class="board-section-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3" /><path d="M3.6 19.2v-.6a4.4 4.4 0 0 1 4.4-4.4H10" /><path d="M13.2 16.2 15.3 18.3 19.5 13.9" /></svg></span>Available Drivers</h2>
-          <button type="button" class="board-quiet" id="available-settings" aria-label="Available driver settings" title="How the available driver list is built">
+          <h2 id="available-heading"><span class="board-section-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3" /><path d="M3.6 19.2v-.6a4.4 4.4 0 0 1 4.4-4.4H10" /><path d="M13.2 16.2 15.3 18.3 19.5 13.9" /></svg></span>Available Drivers (Currently available for make-up work)</h2>
+          <button type="button" class="board-quiet" id="available-settings" aria-label="Available driver settings" title="Available driver settings">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <circle cx="12" cy="12" r="3" />
               <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.84l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.84-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.56 1.7 1.7 0 0 0-1.84.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.84 1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.56-1.11 1.7 1.7 0 0 0-.34-1.84l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.84.34H9a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.84-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.84V9c.26.6.86 1.02 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1.03z" />
@@ -199,10 +199,17 @@
       <div class="the-board-tools">
         <button type="button" class="board-settings-btn" id="hallway-display-open" data-tile-open="hallway" title="Hallway display settings">
           <span class="board-tile-head">
-            <span class="board-tile-mark" aria-hidden="true">
+            <span class="board-tile-mark board-tile-mark-pair" aria-hidden="true">
               <svg viewBox="0 0 24 24">
-                <circle cx="12" cy="12" r="3" />
-                <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.84l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.84-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.56 1.7 1.7 0 0 0-1.84.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.84 1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.56-1.11 1.7 1.7 0 0 0-.34-1.84l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.84.34H9a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.84-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.84V9c.26.6.86 1.02 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1.03z" />
+                <path d="M4.5 10.2v3.2l2 .5 1.2 4h2.2l-1-3.4" />
+                <path d="M6.5 9.2 18 5.2v13.6l-11.5-4" />
+                <path d="M18.2 8.4a3 3 0 0 1 0 7.2" />
+              </svg>
+              <svg viewBox="0 0 24 24">
+                <circle cx="7.1" cy="8.2" r="2.35" />
+                <path d="M3.1 18.4v-.35a3.4 3.4 0 0 1 3.4-3.4h1.2a3.4 3.4 0 0 1 3.4 3.4v.35" />
+                <circle cx="16.9" cy="8.2" r="2.35" />
+                <path d="M12.9 18.4v-.35a3.4 3.4 0 0 1 3.4-3.4h1.2a3.4 3.4 0 0 1 3.4 3.4v.35" />
               </svg>
             </span>
             <span class="board-tile-name">Hallway Board</span>
@@ -243,14 +250,15 @@
         >
           <span class="board-tile-head">
             <span class="board-tile-mark" aria-hidden="true">
-              <svg viewBox="0 0 24 24">
-                <rect x="2.5" y="6" width="16" height="8.5" rx="1.6" />
-                <path d="M18.5 9.2h1.4c.7 0 1.1.6 1.1 1.3v1.6c0 .7-.4 1.3-1.1 1.3h-1.4" />
-                <rect x="4.4" y="7.7" width="3.2" height="3.1" />
-                <rect x="8.6" y="7.7" width="3.2" height="3.1" />
-                <rect x="12.8" y="7.7" width="3.2" height="3.1" />
-                <circle cx="7.2" cy="16.6" r="1.5" />
-                <circle cx="14.2" cy="16.6" r="1.5" />
+              <svg class="board-bus-art" viewBox="1.6 3.6 20.4 15.2">
+                <path d="M4.6 5.6H8.2V4.5h2.4v1.1h4.8l3 3.8h3v5.4h-3.6v-.65h-4.6v.65H8.8v-.65H4.2v.65H2.6V7.2c0-.88.9-1.6 2-1.6z" />
+                <rect class="board-bus-hole" x="4.5" y="7.25" width="2.65" height="2.95" rx="0.25" />
+                <rect class="board-bus-hole" x="7.85" y="7.25" width="2.65" height="2.95" rx="0.25" />
+                <rect class="board-bus-hole" x="11.2" y="7.25" width="3.15" height="2.95" rx="0.25" />
+                <circle cx="6.5" cy="16.15" r="1.9" />
+                <circle class="board-bus-hole" cx="6.5" cy="16.15" r="0.72" />
+                <circle cx="15.5" cy="16.15" r="1.9" />
+                <circle class="board-bus-hole" cx="15.5" cy="16.15" r="0.72" />
               </svg>
             </span>
             <span class="board-tile-name">Dark Bus Alerts</span>
@@ -268,10 +276,19 @@
         >
           <span class="board-tile-head">
             <span class="board-tile-mark" aria-hidden="true">
-              <svg viewBox="0 0 24 24">
-                <rect x="6" y="3.5" width="12" height="17" rx="1.6" />
-                <path d="M9 3.5h6v2.2H9z" />
-                <path d="M8.5 12.2l2.1 2.1 4.2-4.4" />
+              <svg class="board-bus-art" viewBox="0 0 24 24">
+                <g transform="translate(0 0.6) scale(0.7)">
+                  <path d="M4.6 5.6H8.2V4.5h2.4v1.1h4.8l3 3.8h3v5.4h-3.6v-.65h-4.6v.65H8.8v-.65H4.2v.65H2.6V7.2c0-.88.9-1.6 2-1.6z" />
+                  <rect class="board-bus-hole" x="4.5" y="7.25" width="2.65" height="2.95" rx="0.25" />
+                  <rect class="board-bus-hole" x="7.85" y="7.25" width="2.65" height="2.95" rx="0.25" />
+                  <rect class="board-bus-hole" x="11.2" y="7.25" width="3.15" height="2.95" rx="0.25" />
+                  <circle cx="6.5" cy="16.15" r="1.9" />
+                  <circle class="board-bus-hole" cx="6.5" cy="16.15" r="0.72" />
+                  <circle cx="15.5" cy="16.15" r="1.9" />
+                  <circle class="board-bus-hole" cx="15.5" cy="16.15" r="0.72" />
+                </g>
+                <circle class="board-bus-badge" cx="17.4" cy="16.7" r="4.6" />
+                <path class="board-bus-check" d="M15 16.7 16.9 18.7 20 15" />
               </svg>
             </span>
             <span class="board-tile-name">Student Check Alerts</span>
@@ -450,6 +467,7 @@
           </a>
           <button type="button" class="board-home" data-board-home>Dispatch Dash</button>
           <h2 id="oos-manager-title" tabindex="-1">Out of Service</h2>
+          <p class="board-oos-ways">Two ways to mark Out of Service</p>
           <div class="board-oos-switch" role="tablist" aria-label="Out of Service">
             <button type="button" role="tab" id="oos-view-hooks" data-oos-view="hooks" aria-selected="true" aria-controls="oos-hooks-panel">On the hooks now</button>
             <button type="button" role="tab" id="oos-view-charts" data-oos-view="charts" aria-selected="false" aria-controls="oos-logic-stage" tabindex="-1">Charts</button>
@@ -457,10 +475,15 @@
         </div>
         <button type="button" class="secondary" id="oos-manager-close">Done</button>
       </div>
+      <div id="oos-logic-nav" class="board-logic-nav"></div>
+      <button type="button" class="board-logic-add" id="oos-chart-add">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+        <span id="oos-chart-add-label">Add Out of Service Bus</span>
+      </button>
       <p id="oos-manager-status" class="status" role="status" hidden></p>
       <div class="board-key-board">
         <div class="board-key-column" id="oos-hooks-panel" role="tabpanel" aria-labelledby="oos-view-hooks">
-          <p class="board-key-live" id="oos-rack-live">On the hooks now</p>
+          <p class="board-key-live" id="oos-rack-live">Click a bus number to mark Out of Service</p>
           <div class="board-key-scale">
             <section class="board-key-stage" aria-label="Transportation key rack">
               <h2 id="oos-rack-heading" class="visually-hidden">Key rack</h2>
@@ -510,11 +533,12 @@
       <form id="oos-form">
         <h2 id="oos-dialog-title">Out of Service</h2>
         <div class="board-oos-fields">
-        <p class="board-oos-bus" id="oos-bus-banner">
+        <div class="board-oos-bus" id="oos-bus-banner">
           <span class="board-oos-bus-kicker">Bus</span>
           <span class="board-oos-bus-num" id="oos-bus-num"></span>
+          <input id="oos-bus-entry" class="board-oos-bus-entry" type="text" inputmode="text" autocomplete="off" spellcheck="false" aria-label="Bus number" hidden />
           <span class="board-oos-bus-route" id="oos-bus-route" hidden></span>
-        </p>
+        </div>
         <input id="oos-usual" type="hidden" />
         <p class="board-cal-note">Choose a spare for the whole day, or a different spare for morning, midday, and afternoon. Route buses are listed under Main Fleet.</p>
         <fieldset class="board-oos-portions">
@@ -575,17 +599,23 @@
           <p class="board-cal-note">Yes queues a text to the driver posted on this bus, when that driver has signed up.</p>
         </fieldset>
         <fieldset class="board-oos-email">
-          <legend>Email the driver</legend>
+          <legend>Email the driver(s)</legend>
           <div class="board-oos-email-choice">
-            <label><input name="oos-email" type="radio" value="no" checked /> No</label>
-            <label><input name="oos-email" type="radio" value="yes" /> Yes</label>
+            <label><input name="oos-email" type="radio" value="yes" checked /> Yes</label>
+            <label><input name="oos-email" type="radio" value="no" /> No</label>
           </div>
-          <p class="board-cal-note">Yes opens an Outlook draft to the driver of this bus.</p>
+          <p class="board-cal-note">Yes opens a separate Outlook draft for each driver on this bus.</p>
           <details id="oos-email-template">
             <summary>Edit the email</summary>
-            <label>Subject <input id="oos-email-subject" type="text" autocomplete="off" /></label>
-            <label>Message <textarea id="oos-email-body" rows="8"></textarea></label>
-            <p class="board-cal-note">You can use {{driver_name}}, {{usual_bus}}, {{spare_bus}}, {{spare_plan}}, {{route_name}}, {{date}}, {{covers}}, and {{note}}.</p>
+            <div class="template-preview oos-email-sample">
+              <div id="oos-email-preview" class="oos-email-sample-text"></div>
+              <div class="oos-email-editor">
+                <label>Subject <input id="oos-email-subject" type="text" autocomplete="off" spellcheck="false" /></label>
+                <label>Message <textarea id="oos-email-body" rows="8"></textarea></label>
+                <div id="oos-email-placeholders" class="template-placeholder-editor"></div>
+                <p class="field-hint" id="oos-email-hint"></p>
+              </div>
+            </div>
             <div class="board-oos-email-actions">
               <button type="button" id="oos-email-save">Save the email</button>
               <button type="button" class="secondary" id="oos-email-reset">Use the usual wording</button>
@@ -598,8 +628,17 @@
         </div>
         <p id="oos-form-status" class="status" role="status" hidden></p>
         <div class="board-dialog-actions">
-          <button type="button" class="secondary" id="oos-cancel">Close</button>
-          <button type="submit" id="oos-submit">RECORD</button>
+          <button type="button" class="board-back" id="oos-back">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M19 12H5" />
+              <path d="m11 6-6 6 6 6" />
+            </svg>
+            Back
+          </button>
+          <div class="board-oos-commit">
+            <button type="button" class="secondary" id="oos-cancel">Close</button>
+            <button type="submit" id="oos-submit">Mark Bus __ as out of service starting now</button>
+          </div>
         </div>
       </form>
     </dialog>
@@ -656,7 +695,7 @@
         <h2 id="absent-dialog-title">Add Absent Student</h2>
         <ol class="board-absent-steps">
           <li><button type="button" data-absence-step="find" aria-current="step">1. Student</button></li>
-          <li><button type="button" data-absence-step="route">2. Route</button></li>
+          <li><button type="button" data-absence-step="route">2. Part of Day</button></li>
           <li><button type="button" data-absence-step="finish">3. Finish</button></li>
         </ol>
         <div class="board-absent-step" data-step="find">
@@ -707,45 +746,45 @@
         </div>
         <div class="board-absent-step" data-step="route" hidden>
           <div class="board-portion-routes" id="absent-portions">
-            <p id="absent-route-bus-note" class="board-route-bus-note">Each part of the day needs a bus or a route. Only one is needed. The other fills in when it matches.</p>
+            <p id="absent-route-bus-note" class="board-route-bus-note">Check each part of the day this student will be absent. The route and bus stay as they are.</p>
             <div class="board-portion-row" data-absence-portion="AM">
-              <span class="board-portion-name">AM</span>
-              <label>
-                Bus
-                <input data-absence-field="bus" type="text" inputmode="numeric" autocomplete="off" aria-label="AM bus" aria-describedby="absent-route-bus-note" />
+              <label class="board-portion-check">
+                <input data-absence-field="absent" type="checkbox" aria-describedby="absent-route-bus-note" />
+                <span class="board-portion-name">AM</span>
               </label>
-              <span class="board-route-bus-or">or</span>
-              <label>
-                Route
-                <input data-absence-field="route" type="text" autocomplete="off" aria-label="AM route" aria-describedby="absent-route-bus-note" />
+              <p class="board-portion-assignment" data-absence-assignment>No route on file</p>
+              <input data-absence-field="bus" type="hidden" />
+              <input data-absence-field="route" type="hidden" />
+              <label class="board-portion-note" hidden>
+                Route note
+                <textarea data-absence-field="note" rows="2" placeholder="Optional note for this route" aria-label="AM route note"></textarea>
               </label>
-              <span></span>
             </div>
             <div class="board-portion-row" data-absence-portion="MID">
-              <span class="board-portion-name">MID</span>
-              <label>
-                Bus
-                <input data-absence-field="bus" type="text" inputmode="numeric" autocomplete="off" aria-label="MID bus" aria-describedby="absent-route-bus-note" />
+              <label class="board-portion-check">
+                <input data-absence-field="absent" type="checkbox" aria-describedby="absent-route-bus-note" />
+                <span class="board-portion-name">MID</span>
               </label>
-              <span class="board-route-bus-or">or</span>
-              <label>
-                Route
-                <input data-absence-field="route" type="text" autocomplete="off" aria-label="MID route" aria-describedby="absent-route-bus-note" />
+              <p class="board-portion-assignment" data-absence-assignment>No route on file</p>
+              <input data-absence-field="bus" type="hidden" />
+              <input data-absence-field="route" type="hidden" />
+              <label class="board-portion-note" hidden>
+                Route note
+                <textarea data-absence-field="note" rows="2" placeholder="Optional note for this route" aria-label="MID route note"></textarea>
               </label>
-              <button type="button" class="board-same-am" data-same-as-am>Same as AM</button>
             </div>
             <div class="board-portion-row" data-absence-portion="PM">
-              <span class="board-portion-name">PM</span>
-              <label>
-                Bus
-                <input data-absence-field="bus" type="text" inputmode="numeric" autocomplete="off" aria-label="PM bus" aria-describedby="absent-route-bus-note" />
+              <label class="board-portion-check">
+                <input data-absence-field="absent" type="checkbox" aria-describedby="absent-route-bus-note" />
+                <span class="board-portion-name">PM</span>
               </label>
-              <span class="board-route-bus-or">or</span>
-              <label>
-                Route
-                <input data-absence-field="route" type="text" autocomplete="off" aria-label="PM route" aria-describedby="absent-route-bus-note" />
+              <p class="board-portion-assignment" data-absence-assignment>No route on file</p>
+              <input data-absence-field="bus" type="hidden" />
+              <input data-absence-field="route" type="hidden" />
+              <label class="board-portion-note" hidden>
+                Route note
+                <textarea data-absence-field="note" rows="2" placeholder="Optional note for this route" aria-label="PM route note"></textarea>
               </label>
-              <button type="button" class="board-same-am" data-same-as-am>Same as AM</button>
             </div>
           </div>
           <fieldset class="board-span">
@@ -760,7 +799,7 @@
               <button type="button" id="absent-cal-next" aria-label="Next month">›</button>
             </div>
             <p id="absent-day-count" class="board-cal-note">1 day</p>
-            <p class="board-cal-note">Check AM, MID, or PM on each day. Each one uses that part's bus or route.</p>
+            <p class="board-cal-note">Check AM, MID, or PM on each day. A route note shows in that route's cell on the days you pick.</p>
             <div id="absent-cal" class="board-cal"></div>
           </div>
         </div>
@@ -782,7 +821,7 @@
         <p id="absent-form-status" class="status" role="status" hidden></p>
         <div class="board-dialog-actions board-add-absent-actions">
           <button type="button" class="secondary" id="absent-back" hidden>Back</button>
-          <button type="button" id="absent-next">Next: route</button>
+          <button type="button" id="absent-next">Next: part of day</button>
           <button type="submit" id="absent-submit" class="board-add-absent" hidden><span class="board-add-absent-line">Add <span id="absent-submit-name">____________</span></span><span class="board-add-absent-line">as an absent student</span></button>
           <button type="button" class="secondary" id="absent-cancel">Close</button>
         </div>
@@ -979,7 +1018,7 @@
           <button type="button" class="secondary" id="hallway-display-cancel">Close</button>
         </div>
         <p class="board-hallway-lead">
-          These settings are for the hallway screen. Route lines fill the first column from top to bottom, then the next column, and they stay at the maximum height. A crowded route takes the next row down instead of shrinking. A line gets shorter only after every column is full, and it goes under the minimum only when that is what keeps every route on the screen. Announcements stay in the third column.
+          These settings are for the hallway screen. Choose how many columns, and the size of the route numbers and the words.
         </p>
         <div class="board-hallway-body">
           <section class="board-hallway-open" aria-label="Open the hallway screen">
@@ -1021,27 +1060,15 @@
                 <input id="hallway-columns" type="number" min="1" max="6" step="1" inputmode="numeric" />
               </label>
               <label>
-                Maximum row height, in pixels
-                <input id="hallway-max-row" type="number" min="48" max="280" step="1" inputmode="numeric" />
+                Route numbers
+                <input id="hallway-badge" type="number" min="50" max="100" step="1" inputmode="numeric" aria-describedby="hallway-size-note" />
               </label>
               <label>
-                Minimum row height, in pixels
-                <input id="hallway-min-row" type="number" min="28" max="280" step="1" inputmode="numeric" />
-              </label>
-              <label>
-                Space between rows, in pixels
-                <input id="hallway-gap" type="number" min="0" max="40" step="1" inputmode="numeric" />
-              </label>
-              <label>
-                Route number size, percent of the row
-                <input id="hallway-badge" type="number" min="50" max="100" step="1" inputmode="numeric" />
-              </label>
-              <label>
-                Text size, percent
-                <input id="hallway-text" type="number" min="60" max="160" step="5" inputmode="numeric" />
+                Names and notes
+                <input id="hallway-text" type="number" min="60" max="160" step="5" inputmode="numeric" aria-describedby="hallway-size-note" />
               </label>
             </div>
-            <p class="board-cal-note">A crowded route keeps its type size and takes the row below. It stays in one column. If it is at the bottom, that space stays empty and the route starts the next column. The route number, AM, MID, PM, and bus circles stay one size.</p>
+            <p id="hallway-size-note" class="board-cal-note">Sizes are a percent. Route numbers also set the bus circles. Names and notes cover absences, route notes, and announcements.</p>
             <div class="board-hallway-scan" hidden>
               <label class="board-check">
                 <input id="hallway-scan" type="checkbox" />
@@ -1063,9 +1090,12 @@
     <dialog id="available-settings-dialog" class="board-dialog" aria-labelledby="available-settings-title">
       <form id="available-settings-form">
         <h2 id="available-settings-title">Available drivers</h2>
-        <p>
-          These are the drivers who have make up time before their next route begin time or clock-out time. They are ordered by "most time available" to "least time available".
-        </p>
+        <p>A driver who is done with the route can be used right away. The bus does not have to be back at the yard first.</p>
+        <label>
+          Time for post-trip inspection
+          <input id="available-post-trip" type="number" min="0" max="60" step="1" inputmode="numeric" />
+        </label>
+        <p class="board-cal-note">Minutes. When the next commitment is clock-out, the list shows this post-trip time and the clock-out.</p>
         <div class="board-dialog-actions">
           <button type="button" class="secondary" id="available-settings-cancel">Close</button>
         </div>
@@ -1077,7 +1107,7 @@
         if (document.body.dataset.board !== 'back') return;
         var path = String(location.pathname || '/').replace(/\/+$/, '') || '/';
         var params = new URLSearchParams(location.search);
-        var ids = ['absent', 'notes', 'announcements', 'available', 'hallway', 'oos', 'dark', 'student'];
+        var ids = ['hallway', 'absent', 'oos', 'announcements', 'notes', 'dark', 'student', 'available'];
         var paneIds = ['absent', 'notes', 'announcements', 'available'];
         var selectors = {
           absent: '.the-board-absent',
@@ -1208,6 +1238,6 @@
         reveal();
       })();
     </script>
-    <script type="module" src="./the-board.js?v=board-dash-19"></script>
+    <script type="module" src="./the-board.js?v=board-dash-47"></script>
   </body>
 </html>

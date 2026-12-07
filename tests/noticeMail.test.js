@@ -21,9 +21,12 @@ import {
   noticeLetterEml,
   noticeLetterFilename,
   DEFAULT_OOS_NOTICE_SUBJECT,
+  OOS_NOTICE_FIELDS,
   normalizeOutOfServiceNotice,
+  outOfServiceDriverMails,
   outOfServiceLetterFilename,
   outOfServiceNoticeMail,
+  outOfServiceNoticeValues,
   MAILTO_SAFE_LIMIT,
   noticeCalendarFilename,
   noticeFromChange,
@@ -97,6 +100,41 @@ test('an out-of-service email names the driver, the bus, and the spare', () => {
   assert.equal(custom.body, 'Bus 86 only.\n');
   assert.equal(normalizeOutOfServiceNotice({ subject: '  ', body: '' }).subject, DEFAULT_OOS_NOTICE_SUBJECT);
   assert.equal(outOfServiceLetterFilename('11'), 'Bus11-out-of-service.eml');
+  assert.equal(outOfServiceLetterFilename('11', 'Morgan Ellis'), 'Bus11-MorganEllis-out-of-service.eml');
+  const letters = outOfServiceDriverMails(
+    [
+      { driverName: 'Morgan Ellis', email: 'morgan.ellis@example.com', route: '1' },
+      { driverName: 'Noah Ellis', email: 'noah.ellis@example.com', route: '4' },
+      { driverName: 'No Mail', email: '', route: '3' },
+    ],
+    { usualBus: '44', spareBus: '9', asOf: '2026-12-06', note: 'In the shop' }
+  );
+  assert.equal(letters.length, 2);
+  assert.equal(letters[0].to, 'morgan.ellis@example.com');
+  assert.match(letters[0].subject, /Morgan Ellis/);
+  assert.match(letters[0].body, /route 1/);
+  assert.equal(letters[1].to, 'noah.ellis@example.com');
+  assert.match(letters[1].subject, /Noah Ellis/);
+  assert.match(letters[1].body, /route 4/);
+  assert.equal(letters[0].body.includes('Noah Ellis'), false);
+  const values = outOfServiceNoticeValues({
+    driverName: 'Loriena Example',
+    usualBus: '86',
+    spareBus: '9',
+    routeName: '4',
+    covers: 3,
+    note: 'In the shop',
+    asOf: '2026-11-20',
+  });
+  assert.deepEqual(
+    OOS_NOTICE_FIELDS.map((field) => field.key),
+    Object.keys(values)
+  );
+  for (const field of OOS_NOTICE_FIELDS) {
+    assert.equal(typeof field.detail, 'string');
+    assert.ok(field.detail.length > 8);
+    assert.ok(String(values[field.key] || '').length > 0);
+  }
   const mixed = outOfServiceNoticeMail({
     driverName: 'Loriena Example',
     usualBus: '11',

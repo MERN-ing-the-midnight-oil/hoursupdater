@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Dark Bus · Dispatch Dash</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body class="has-pager">
+    <header class="top">
+      <a class="mark" href="./index.html">Dispatch Dash</a>
+      <p class="top-note">A tour for the office</p>
+    </header>
+
+    <main>
+      <p class="stop">7 of 8</p>
+      <h1>Dark Bus</h1>
+      <p class="point">
+        If a route is dark when it should be rolling, you hear about it. The watch stays on the
+        route, so a spare is watched the same way the usual bus would be.
+      </p>
+      <figure>
+        <img
+          src="./shots/dark-bus.png"
+          alt="Dark Bus Alerts on the morning tab. Green pills have powered on. Route 1, Morgan Ellis, bus 36, and Route 16, Ben Cho, bus 31, still say Checking Power On. Settings on the right set the wait after clock-in."
+        />
+        <figcaption>
+          Morning alerts. Route 1 is checking power on bus 36, the spare, because 41 is out of
+          service. The green routes have already powered on.
+        </figcaption>
+      </figure>
+      <p>
+        This uses the same Wayfinder out-of-service sync. After a route’s clock-in, Dispatch Dash
+        waits the number of minutes you set, then looks for Power On. Five minutes is the wait in
+        this picture. If the route is still dark, that pill alerts.
+      </p>
+      <p>
+        Look at route 1. The usual bus is 41, and 41 is out, so the route is on spare 36. The
+        alert is about route 1, the route that has work to do. A bus sitting in the shop does not
+        hide the route that is still supposed to leave. Route 16 is the same story: bus 60 is
+        out, and bus 31 is the spare being watched.
+      </p>
+      <p>
+        Each route flashes and beeps on its own. Click that route’s pill to quiet it. The others
+        keep going until they power on, or until you click them too. You can keep this page open
+        while a route is alarming, and you can choose whether the buttons flash, the tile flashes,
+        or the whole screen flashes. Flashing is silent unless you also turn the alarm on.
+      </p>
+    </main>
+
+    <nav class="pager" aria-label="Tour pages">
+      <a class="pager-back" href="./settings.html">Back</a>
+      <a class="pager-home" href="./index.html">Home</a>
+      <a class="pager-next" href="./check.html">Forward</a>
+    </nav>
+
+  </body>
+</html>

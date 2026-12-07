@@ -50,7 +50,6 @@ import {
   STORAGE_KEY,
   beginSessionRouteTracking,
 } from './store.js';
-import { startDriverHabits } from './driverHabitsPage.js';
 import { createId } from '../../src/logic/createId.js';
 import { computeDeltaMinutes } from '../../src/logic/timeUtils.js';
 import {
@@ -120,6 +119,11 @@ import {
   normalizePayStatusByRun,
 } from '../src/driverPay.js';
 import { normalizeContractHoursMethodRanges, snapContractTimeRange } from '../../src/logic/timeUtils.js';
+import {
+  appendFilledTemplate,
+  paintTemplateFieldBackdrop,
+  wireTemplateHighlightField,
+} from './templateFields.js';
 
 bindCalculatorStore({
   deleteProfile,
@@ -293,12 +297,10 @@ const adminReminderTab = document.querySelector('#admin-reminder-tab');
 const driverNoticeTab = document.querySelector('#driver-notice-tab');
 const contractNoticeTab = document.querySelector('#contract-notice-tab');
 const biddingTab = document.querySelector('#bidding-tab');
-const driverHabitsTab = document.querySelector('#driver-habits-tab');
 const adminReminderView = document.querySelector('#admin-reminder-view');
 const driverNoticeView = document.querySelector('#driver-notice-view');
 const contractNoticeView = document.querySelector('#contract-notice-view');
 const biddingView = document.querySelector('#bidding-view');
-const driverHabitsView = document.querySelector('#driver-habits-view');
 const eomBiddingMonth = document.querySelector('#eom-bidding-month');
 const eomBiddingMonthHint = document.querySelector('#eom-bidding-month-hint');
 const eomBiddingSeasonNote = document.querySelector('#eom-bidding-season-note');
@@ -339,15 +341,13 @@ function savedRouteSheet() {
   return getCurrentProfile()?.id || '';
 }
 let activeSheet =
-  officeSheetParam === 'driver-habits'
-    ? 'driver-habits'
-    : officeSheetParam === 'contract-time-changes' || officeSheetParam === 'contract-notice'
-      ? 'contract-notice'
-      : driversApp === 'clocking'
-        ? 'clocking'
-        : driversApp === 'payroll'
-          ? 'payroll'
-          : savedRouteSheet() || 'all';
+  officeSheetParam === 'contract-time-changes' || officeSheetParam === 'contract-notice'
+    ? 'contract-notice'
+    : driversApp === 'clocking'
+      ? 'clocking'
+      : driversApp === 'payroll'
+        ? 'payroll'
+        : savedRouteSheet() || 'all';
 let viewingDriver = '';
 let sheetBeforeOffice = savedRouteSheet() || 'all';
 let pendingAcceptDeepLink = String(officeAcceptParam || '').trim();
@@ -371,7 +371,6 @@ function showingRouteButtons(sheet = activeSheet) {
     'driver-notice',
     'contract-notice',
     'bidding',
-    'driver-habits',
     'route',
   ].includes(sheet);
 }
@@ -464,7 +463,6 @@ function markSectionChrome() {
   const onDriverNotice = activeSheet === 'driver-notice' && !addingPerson;
   const onContractNotice = activeSheet === 'contract-notice' && !addingPerson;
   const onBidding = activeSheet === 'bidding' && !addingPerson;
-  const onDriverHabits = activeSheet === 'driver-habits' && !addingPerson;
   const onAllRoutes = activeSheet === 'all' && !addingPerson;
   const onDriverHistory = activeSheet === 'driver-history' && !addingPerson;
   const onDriverRouteInfo = onDrivers || onAllRoutes || onDriverHistory;
@@ -509,8 +507,6 @@ function markSectionChrome() {
   contractNoticeTab?.setAttribute('aria-selected', onContractNotice ? 'true' : 'false');
   biddingTab?.classList.toggle('is-active', onBidding);
   biddingTab?.setAttribute('aria-selected', onBidding ? 'true' : 'false');
-  driverHabitsTab?.classList.toggle('is-active', onDriverHabits);
-  driverHabitsTab?.setAttribute('aria-selected', onDriverHabits ? 'true' : 'false');
 }
 
 function renderRouteTabs() {
@@ -540,7 +536,6 @@ function renderRouteTabs() {
   const onDriverNotice = activeSheet === 'driver-notice' && !addingPerson;
   const onContractNotice = activeSheet === 'contract-notice' && !addingPerson;
   const onBidding = activeSheet === 'bidding' && !addingPerson;
-  const onDriverHabits = activeSheet === 'driver-habits' && !addingPerson;
   const onRoute =
     !addingPerson &&
     !onDrivers &&
@@ -551,8 +546,7 @@ function renderRouteTabs() {
     !onAdminReminder &&
     !onDriverNotice &&
     !onContractNotice &&
-    !onBidding &&
-    !onDriverHabits;
+    !onBidding;
   const currentId = onRoute ? getCurrentProfile()?.id : null;
   const routes = [...peopleList()].sort((a, b) => compareRouteNumbers(a.name, b.name));
   routeTabs.innerHTML = '';
@@ -605,7 +599,6 @@ function chooseRoute(id) {
     activeSheet !== 'driver-notice' &&
     activeSheet !== 'contract-notice' &&
     activeSheet !== 'bidding' &&
-    activeSheet !== 'driver-habits' &&
     current?.id === id
   ) {
     return;
@@ -1147,10 +1140,6 @@ function showDashboardApp() {
     showBidding();
     return;
   }
-  if (back === 'driver-habits') {
-    showDriverHabits();
-    return;
-  }
   if (
     back &&
     back !== 'payroll' &&
@@ -1212,13 +1201,6 @@ function showBidding() {
   activeSheet = 'bidding';
   loadAll();
   renderEomBidding();
-}
-
-function showDriverHabits() {
-  addingPerson = false;
-  viewingDriver = '';
-  activeSheet = 'driver-habits';
-  loadAll();
 }
 
 function showDriverRouteInfo() {
@@ -1288,7 +1270,6 @@ adminReminderTab?.addEventListener('click', showAdminReminder);
 driverNoticeTab?.addEventListener('click', showDriverNotice);
 contractNoticeTab?.addEventListener('click', showContractNotice);
 biddingTab?.addEventListener('click', showBidding);
-driverHabitsTab?.addEventListener('click', showDriverHabits);
 eomBiddingMonth?.addEventListener('change', () => {
   renderEomBidding({ preserveMonth: true });
 });
@@ -2078,7 +2059,6 @@ function beginAddRoute() {
   if (driverNoticeView) driverNoticeView.hidden = true;
   if (contractNoticeView) contractNoticeView.hidden = true;
   if (biddingView) biddingView.hidden = true;
-  if (driverHabitsView) driverHabitsView.hidden = true;
   if (routeTabs) routeTabs.hidden = false;
   showSetup(true);
   renderRouteTabs();
@@ -4482,100 +4462,6 @@ function renderContractNoticeEditors(templates) {
   }
 }
 
-const TEMPLATE_TOKEN_RE = /\{\{\s*([a-z_]+)\s*\}\}/g;
-
-function escapeTemplateHtml(text) {
-  return String(text ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
-}
-
-function templateFillClass(key) {
-  return `template-fill template-fill-${key}`;
-}
-
-function appendFilledTemplate(parent, template, values) {
-  const source = String(template ?? '');
-  let last = 0;
-  TEMPLATE_TOKEN_RE.lastIndex = 0;
-  let match;
-  while ((match = TEMPLATE_TOKEN_RE.exec(source))) {
-    if (match.index > last) parent.append(source.slice(last, match.index));
-    const key = match[1];
-    const token = `{{${key}}}`;
-    const known = Object.prototype.hasOwnProperty.call(values, key);
-    if (!known) {
-      parent.append(match[0]);
-      last = match.index + match[0].length;
-      continue;
-    }
-    const text = String(values[key] ?? '');
-    const mark = document.createElement('mark');
-    mark.className = templateFillClass(key);
-    mark.dataset.key = key;
-    mark.dataset.token = token;
-    mark.title = token;
-    mark.setAttribute('aria-label', text ? `${token}: ${text}` : `${token} (empty)`);
-    mark.textContent = text;
-    parent.append(mark);
-    last = match.index + match[0].length;
-  }
-  if (last < source.length) parent.append(source.slice(last));
-}
-
-function templateSourceHighlightHtml(template) {
-  const source = String(template ?? '');
-  let html = '';
-  let last = 0;
-  TEMPLATE_TOKEN_RE.lastIndex = 0;
-  let match;
-  while ((match = TEMPLATE_TOKEN_RE.exec(source))) {
-    if (match.index > last) html += escapeTemplateHtml(source.slice(last, match.index));
-    const key = match[1];
-    const token = match[0];
-    html += `<mark class="${templateFillClass(key)}" data-key="${escapeTemplateHtml(
-      key
-    )}" data-token="{{${escapeTemplateHtml(key)}}}">${escapeTemplateHtml(token)}</mark>`;
-    last = match.index + match[0].length;
-  }
-  if (last < source.length) html += escapeTemplateHtml(source.slice(last));
-  return html;
-}
-
-function paintTemplateFieldBackdrop(control) {
-  const backdrop = control?.parentElement?.querySelector('.template-field-backdrop');
-  if (!backdrop) return;
-  backdrop.innerHTML = templateSourceHighlightHtml(control.value);
-  backdrop.scrollTop = control.scrollTop;
-  backdrop.scrollLeft = control.scrollLeft;
-}
-
-function wireTemplateHighlightField(control) {
-  if (!control || control.dataset.templateHighlight === 'yes') return control;
-  const shell = document.createElement('div');
-  shell.className = `template-field-shell ${
-    control.tagName === 'TEXTAREA' ? 'is-multiline' : 'is-single'
-  }`;
-  const backdrop = document.createElement('pre');
-  backdrop.className = 'template-field-backdrop';
-  backdrop.setAttribute('aria-hidden', 'true');
-  control.parentNode?.insertBefore(shell, control);
-  shell.append(backdrop, control);
-  control.dataset.templateHighlight = 'yes';
-  const sync = () => paintTemplateFieldBackdrop(control);
-  control.addEventListener('input', sync);
-  control.addEventListener('scroll', () => {
-    backdrop.scrollTop = control.scrollTop;
-    backdrop.scrollLeft = control.scrollLeft;
-  });
-  if (typeof ResizeObserver !== 'undefined') {
-    new ResizeObserver(sync).observe(control);
-  }
-  sync();
-  return control;
-}
-
 function contractNoticeSamplePeople(kindId) {
   const samples = {
     bid: {
@@ -5917,14 +5803,12 @@ function renderApp() {
   const onDriverNotice = activeSheet === 'driver-notice' && !addingPerson;
   const onContractNotice = activeSheet === 'contract-notice' && !addingPerson;
   const onBidding = activeSheet === 'bidding' && !addingPerson;
-  const onDriverHabits = activeSheet === 'driver-habits' && !addingPerson;
   const payrollWindow = driversWindow && driversApp === 'payroll';
   document.body.classList.toggle('is-payroll-app', onPayroll || (payrollWindow && onDriverHistory));
   document.body.classList.toggle('is-clocking-app', onClocking || onClockSettings || onPaperBackup);
   document.body.classList.toggle('is-genie-app', onTimecardGenie);
   document.body.classList.toggle('is-daily-app', onDaily || onWeekly);
   document.body.classList.toggle('is-roster-app', onRoster);
-  document.body.classList.toggle('is-habit-sheet', onDriverHabits);
   document.body.classList.toggle('is-paper-backup', onPaperBackup);
   document.body.classList.toggle('is-tracker-settings', onSettings);
   const themeColor = onWeekly
@@ -5958,7 +5842,6 @@ function renderApp() {
   if (driverNoticeView) driverNoticeView.hidden = !onDriverNotice;
   if (contractNoticeView) contractNoticeView.hidden = !onContractNotice;
   if (biddingView) biddingView.hidden = !onBidding;
-  if (driverHabitsView) driverHabitsView.hidden = !onDriverHabits;
   paintNoticeTabFlags();
   if (onDriverNotice) renderDriverNoticeQueue();
   if (onContractNotice) {
@@ -6066,16 +5949,6 @@ function renderApp() {
       return;
     }
     document.title = openDriver ? `${openDriver} · ${appName} · ${APP_TITLE}` : `${appName} · ${APP_TITLE}`;
-    return;
-  }
-  if (onDriverHabits) {
-    driversView.hidden = true;
-    allRoutesView.hidden = true;
-    driverHistoryView.hidden = true;
-    setupView.hidden = true;
-    appView.hidden = true;
-    startDriverHabits();
-    document.title = `Driver Habits · ${APP_TITLE}`;
     return;
   }
   if (onAdminReminder || onDriverNotice || onContractNotice || onBidding) {

@@ -149,6 +149,12 @@ export const DEFAULT_STUDENT_CHECK_ALERT = Object.freeze({
   cover: true,
 });
 
+// Makeup time ends this many minutes before clock-out, so the bus can be
+// back in the yard for the post-trip inspection.
+export const DEFAULT_AVAILABLE_DRIVERS = Object.freeze({
+  postTripMinutes: 5,
+});
+
 function clockText(minutes) {
   const hour = Math.floor(minutes / 60);
   const minute = minutes % 60;
@@ -197,6 +203,14 @@ export function normalizeStudentCheckAlert(saved) {
     flash: saved?.flash == null ? DEFAULT_STUDENT_CHECK_ALERT.flash : normalizeFlashLevel(saved.flash),
     cover: saved?.cover == null ? DEFAULT_STUDENT_CHECK_ALERT.cover : Boolean(saved.cover),
   };
+}
+
+export function normalizeAvailableDrivers(saved) {
+  const minutes = Number(saved?.postTripMinutes);
+  const postTripMinutes = Number.isFinite(minutes)
+    ? Math.min(60, Math.max(0, Math.round(minutes)))
+    : DEFAULT_AVAILABLE_DRIVERS.postTripMinutes;
+  return { postTripMinutes };
 }
 
 const DARK_BUS_RUNS = ['AM', 'MID', 'PM'];
@@ -1304,11 +1318,17 @@ function plainZone(value) {
 }
 
 // The next commitment is a later route's begin time, or this piece's clock-out.
+// A clock-out that needs a post-trip names both times: the inspection, then the punch.
 // A morning label on an afternoon begin is left off, so 2:00 PM is not called AM.
-function availableCommitment(kind, at, run) {
+function availableCommitment(kind, at, run, clockOut) {
   if (at == null) return '';
   const clock = formatBoardClock(at);
-  if (kind !== 'begin') return `Clock-out ${clock}`;
+  if (kind !== 'begin') {
+    if (clockOut != null && clockOut !== at) {
+      return `${clock} post-trip and ${formatBoardClock(clockOut)} clock-out`;
+    }
+    return `Clock-out ${clock}`;
+  }
   const piece = clean(run).toUpperCase();
   const name = piece === 'MID' ? 'Midday' : piece === 'AM' || piece === 'PM' ? piece : '';
   const contradicts = (name === 'AM' && at >= 12 * 60) || (name === 'PM' && at < 12 * 60);
@@ -1375,13 +1395,23 @@ function samePortion(a, b) {
   return Boolean(piece) && piece === clean(b?.run).toUpperCase();
 }
 
+function inspectionMinutes(value) {
+  const minutes = Number(value);
+  if (!Number.isFinite(minutes)) return 0;
+  return Math.min(60, Math.max(0, Math.round(minutes)));
+}
+
 // Drivers with make up time before clock-out.
-// During a route, that time starts once the last school is done and ends at
-// clock-out. Another piece of this same run that begins sooner ends it then.
+// During a route, that time starts once the last school is done. The bus can
+// be used there and does not have to reach the yard first.
+// When the next commitment is clock-out, the free time ends at the post-trip
+// and the commitment names that time beside the real clock-out.
+// Another piece of this same run that begins sooner ends it then, and the
+// inspection does not move that begin time.
 // A clocked-out run is not available. The gap until a later morning, midday,
 // or afternoon begin does not count.
 // A route that has not started yet is not listed. The most time is first.
-export function availableDrivers(runs, nowMinutes, zones = [], schoolKeys = []) {
+export function availableDrivers(runs, nowMinutes, zones = [], schoolKeys = [], postTripMinutes) {
   const zoneByBus = zonesByBus(zones);
   const schools = new Set((schoolKeys || []).map((key) => String(key || '').toLowerCase()));
   const byRoute = new Map();
@@ -1411,6 +1441,7 @@ export function availableDrivers(runs, nowMinutes, zones = [], schoolKeys = []) 
     let until = null;
     let kind = '';
     let commitmentRun = null;
+    let clockOutAt = null;
     if (active) {
       const clockOut = minutesOf(active.clockOut);
       const zone = zoneByBus.get(busKey(active?.bus));
@@ -1435,6 +1466,10 @@ export function availableDrivers(runs, nowMinutes, zones = [], schoolKeys = []) 
       source = finished;
       located = finished;
     }
+    if (kind === 'clock-out' && until != null) {
+      clockOutAt = until;
+      until -= inspectionMinutes(postTripMinutes);
+    }
     if (!source || until == null || until <= nowMinutes) continue;
     const minutes = until - nowMinutes;
     const zone = zoneByBus.get(busKey(located?.bus)) || '';
@@ -1445,7 +1480,7 @@ export function availableDrivers(runs, nowMinutes, zones = [], schoolKeys = []) 
       location: plainZone(zone),
       minutes,
       timeAvailable: formatAvailableDuration(minutes),
-      commitment: availableCommitment(kind, until, commitmentRun?.run),
+      commitment: availableCommitment(kind, until, commitmentRun?.run, clockOutAt),
       until,
     });
   }
@@ -1632,11 +1667,11 @@ function sameAbsencePerson(item, name, route, kind) {
   );
 }
 
-export function postAbsenceDays(absences, { name, route, dates, when, days, kind, addedAt, now }) {
+export function postAbsenceDays(absences, { name, route, dates, when, days, kind, addedAt, now, portionNotes }) {
   const plan = absenceDayPlan(dates, when, days);
   if (!plan.length) throw new Error('Choose at least one day.');
   return plan.reduce(
-    (list, item) => postAbsence(list, { name, route, date: item.date, when: item.when, kind, addedAt, now }),
+    (list, item) => postAbsence(list, { name, route, date: item.date, when: item.when, kind, addedAt, now, portionNotes }),
     absences || []
   );
 }
@@ -1752,6 +1787,8 @@ export function carryAbsenceNotices(previous, next) {
     else delete carried.radioAt;
     if (old.contactedAt) carried.contactedAt = old.contactedAt;
     else delete carried.contactedAt;
+    if (absenceAttempts(old)) carried.attempts = absenceAttempts(old);
+    else delete carried.attempts;
     if (Array.isArray(old.stopsMet) && old.stopsMet.length) carried.stopsMet = [...old.stopsMet];
     else delete carried.stopsMet;
     return carried;
@@ -1783,6 +1820,22 @@ export function setDriverContacted(absences, id, checked, at = new Date()) {
       delete next.radioAt;
       delete next.toldAt;
     }
+    return next;
+  });
+}
+
+export function absenceAttempts(item) {
+  const count = Math.floor(Number(item?.attempts) || 0);
+  return count > 0 ? count : 0;
+}
+
+export function setAbsenceAttempts(absences, id, attempts) {
+  const count = Math.max(0, Math.floor(Number(attempts) || 0));
+  return (absences || []).map((item) => {
+    if (item?.id !== id || absenceKind(item?.kind) === 'note') return item;
+    const next = { ...item };
+    if (count) next.attempts = count;
+    else delete next.attempts;
     return next;
   });
 }
@@ -1912,7 +1965,17 @@ export function shouldMarkAbsenceStop(state, speed) {
   return Boolean(state?.mark && busIsStopped(speed));
 }
 
-export function postAbsence(absences, { name, route, date, when, kind, until, addedAt, now = new Date() }) {
+function portionNoteRecord(source, when) {
+  if (!source || typeof source !== 'object' || Array.isArray(source)) return null;
+  const kept = {};
+  for (const part of absencePortions(when)) {
+    const text = clean(source[part]);
+    if (text) kept[part] = text;
+  }
+  return Object.keys(kept).length ? kept : null;
+}
+
+export function postAbsence(absences, { name, route, date, when, kind, until, addedAt, now = new Date(), portionNotes }) {
   const student = normalizeStudentName(name);
   const routeName = clean(route);
   const day = clean(date);
@@ -1945,7 +2008,12 @@ export function postAbsence(absences, { name, route, date, when, kind, until, ad
     if (existing?.toldAt) record.toldAt = existing.toldAt;
     if (existing?.radioAt) record.radioAt = existing.radioAt;
     if (existing?.contactedAt) record.contactedAt = existing.contactedAt;
+    if (absenceAttempts(existing)) record.attempts = absenceAttempts(existing);
     if (Array.isArray(existing?.stopsMet) && existing.stopsMet.length) record.stopsMet = [...existing.stopsMet];
+    const written = portionNotes !== undefined
+      ? portionNoteRecord(portionNotes, portion)
+      : portionNoteRecord(existing?.portionNotes, portion);
+    if (written) record.portionNotes = written;
   }
   next.push(record);
   return next;
@@ -2165,7 +2233,7 @@ export function hallwayExamples(date) {
     ['Priya Shah', '7', 'PM'],
     ['Caleb Ortiz', '8', 'AM'],
     ['June Park', '9', 'PM'],
-    ['Maya Chen', '10', 'AM'],
+    ['Maya Chen', '10', 'ALL'],
     ['Jonah Hale', '12', 'PM'],
     ['Miles Grant', '13', 'AM'],
     ['Aisha Rahman', '14', 'PM'],
@@ -2190,6 +2258,306 @@ export function hallwayExamples(date) {
     spareBus: '38',
   });
   return { absences, outOfService };
+}
+
+// A full Dispatch Dash filled with made-up people. Nothing in this picture is a
+// Routefinder account, a substitution, or a student on the real routes.
+export function sampleBoardPreview(date = new Date()) {
+  const now = minutesNow(date);
+  const day = boardDate(date);
+  const picture = hallwayExamples(day);
+  let absences = postRouteNote(picture.absences, {
+    name: 'Meet the substitute at the south doors.',
+    route: '6',
+    when: 'PM',
+    span: 'today',
+    start: day,
+  });
+  absences = postRouteNote(absences, {
+    name: 'Wheelchair lift is slow. Allow extra time.',
+    route: '9',
+    when: 'AM',
+    span: 'indefinitely',
+    start: day,
+  });
+  const dayOn = (offset) => {
+    const [year, month, date] = day.split('-').map(Number);
+    return boardDate(new Date(year, month - 1, date + offset));
+  };
+  const period = (from, to = from) => [{ start: dayOn(from), end: dayOn(to) }];
+  const example = (list, entry) => addOutOfService(list, { ...entry, note: `Example: ${entry.note}` });
+  // A week of outs around today: earlier days, this morning, later today, and the days ahead.
+  let outOfService = example([], {
+    usualBus: '3',
+    spareBus: '26',
+    periods: period(-3, 3),
+    note: 'out all week',
+  });
+  outOfService = example(outOfService, {
+    route: '2',
+    usualBus: '2',
+    spareBus: '27',
+    periods: period(-3),
+    note: 'earlier this week',
+  });
+  outOfService = example(outOfService, {
+    usualBus: '7',
+    spareBus: '35',
+    run: 'PM',
+    periods: period(-2),
+    note: 'afternoon two days ago',
+  });
+  outOfService = example(outOfService, {
+    route: '9',
+    usualBus: '9',
+    spares: { AM: '34', MID: '28', PM: '30' },
+    periods: period(-2),
+    note: 'a different spare each part of the day',
+  });
+  outOfService = example(outOfService, {
+    route: '5',
+    usualBus: '5',
+    spareBus: '37',
+    periods: period(-1),
+    note: 'flat tire yesterday',
+  });
+  outOfService = example(outOfService, {
+    route: '4',
+    usualBus: '8',
+    spareBus: '39',
+    run: 'AM',
+    periods: period(-1),
+    note: 'yesterday morning',
+  });
+  outOfService = example(outOfService, {
+    route: '3',
+    usualBus: '12',
+    spareBus: '29',
+    periods: period(-1, 1),
+    note: 'brake light is out',
+  });
+  outOfService = example(outOfService, {
+    route: '15',
+    usualBus: '47',
+    spareBus: '38',
+    periods: period(0),
+    note: 'in the shop today',
+  });
+  outOfService = example(outOfService, {
+    route: '1',
+    usualBus: '41',
+    spareBus: '36',
+    run: 'AM',
+    periods: period(0),
+    note: 'morning only',
+  });
+  outOfService = example(outOfService, {
+    usualBus: '25',
+    spareBus: '33',
+    run: 'MID',
+    periods: period(0),
+    note: 'midday only',
+  });
+  outOfService = example(outOfService, {
+    usualBus: '22',
+    spareBus: '40',
+    run: 'PM',
+    periods: period(0),
+    note: 'afternoon only',
+  });
+  outOfService = example(outOfService, {
+    route: '16',
+    usualBus: '60',
+    spares: { AM: '31', MID: '60', PM: '32' },
+    periods: period(0),
+    note: 'morning and afternoon use different spares',
+  });
+  outOfService = example(outOfService, {
+    usualBus: '19',
+    spares: { AM: '', MID: '', PM: '' },
+    periods: period(0),
+    note: 'no spare assigned',
+  });
+  outOfService = example(outOfService, {
+    route: '14',
+    usualBus: '14',
+    spareBus: '42',
+    periods: period(1),
+    note: 'goes out tomorrow',
+  });
+  outOfService = example(outOfService, {
+    route: '17',
+    usualBus: '17',
+    spareBus: '44',
+    run: 'AM',
+    periods: period(1),
+    note: 'tomorrow morning',
+  });
+  outOfService = example(outOfService, {
+    route: '18',
+    usualBus: '18',
+    spareBus: '46',
+    run: 'MID',
+    periods: period(2),
+    note: 'midday in two days',
+  });
+  outOfService = example(outOfService, {
+    usualBus: '21',
+    spareBus: '48',
+    run: 'PM',
+    periods: period(2),
+    note: 'afternoon in two days',
+  });
+  outOfService = example(outOfService, {
+    route: '6',
+    usualBus: '6',
+    spareBus: '50',
+    periods: period(3),
+    note: 'later this week',
+  });
+  const run = (route, bus, driver, piece, clockIn, clockOut, extra = {}) => ({
+    route,
+    bus,
+    driver,
+    run: piece,
+    clockIn,
+    clockOut,
+    note: extra.note || 'LOW, SHS/BHS, LOW',
+    poweredOnAt: extra.poweredOnAt ?? '',
+    stops: extra.stops || [],
+  });
+  const amStop = [{ school: 'LOW', depart: '7:40' }];
+  const pmStop = [{ school: 'BHS', depart: '15:05' }];
+  const roster = [
+    ['1', '41', 'Morgan Ellis', 'AM'],
+    ['2', '42', 'Riley Chen', 'PM'],
+    ['4', '44', 'Parker Diaz', 'AM'],
+    ['5', '45', 'Nora Blake', 'PM'],
+    ['6', '46', 'Theo Ward', 'AM'],
+    ['7', '48', 'Priya Shah', 'PM'],
+    ['8', '49', 'Casey Nguyen', 'AM'],
+    ['9', '50', 'June Park', 'PM'],
+    ['10', '51', 'Maya Chen', 'AM'],
+    ['11', '52', 'Jonah Hale', 'AM'],
+    ['13', '53', 'Miles Grant', 'AM'],
+    ['14', '54', 'Aisha Rahman', 'PM'],
+    ['16', '60', 'Ben Cho', 'AM'],
+    ['17', '61', 'Clara Voss', 'PM'],
+    ['18', '62', 'Diego Alvarez', 'AM'],
+  ];
+  const runs = roster.map(([route, bus, driver, piece]) =>
+    run(
+      route,
+      bus,
+      driver,
+      piece,
+      piece === 'AM' ? 6 * 60 + 20 : 14 * 60 + 10,
+      piece === 'AM' ? 8 * 60 + 50 : 16 * 60 + 20,
+      {
+        poweredOnAt: piece === 'AM' && route !== '4' ? 6 * 60 + 24 : '',
+        stops: piece === 'AM' ? amStop : pmStop,
+      }
+    )
+  );
+  runs.push(
+    run('4', '44', 'Noah Ellis', 'PM', 14 * 60 + 10, 16 * 60 + 20, {
+      stops: pmStop,
+    })
+  );
+  runs.push(
+    run('3', '12', 'Samir Patel', 'AM', 6 * 60 + 25, 8 * 60 + 55, {
+      poweredOnAt: 6 * 60 + 28,
+      stops: amStop,
+    })
+  );
+  runs.push(
+    run('15', '47', 'Hannah Brooks', 'AM', 6 * 60 + 30, 9 * 60, {
+      stops: amStop,
+    })
+  );
+  runs.push(
+    run('21', '55', 'Avery Cole', 'MID', now - 40, now + 70, {
+      note: 'MD SHS',
+    })
+  );
+  runs.push(
+    run('22', '56', 'Robin Hale', 'MID', now - 35, now + 80, {
+      note: 'MD SHS',
+      poweredOnAt: now - 30,
+    })
+  );
+  runs.push(
+    run('23', '57', 'Jules Park', 'MID', now - 2, now + 90, {
+      note: 'MD KMS',
+    })
+  );
+  runs.push(
+    run('24', '58', 'Quinn Brooks', 'MID', now - 55, now + 40, {
+      note: 'MD BHS',
+      poweredOnAt: now - 50,
+    })
+  );
+  const announcementTypes = defaultAnnouncementTypes();
+  const typeId = (name) => announcementTypes.find((item) => item.name === name)?.id || '';
+  const postedAt = (seconds) => new Date(date.getTime() + seconds * 1000);
+  let announcements = postAnnouncement(
+    [],
+    { text: 'Accident on I-5 North.', typeId: typeId('Traffic') },
+    postedAt(0)
+  );
+  announcements = postAnnouncement(
+    announcements,
+    { text: 'The gate code has changed to 7111.', typeId: typeId('Yard') },
+    postedAt(1)
+  );
+  announcements = postAnnouncement(
+    announcements,
+    { text: 'Clock in 10 minutes early for icy windows.', typeId: typeId('Weather') },
+    postedAt(2)
+  );
+  const visit = (route, piece, bus) => yardDepartureKey({ route, run: piece, bus });
+  const owed = visit('21', 'MID', '55');
+  const checked = visit('24', 'MID', '58');
+  return {
+    absences,
+    runs,
+    outOfService,
+    announcements,
+    announcementTypes,
+    darkAlert: {
+      graceMinutes: 5,
+      sound: false,
+      flash: 'buttons',
+      cover: true,
+      midAt: '09:30',
+      pmAt: '13:00',
+      earlyMidAt: '',
+      earlyPmAt: '11:00',
+      activityLog: false,
+    },
+    studentAlert: {
+      graceMinutes: 10,
+      sound: false,
+      flash: 'buttons',
+      cover: true,
+    },
+    schoolVisitKeys: [owed, checked],
+    studentVisitKeys: [owed, checked],
+    studentDepartureKeys: [owed, checked],
+    studentReturns: [
+      { key: owed, at: now - 30, firm: true },
+      { key: checked, at: now - 20, firm: true },
+    ],
+    zones: [
+      { fleet: '55', zone: 'Transportation', speed: 0 },
+      { fleet: '56', zone: 'Sehome', speed: 8 },
+      { fleet: '57', zone: 'Transportation', speed: 0 },
+      { fleet: '58', zone: 'Transportation', speed: 0 },
+      { fleet: '29', zone: 'Transportation', speed: 0 },
+      { fleet: '38', zone: 'Lowell', speed: 22 },
+    ],
+    inspections: [{ fleet: '58', verified: true, label: 'Student Check', studentZone: { endAt: now - 8 } }],
+  };
 }
 
 export function removeAbsence(absences, id) {
@@ -2513,13 +2881,16 @@ export function absentRouteGroups(absences) {
       group = { route, sped: isSpedRoute(route), students: [] };
       byRoute.set(key, group);
     }
+    const when = storedAbsenceWhen(item);
+    const portionNotes = portionNoteRecord(item?.portionNotes, when);
     group.students.push({
       id: item.id,
       name,
       route: group.route,
-      when: storedAbsenceWhen(item),
+      when,
       kind: absenceKind(item?.kind),
       until: item?.until === 'indefinitely' ? 'indefinitely' : '',
+      ...(portionNotes ? { portionNotes } : {}),
     });
   }
 
@@ -2596,11 +2967,14 @@ export function absentColumns(absences, routes, alerts = [], columnCount = 0) {
 // another cell. The others shift into the open cells, so two tiles never overlap.
 export const OFFICE_PANE_IDS = ['absent', 'notes', 'announcements', 'available'];
 export const OFFICE_TILE_IDS = [
-  ...OFFICE_PANE_IDS,
   'hallway',
+  'absent',
   'oos',
+  'announcements',
+  'notes',
   'dark',
   'student',
+  'available',
 ];
 
 const OFFICE_PANE_MIN = { w: 240, h: 160 };
@@ -2979,7 +3353,7 @@ export function driverNoteLayout({
 
 const ANNOUNCEMENT_PAPER = '#fff4d6';
 const ANNOUNCEMENT_EDGE = '#8a6a2f';
-const HALLWAY_ANNOUNCEMENT_COLUMN = 3;
+const HALLWAY_ANNOUNCEMENT_COLUMN = 1;
 
 function parseAnnouncementColor(value) {
   const text = clean(value).toLowerCase();
@@ -3008,6 +3382,15 @@ function announcementTypeId(name) {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '');
   return `type|${slug || 'type'}`;
+}
+
+export function defaultAnnouncementTypes() {
+  const starters = [
+    { name: 'Weather', background: '#d4e8f7', border: '#1e4d7b' },
+    { name: 'Yard', background: '#f4e4c4', border: '#8a5a12' },
+    { name: 'Traffic', background: '#f8d5c4', border: '#9a3412' },
+  ];
+  return starters.reduce((types, item) => saveAnnouncementType(types, item), []);
 }
 
 export function announcementTypes(value) {
@@ -3162,11 +3545,17 @@ export function announcementsForBoard(rows, types) {
     .sort((a, b) => (Date.parse(b.addedAt) || 0) - (Date.parse(a.addedAt) || 0) || a.text.localeCompare(b.text));
 }
 
-// Announcements claim the third column. Route lines use every other column.
-// The row count is whichever list is taller, then rows shrink the same way
-// route lines do so the last row stays on the glass. Spare rows in that
-// column are not left blank: the posts share them. A post stays one row
-// tall only when the column has no spare row.
+// Announcements stack at the top of the first column, one row each.
+// Route lines use every column, starting under those posts, and the rows
+// shrink the same way they do when the glass is crowded.
+function rowsForAnnouncements(routeCount, noteCount, columnCount) {
+  const columns = Math.max(1, columnCount);
+  const notes = Math.max(0, noteCount);
+  const routes = Math.max(0, routeCount);
+  if (!notes) return routes ? Math.ceil(routes / columns) : 0;
+  return Math.max(notes, Math.ceil((routes + notes) / columns));
+}
+
 export function hallwayLineLayout({
   routes = 0,
   announcements = 0,
@@ -3183,118 +3572,51 @@ export function hallwayLineLayout({
     const laid = driverNoteLayout({ count: routeCount, height, gap, columns: configured, maxRow, minRow });
     return { ...laid, announcementColumn: 0, routeColumns: [], routeRows: laid.rows };
   }
-  const total = Math.max(configured, HALLWAY_ANNOUNCEMENT_COLUMN);
-  const routeColumns = [];
-  for (let column = 1; column <= total; column += 1) {
-    if (column === HALLWAY_ANNOUNCEMENT_COLUMN) continue;
-    routeColumns.push(column);
-  }
-  const routeSlots = Math.max(1, routeColumns.length);
+  const routeColumns = Array.from({ length: configured }, (_, index) => index + 1);
   const tall = Math.max(32, Number(maxRow) || 77);
   const short = Math.min(tall, Math.max(1, Number(minRow) || 38));
   const h = Number(height);
   const g = Math.max(0, Number(gap) || 0);
-  const balancedRows = routeCount ? Math.ceil(routeCount / routeSlots) : 0;
-  if (!(h > 0)) {
-    const rows = Math.max(balancedRows, notes);
-    return {
-      columns: total,
-      rows,
-      rowHeight: tall,
-      announcementColumn: HALLWAY_ANNOUNCEMENT_COLUMN,
-      routeColumns,
-      routeRows: rows,
-    };
-  }
-  const fullRows = rowsThatFit(h, tall, g);
-  if (fullRows >= 1 && routeCount <= fullRows * routeSlots && notes <= fullRows) {
-    const packed = routeCount <= fullRows ? routeCount : fullRows;
-    const rows = Math.max(packed, notes, 1);
-    return {
-      columns: total,
-      rows,
-      rowHeight: tall,
-      announcementColumn: HALLWAY_ANNOUNCEMENT_COLUMN,
-      routeColumns,
-      routeRows: rows,
-    };
-  }
-  const rows = Math.max(balancedRows, notes, 1);
-  return {
-    columns: total,
-    rows,
-    rowHeight: rowHeightFor(rows, h, g, tall, short),
+  const needed = Math.max(1, rowsForAnnouncements(routeCount, notes, configured));
+  const laid = {
+    columns: configured,
+    rows: needed,
     announcementColumn: HALLWAY_ANNOUNCEMENT_COLUMN,
     routeColumns,
-    routeRows: rows,
+    routeRows: needed,
   };
+  if (!(h > 0)) return { ...laid, rowHeight: tall };
+  const fullRows = rowsThatFit(h, tall, g);
+  if (fullRows >= needed) return { ...laid, rowHeight: tall };
+  return { ...laid, rowHeight: rowHeightFor(needed, h, g, tall, short) };
 }
 
-// Share the third column. `rows` is the grid, including the scan row when
-// that band is showing. Each post gets a contiguous run. Extra rows go to
-// the posts at the top of a run, one at a time, until the run is full.
-export function announcementSpans({ rows = 0, count = 0, scanRow = 0 } = {}) {
+// The first announcements, from the top of column 1. The scan row is skipped.
+// Each post keeps a single row so the routes can continue underneath.
+export function announcementBlocks(count, { scanRow = 0, parts = 1, rows = 0 } = {}) {
   const notes = Math.max(0, Math.floor(Number(count) || 0));
-  const total = Math.max(0, Math.floor(Number(rows) || 0));
-  const scan = Math.floor(Number(scanRow) || 0);
-  if (!notes || !total) return [];
-  const available = [];
-  for (let row = 1; row <= total; row += 1) {
-    if (scan > 0 && row === scan) continue;
-    available.push(row);
-  }
-  if (!available.length) return [];
-  if (notes >= available.length) {
-    return available.map((row) => ({ start: row, end: row }));
-  }
-  const bands = [];
-  for (const row of available) {
-    const last = bands[bands.length - 1];
-    if (last && row === last[last.length - 1] + 1) last.push(row);
-    else bands.push([row]);
-  }
-  const itemsPerBand = announcementBandCounts(bands.map((band) => band.length), notes);
-  const spans = [];
-  bands.forEach((band, index) => {
-    const n = itemsPerBand[index];
-    if (!n) return;
-    const base = Math.floor(band.length / n);
-    let extra = band.length % n;
-    let cursor = 0;
-    for (let item = 0; item < n; item += 1) {
-      const height = base + (extra > 0 ? 1 : 0);
-      if (extra > 0) extra -= 1;
-      const slice = band.slice(cursor, cursor + height);
-      spans.push({ start: slice[0], end: slice[slice.length - 1] });
-      cursor += height;
+  const scan = Math.max(0, Math.floor(Number(scanRow) || 0));
+  const unit = Math.max(1, Math.floor(Number(parts) || 1));
+  const limit = Math.max(0, Math.floor(Number(rows) || 0));
+  const blocks = [];
+  let row = 1;
+  while (blocks.length < notes && row < 10000) {
+    if (scan && row === scan) {
+      row += 1;
+      continue;
     }
-  });
-  return spans;
+    const end = row + unit - 1;
+    if (limit && end > limit) break;
+    blocks.push({ column: HALLWAY_ANNOUNCEMENT_COLUMN, start: row, end });
+    row = end + 1;
+  }
+  return blocks;
 }
 
-// Put at least one post in every band when there are enough posts to do it,
-// so a scan line does not leave a whole side of the column empty. Fewer
-// posts than bands stay at the top and take the whole band they land in.
-function announcementBandCounts(capacities, count) {
-  const result = capacities.map(() => 0);
-  if (count >= capacities.length) {
-    for (let index = 0; index < capacities.length; index += 1) result[index] = 1;
-    let left = count - capacities.length;
-    while (left > 0) {
-      let placed = false;
-      for (let index = 0; index < capacities.length && left > 0; index += 1) {
-        if (result[index] < capacities[index]) {
-          result[index] += 1;
-          left -= 1;
-          placed = true;
-        }
-      }
-      if (!placed) break;
-    }
-    return result;
-  }
-  for (let index = 0; index < count; index += 1) result[index] = 1;
-  return result;
+export function announcementSpans({ rows = 0, count = 0, scanRow = 0 } = {}) {
+  const total = Math.max(0, Math.floor(Number(rows) || 0));
+  if (!total) return [];
+  return announcementBlocks(count, { scanRow, rows: total }).map((block) => ({ start: block.start, end: block.end }));
 }
 
 // The scan line claims row 3, across every column. Route lines and
@@ -3341,10 +3663,13 @@ export function hallwayScanLayout({
   if (available > 0) {
     const pitch = screen.maxRow + screen.gap;
     const scanCap = pitch > 0 ? Math.floor((available - band) / pitch) : 0;
-    const routeLimit = Math.max(1, noteCount ? counted.routeColumns.length : screen.columns);
-    const fits = scanCap >= 2 && noteCount <= scanCap && routeCount <= scanCap * routeLimit;
+    const routeLimit = Math.max(1, screen.columns);
+    const needed = noteCount ? counted.rows : routeCount;
+    const fits = scanCap >= 2 && needed <= scanCap * (noteCount ? 1 : routeLimit);
     if (!fits) return hidden;
-    contentRows = Math.max(2, noteCount, routeCount <= scanCap ? routeCount : scanCap);
+    contentRows = noteCount
+      ? Math.max(2, counted.rows)
+      : Math.max(2, routeCount <= scanCap ? routeCount : scanCap);
   }
   const total = contentRows >= 3 ? contentRows + 1 : 3;
   const needed = (total - 1) * screen.maxRow + band + screen.gap * Math.max(0, total - 1);
@@ -3371,57 +3696,76 @@ export function hallwayScanLayout({
   };
 }
 
-function rowPastScan(slot) {
-  const line = Math.max(1, Math.floor(Number(slot) || 1));
-  return line >= 3 ? line + 1 : line;
-}
-
 // Place routes down a column, then into the next column. `spans` is how many
 // rows each route needs. A route that needs two rows takes the row beneath it
 // and never crosses into the next column. If the rows left in the column are
 // too few, those rows stay empty and the route starts at the top of the next
-// column. `rows` is the column height on the glass. Zero finds the shortest
-// height that fits. The scan row is a full-width band no route may cover.
-export function hallwayRoutePlacements(spans, { columns = 3, rows = 0, scanRow = 0 } = {}) {
+// column. `rows`, when set, is the column height on the glass and is not
+// grown: a route that still does not fit opens another column. Zero finds the
+// shortest height that fits. The scan row is a full-width band no route may
+// cover. `skipColumns` stay reserved when a new column opens.
+// `blocked` cells are already taken, such as announcements at the top of column 1.
+export function hallwayRoutePlacements(spans, { columns = 3, rows = 0, scanRow = 0, skipColumns = [], blocked = [] } = {}) {
   const sizes = (Array.isArray(spans) ? spans : []).map((span) => Math.max(1, Math.floor(Number(span) || 1)));
   const columnList = Array.isArray(columns)
     ? columns.map((column) => Math.max(0, Math.floor(Number(column) || 0))).filter((column) => column > 0)
     : Array.from({ length: Math.max(1, Math.floor(Number(columns) || 3)) }, (_, index) => index + 1);
   const list = columnList.length ? columnList : [1];
   const scan = Math.max(0, Math.floor(Number(scanRow) || 0));
+  const skip = new Set(
+    (Array.isArray(skipColumns) ? skipColumns : [])
+      .map((column) => Math.floor(Number(column) || 0))
+      .filter((column) => column > 0)
+  );
+  const taken = (Array.isArray(blocked) ? blocked : [])
+    .map((block) => ({
+      column: Math.floor(Number(block?.column) || 0),
+      start: Math.floor(Number(block?.start) || 0),
+      end: Math.floor(Number(block?.end) || 0),
+    }))
+    .filter((block) => block.column > 0 && block.start > 0 && block.end >= block.start);
   if (!sizes.length) return { columns: list, rows: 0, placements: [] };
 
   function coversScan(start, span) {
     return scan > 0 && start <= scan && start + span - 1 >= scan;
   }
 
-  function pack(capacity) {
+  function skipTaken(column, row, span) {
+    let cursor = Math.max(1, row);
+    for (let guard = 0; guard < taken.length + 4; guard += 1) {
+      if (scan && cursor === scan) {
+        cursor += 1;
+        continue;
+      }
+      if (coversScan(cursor, span)) {
+        cursor = scan + 1;
+        continue;
+      }
+      const hit = taken.find(
+        (block) => block.column === column && cursor <= block.end && cursor + span - 1 >= block.start
+      );
+      if (!hit) return cursor;
+      cursor = hit.end + 1;
+    }
+    return cursor;
+  }
+
+  function pack(capacity, columnsInUse) {
     const placements = [];
     let columnIndex = 0;
     let cursor = 1;
     for (const span of sizes) {
       let found = false;
-      for (let tryColumn = columnIndex; tryColumn < list.length; tryColumn += 1) {
-        let row = tryColumn === columnIndex ? cursor : 1;
-        while (row <= capacity) {
-          if (scan && row === scan) {
-            row += 1;
-            continue;
-          }
-          if (coversScan(row, span)) {
-            row = scan + 1;
-            continue;
-          }
-          if (row + span - 1 <= capacity) {
-            placements.push({ column: list[tryColumn], row, span });
-            columnIndex = tryColumn;
-            cursor = row + span;
-            found = true;
-            break;
-          }
+      for (let tryColumn = columnIndex; tryColumn < columnsInUse.length; tryColumn += 1) {
+        const column = columnsInUse[tryColumn];
+        const row = skipTaken(column, tryColumn === columnIndex ? cursor : 1, span);
+        if (row + span - 1 <= capacity) {
+          placements.push({ column, row, span });
+          columnIndex = tryColumn;
+          cursor = row + span;
+          found = true;
           break;
         }
-        if (found) break;
       }
       if (!found) return null;
     }
@@ -3429,27 +3773,29 @@ export function hallwayRoutePlacements(spans, { columns = 3, rows = 0, scanRow =
     return { placements, rows: used };
   }
 
+  function openColumn(columnsInUse) {
+    let column = (columnsInUse[columnsInUse.length - 1] || 0) + 1;
+    while (skip.has(column)) column += 1;
+    return [...columnsInUse, column];
+  }
+
   const tallest = Math.max(...sizes, scan || 1);
   const asked = Math.max(0, Math.floor(Number(rows) || 0));
+  if (asked > 0) {
+    let columnsInUse = list.slice();
+    for (let extra = 0; extra <= sizes.length; extra += 1) {
+      const packed = pack(asked, columnsInUse);
+      if (packed) return { columns: columnsInUse, rows: packed.rows, placements: packed.placements };
+      columnsInUse = openColumn(columnsInUse);
+    }
+    return { columns: columnsInUse, rows: asked, placements: [] };
+  }
   const ceiling = sizes.reduce((sum, span) => sum + span, 0) + (scan ? 1 : 0);
-  const start = Math.max(tallest, asked || tallest);
-  for (let capacity = start; capacity <= Math.max(ceiling, start); capacity += 1) {
-    const packed = pack(capacity);
+  for (let capacity = tallest; capacity <= Math.max(ceiling, tallest); capacity += 1) {
+    const packed = pack(capacity, list);
     if (packed) return { columns: list, rows: packed.rows, placements: packed.placements };
   }
-  return { columns: list, rows: asked || tallest, placements: [] };
-}
-
-// A column fills from the top. The next column starts only after that column is full.
-// `rows` is the grid height. The scan band is not a route cell, so it does not count.
-function routeGridPlacement(index, columns, { scan = false, rows = 0 } = {}) {
-  const list = Array.isArray(columns) && columns.length ? columns : [1];
-  const gridRows = Math.max(1, Math.floor(Number(rows) || 0));
-  const capacity = Math.max(1, scan ? gridRows - 1 : gridRows);
-  const columnIndex = Math.min(list.length - 1, Math.floor(index / capacity));
-  const line = index - columnIndex * capacity + 1;
-  const column = list[columnIndex];
-  return `grid-column:${column};grid-row:${scan ? rowPastScan(line) : line}`;
+  return { columns: list, rows: tallest, placements: [] };
 }
 
 function runLabel(run) {
@@ -4705,6 +5051,28 @@ export function outOfServiceDateLabel(iso, now = new Date()) {
   return value.toLocaleString('en-US', options);
 }
 
+function dayOrdinal(day) {
+  const number = Number(day);
+  const teen = number % 100;
+  if (teen >= 11 && teen <= 13) return `${number}th`;
+  if (number % 10 === 1) return `${number}st`;
+  if (number % 10 === 2) return `${number}nd`;
+  if (number % 10 === 3) return `${number}rd`;
+  return `${number}th`;
+}
+
+// The period is chosen after this button. A later chart day is the only day the button names.
+export function outOfServiceAddLabel(iso, today = boardDate()) {
+  const day = String(iso || '');
+  if (!day || day === today) return 'Add Out of Service Bus';
+  const [year, month, date] = day.split('-').map(Number);
+  if (!year || !month || !date) return 'Add Out of Service Bus';
+  const value = new Date(year, month - 1, date);
+  const weekday = value.toLocaleString('en-US', { weekday: 'long' });
+  const monthName = value.toLocaleString('en-US', { month: 'short' });
+  return `Add Out of Service Bus on ${weekday}, ${monthName} ${dayOrdinal(date)}`;
+}
+
 export function outOfServiceDateChoices(from = new Date(), count = MAX_SPARE_DAYS) {
   const start = new Date(from.getFullYear(), from.getMonth(), from.getDate());
   const total = Number.isInteger(count) && count > 0 ? Math.min(count, MAX_SPARE_DAYS) : MAX_SPARE_DAYS;
@@ -4739,6 +5107,19 @@ export function outOfServicePeriodLabel(period) {
   if (period?.start === period?.end) return start;
   const end = outOfServiceDateLabel(period?.end);
   return end ? `${start} – ${end}` : start;
+}
+
+// The record button says when this bus is marked out. A start of today, or any
+// earlier day, is already due. A later start waits until that morning.
+export function outOfServiceRecordLabel(bus, periods, today = boardDate()) {
+  const number = clean(bus) || '__';
+  const starts = normalizeOutOfServicePeriods(periods)
+    .map((period) => period.start)
+    .sort();
+  const start = starts[0] || '';
+  if (!start || start <= today) return `Mark Bus ${number} as out of service starting now`;
+  const when = outOfServiceDateLabel(start);
+  return `Mark Bus ${number} as out of service starting on ${when || start}`;
 }
 
 function outOfServiceCoversLines(row) {
@@ -5424,7 +5805,7 @@ function segmentRows(rows, date, portion, busRoutes) {
       const routeA = routeCoveredBy(a, busRoutes);
       const routeB = routeCoveredBy(b, busRoutes);
       if (!routeA !== !routeB) return routeA ? -1 : 1;
-      return compareRoutes(routeA, routeB) || busKey(a.usualBus).localeCompare(busKey(b.usualBus), undefined, { numeric: true });
+      return compareAbsentRoutes(routeA, routeB) || busKey(a.usualBus).localeCompare(busKey(b.usualBus), undefined, { numeric: true });
     });
 }
 
@@ -5487,6 +5868,14 @@ function logicColumns(pairs, portion, date) {
   });
 }
 
+function logicBusBadge(bus) {
+  return `<span class="board-spare-badge">${escapeHtml(bus)}</span>`;
+}
+
+function logicOutBus(bus) {
+  return `<span class="board-oos-mark is-crossed"><span class="board-oos-number">${escapeHtml(bus)}</span><span class="board-oos-x" aria-hidden="true"></span></span>`;
+}
+
 function logicChartRow(row, portion, date, busRoutes, columns, sped, reg, wheelchairs) {
   const usual = clean(row.usualBus);
   const route = routeCoveredBy(row, busRoutes);
@@ -5507,23 +5896,63 @@ function logicChartRow(row, portion, date, busRoutes, columns, sped, reg, wheelc
       return `<td class="board-logic-mark${matched ? ' is-match' : ''}" data-logic-spare="${escapeHtml(spare)}"${matched ? '' : ' aria-hidden="true"'}>${mark}</td>`;
     })
     .join('');
-  return `<tr><th scope="row" data-logic-bus="${escapeHtml(usual)}" aria-label="${escapeHtml(spoken)}"><span class="board-logic-bus">${escapeHtml(usual)}</span>${attrs}</th>${cells}</tr>`;
+  return `<tr><th scope="row" data-logic-bus="${escapeHtml(usual)}" data-logic-route="${escapeHtml(route)}" aria-label="${escapeHtml(spoken)}"><span class="board-logic-bus">${logicOutBus(usual)}${attrs}</span></th>${cells}</tr>`;
+}
+
+function chartWeekDates(iso) {
+  const [year, month, date] = String(iso || '').split('-').map(Number);
+  const current = year && month && date ? new Date(year, month - 1, date) : new Date();
+  const start = new Date(current.getFullYear(), current.getMonth(), current.getDate() - current.getDay());
+  return Array.from({ length: 7 }, (_, index) =>
+    boardDate(new Date(start.getFullYear(), start.getMonth(), start.getDate() + index))
+  );
+}
+
+export function shiftBoardDate(iso, days) {
+  const [year, month, date] = String(iso || '').split('-').map(Number);
+  const count = Number(days) || 0;
+  if (!year || !month || !date) return boardDate();
+  return boardDate(new Date(year, month - 1, date + count));
+}
+
+function logicDateNavMarkup(selected, today) {
+  const current = selected || today || boardDate();
+  const live = today || boardDate();
+  const days = chartWeekDates(current)
+    .map((iso) => {
+      const [, , date] = iso.split('-');
+      const [year, month, day] = iso.split('-').map(Number);
+      const weekday = new Date(year, month - 1, day).toLocaleString('en-US', { weekday: 'short' });
+      const classes = ['board-logic-date'];
+      if (iso === current) classes.push('is-selected');
+      if (iso === live) classes.push('is-today');
+      const currentAttr = iso === current ? ' aria-current="date"' : '';
+      return `<button type="button" class="${classes.join(' ')}" data-logic-date="${iso}" aria-label="${escapeHtml(outOfServiceDateLabel(iso))}"${currentAttr}><span class="board-logic-dow">${escapeHtml(weekday)}</span><span class="board-logic-dom">${Number(date)}</span></button>`;
+    })
+    .join('');
+  const arrow = (step, label) =>
+    `<button type="button" class="board-logic-arrow" data-logic-step="${step}" aria-label="${label}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${step < 0 ? 'M15 6 9 12l6 6' : 'M9 6l6 6-6 6'}" /></svg></button>`;
+  return `${arrow(-1, 'Back to the previous chart date')}<div class="board-logic-dates" role="group" aria-label="Chart dates">${days}</div>${arrow(1, 'Forward to the next chart date')}`;
 }
 
 function logicChart(portion, pairs, date, busRoutes, live, sped, reg, wheelchairs) {
   const now = portion === live ? '<span class="board-logic-now">Now</span>' : '';
+  const columns = pairs.length ? logicColumns(pairs, portion, date) : [];
+  const scale = ` style="--logic-rows:${pairs.length};--logic-cols:${columns.length}"`;
+  const section = `class="board-logic-grid${portion === live ? ' is-now' : ''}"${scale} data-logic-portion="${portion}" aria-label="${portion}"`;
   if (!pairs.length) {
-    return `<section class="board-logic-grid${portion === live ? ' is-now' : ''}" data-logic-portion="${portion}" aria-label="${portion}"><h3>${portion}${now}</h3><p class="board-empty">None</p></section>`;
+    return `<section ${section}><h3>${portion}${now}</h3><p class="board-empty">None</p></section>`;
   }
-  const columns = logicColumns(pairs, portion, date);
   const heads = columns
     .map((spare) => {
-      const unknown = spare === '?' ? ' aria-label="No spare"' : '';
-      return `<th scope="col" data-logic-column="${escapeHtml(spare)}"${unknown}>${escapeHtml(spare)}</th>`;
+      const unknown = spare === '?';
+      const label = unknown ? ' aria-label="No spare"' : '';
+      const face = unknown ? escapeHtml(spare) : logicBusBadge(spare);
+      return `<th scope="col" data-logic-column="${escapeHtml(spare)}"${label}>${face}</th>`;
     })
     .join('');
   const body = pairs.map((row) => logicChartRow(row, portion, date, busRoutes, columns, sped, reg, wheelchairs)).join('');
-  return `<section class="board-logic-grid${portion === live ? ' is-now' : ''}" data-logic-portion="${portion}" aria-label="${portion}"><h3>${portion}${now}</h3><div class="board-logic-scroll"><table class="board-logic-table"><thead><tr><th scope="col">Out</th>${heads}</tr></thead><tbody>${body}</tbody></table></div></section>`;
+  return `<section ${section}><h3>${portion}${now}</h3><div class="board-logic-scroll"><table class="board-logic-table"><thead><tr><th scope="col">Out</th>${heads}</tr></thead><tbody>${body}</tbody></table></div></section>`;
 }
 
 // One chart for AM, one for MID, and one for PM. Rows are the buses that are
@@ -5537,6 +5966,16 @@ export function logicGridMarkup(rows, { date = '', current = '', busRoutes = {},
     const pairs = segmentRows(rows, today, portion, routes);
     return logicChart(portion, pairs, today, routes, live, sped, reg, wheelchairs);
   }).join('');
+}
+
+function futureOutStart(rows, date) {
+  let start = '';
+  for (const row of rows || []) {
+    for (const period of normalizeOutOfServicePeriods(row?.periods)) {
+      if (period.start > date && (!start || period.start < start)) start = period.start;
+    }
+  }
+  return start;
 }
 
 function rowsForKey(rows, bus) {
@@ -5569,42 +6008,31 @@ export function keyRackMarkup(rows, date = '', portion = '', busRoutes = {}) {
       const marked = run ? active.some((row) => rowOutDuring(row, run, today)) : rackRows.length > 0;
       const past = !marked ? portionsBefore(run).filter((part) => active.some((row) => rowOutDuring(row, part, today))) : [];
       const future = !marked ? portionsAfter(run).filter((part) => active.some((row) => rowOutDuring(row, part, today))) : [];
-      const coming = future.length > 0;
-      const remembered = !coming && past.length > 0;
+      const laterToday = future.length > 0;
+      const ahead = !marked && !laterToday && !past.length ? futureOutStart(rackRows, today) : '';
       const routes = routesCoveredBySpare(list, bus, today, portion, busRoutes);
       const shown = run
         ? active.filter((row) => (marked
           ? rowOutDuring(row, run, today)
-          : (coming ? future : past).some((part) => rowOutDuring(row, part, today))))
+          : (laterToday ? future : past).some((part) => rowOutDuring(row, part, today))))
         : rackRows;
       const lines = shown.flatMap((row) => keyRackFacts(row));
       const upcoming = tagGoesUpWords(future);
       if (upcoming) lines.unshift(upcoming);
       const memory = tagWasUpWords(past);
       if (memory) lines.unshift(memory);
+      if (ahead) lines.unshift(`Tag goes up ${outOfServiceDateLabel(ahead)}`);
       const assignment = spareAssignmentWords(routes);
       if (assignment) lines.push(assignment[0].toUpperCase() + assignment.slice(1));
       const lead = marked ? `Bus ${bus}, out of service` : `Bus ${bus}`;
       const spoken = [lead, ...lines].filter(Boolean).join('. ');
       const tip = lines.length ? ` data-oos-tip="${lines.map((line) => escapeHtml(line)).join('&#10;')}"` : '';
-      const fob = marked
-        ? '<span class="board-key-tag" aria-hidden="true"></span>'
-        : coming
-          ? '<span class="board-key-tag is-later" aria-hidden="true"></span>'
-          : remembered
-            ? '<span class="board-key-tag is-remembered" aria-hidden="true"></span>'
-            : keyIcon();
-      const state = `${marked ? ' is-out' : ''}${coming ? ' is-later' : ''}${remembered ? ' is-remembered' : ''}${routes.length ? ' is-assigned' : ''}`;
+      const fob = marked ? '<span class="board-key-tag" aria-hidden="true"></span>' : keyIcon();
+      const state = `${marked ? ' is-out' : ''}${routes.length ? ' is-assigned' : ''}`;
       return `<button type="button" class="board-key${state}" data-oos-hook="${escapeHtml(bus)}" aria-pressed="${marked ? 'true' : 'false'}" aria-label="${escapeHtml(spoken)}"${tip}><span class="board-key-num">${escapeHtml(bus)}</span><span class="board-key-hook" aria-hidden="true"></span>${fob}</button>`;
     })
     .join('');
   return `<div class="board-key-rack">${cells}</div>`;
-}
-
-function nextBoardDate(date) {
-  const [year, month, day] = String(date || '').split('-').map(Number);
-  if (!year || !month || !day) return boardDate();
-  return boardDate(new Date(year, month - 1, day + 1));
 }
 
 function tagScreenPortions(screen) {
@@ -5628,7 +6056,7 @@ function tagPortionMinutes(portion, screen) {
 
 function tagWhenWords(slot, today, screen) {
   const tomorrow = slot.date !== today;
-  if (slot.portion === 'AM') return tomorrow ? 'Tomorrow, before AM' : '';
+  if (slot.portion === 'AM') return tomorrow ? 'Tomorrow, before AM' : 'AM';
   const clock = formatBoardClock(tagPortionMinutes(slot.portion, screen));
   return tomorrow ? `Tomorrow ${clock}` : clock;
 }
@@ -5644,37 +6072,31 @@ function hookTagged(rows, bus, date, portion) {
   return rowsForKey(rows, bus).some((row) => rowOutDuring(row, portion, date));
 }
 
-// Upcoming moments the physical tag on a hook changes.
+// The tag change for the part of the day happening now.
+// Morning does not preview midday or afternoon. Midday does not preview the afternoon.
 // A spare that changes while the bus stays out does not move the tag.
-// The list covers the rest of today and tomorrow. An indefinite out has no take-down.
 export function tagReminders(rows, { date = '', portion = '', screen = null } = {}) {
   const today = date || boardDate();
-  const tomorrow = nextBoardDate(today);
   const portions = tagScreenPortions(screen);
   const current = portionRun(portion);
-  let from = portions.indexOf(current);
-  if (from < 0) from = current === 'PM' ? portions.length - 1 : 0;
+  let index = portions.indexOf(current);
+  if (index < 0) index = 0;
   const list = Array.isArray(rows) ? rows : [];
   const hooks = KEY_RACK_ROWS.flat().filter(Boolean);
-  let tagged = new Map(hooks.map((bus) => [bus, hookTagged(list, bus, today, portions[from])]));
-  const slots = [];
-  for (let index = from + 1; index < portions.length; index += 1) slots.push({ date: today, portion: portions[index] });
-  for (const part of portions) slots.push({ date: tomorrow, portion: part });
-  const groups = [];
-  for (const slot of slots) {
-    const up = [];
-    const down = [];
-    const next = new Map();
-    for (const bus of hooks) {
-      const on = hookTagged(list, bus, slot.date, slot.portion);
-      next.set(bus, on);
-      if (on && !tagged.get(bus)) up.push(bus);
-      if (!on && tagged.get(bus)) down.push(bus);
-    }
-    tagged = next;
-    if (up.length || down.length) groups.push({ when: tagWhenWords(slot, today, screen), up, down });
+  const slot = { date: today, portion: portions[index] };
+  const previous = index === 0
+    ? { date: shiftBoardDate(today, -1), portion: portions[portions.length - 1] }
+    : { date: today, portion: portions[index - 1] };
+  const before = new Map(hooks.map((bus) => [bus, hookTagged(list, bus, previous.date, previous.portion)]));
+  const up = [];
+  const down = [];
+  for (const bus of hooks) {
+    const on = hookTagged(list, bus, slot.date, slot.portion);
+    if (on && !before.get(bus)) up.push(bus);
+    if (!on && before.get(bus)) down.push(bus);
   }
-  return groups;
+  if (!up.length && !down.length) return [];
+  return [{ when: tagWhenWords(slot, today, screen), up, down }];
 }
 
 export function tagReminderMarkup(rows, options = {}) {
@@ -5691,11 +6113,11 @@ export function tagReminderMarkup(rows, options = {}) {
       return `<li><span class="board-tag-when">${escapeHtml(group.when)}</span>${events.join('')}</li>`;
     })
     .join('');
-  const body = items ? `<ul>${items}</ul>` : '<p class="board-tag-empty">No tag changes left today.</p>';
+  const body = items ? `<ul>${items}</ul>` : '<p class="board-tag-empty">No tag changes for this part of the day.</p>';
   return `<section class="board-tag-reminders" aria-label="Tag reminders"><h3>Tag reminders</h3>${body}</section>`;
 }
 
-export function outOfServiceManagerView(rows, { sped = [], reg = [], spedRoutes = [], wheelchairs = {}, date = '', portion = '', busRoutes = {}, busRoutesByPortion = {}, screen = null } = {}) {
+export function outOfServiceManagerView(rows, { sped = [], reg = [], spedRoutes = [], wheelchairs = {}, date = '', portion = '', chartDate = '', busRoutes = {}, busRoutesByPortion = {}, screen = null } = {}) {
   const list = Array.isArray(rows) ? rows : [];
   const legacy = list.filter((row) => !hasPortionSpares(row));
   const proposed = proposeSpareAssignments(legacy, { sped, reg, spedRoutes, wheelchairs });
@@ -5754,9 +6176,10 @@ export function outOfServiceManagerView(rows, { sped = [], reg = [], spedRoutes 
     suggestions,
     rack: keyRackMarkup(list, date, portion, busRoutes),
     reminders: tagReminderMarkup(list, { date, portion, screen }),
+    logicNav: logicDateNavMarkup(chartDate || date, date),
     logic: logicGridMarkup(list, {
-      date,
-      current: portion,
+      date: chartDate || date,
+      current: !chartDate || chartDate === (date || boardDate()) ? portion : '',
       busRoutes,
       busRoutesByPortion,
       sped,
@@ -6038,7 +6461,10 @@ function absentPeriodMarkup(students, period, controls, { hideNoteTag = false, h
       const tag = note && !hideNoteTag ? '<span class="board-note-tag">Note</span>' : '';
       const stay = note && !hideNoteStay && student.until === 'indefinitely' ? '<span class="board-note-tag">Every day</span>' : '';
       const missing = !note && markAbsent ? '<span class="board-absent-no">No</span>' : '';
-      return `<li class="board-student${note ? ' is-note' : ''}">${tag}${stay}${missing}<span class="board-student-name">${escapeHtml(student.name)}</span>${actions}</li>`;
+      const written = !note ? clean(student.portionNotes?.[period.id]) : '';
+      const routeNote = written ? `<span class="board-student-note">${escapeHtml(written)}</span>` : '';
+      const noted = written ? ' has-route-note' : '';
+      return `<li class="board-student${note ? ' is-note' : ''}${noted}">${tag}${stay}${missing}<span class="board-student-name">${escapeHtml(student.name)}</span>${routeNote}${actions}</li>`;
     })
     .join('');
   const seenUsual = new Set();
@@ -6135,7 +6561,7 @@ function routesForOutOfService(row, assignments) {
 
 // One mark per bus on each route it covers. The circle only names the bus.
 // The spare and the part of the day stay in the Out of Service column.
-function outOfServiceRouteAlerts(rows, assignments, date) {
+export function outOfServiceRouteAlerts(rows, assignments, date) {
   const alerts = [];
   for (const row of rows || []) {
     if (!outOfServiceActiveOn(row, date)) continue;
@@ -6385,12 +6811,16 @@ export function absenceMarkup(
     const routeColumns = layout.routeColumns?.length
       ? layout.routeColumns
       : Array.from({ length: Math.max(1, layout.columns) }, (_, column) => column + 1);
+    const scanRow = scanLayout.scan ? layout.scanRow : 0;
+    const blocks = announcementBlocks(posted.length, { scanRow, rows: layout.rows });
+    const placed = hallwayRoutePlacements(
+      groups.map(() => 1),
+      { columns: routeColumns, rows: layout.rows, scanRow, blocked: blocks }
+    );
     const cards = groups
       .map((group, index) => {
-        const placement = routeGridPlacement(index, routeColumns, {
-          scan: scanLayout.scan,
-          rows: layout.rows,
-        });
+        const spot = placed.placements[index];
+        const placement = spot ? `grid-column:${spot.column};grid-row:${spot.row}` : '';
         return absentRouteMarkup(group, controls, {
           driverView: true,
           only: pane,
@@ -6401,14 +6831,9 @@ export function absenceMarkup(
         });
       })
       .join('');
-    const spans = announcementSpans({
-      rows: layout.rows,
-      count: posted.length,
-      scanRow: scanLayout.scan ? layout.scanRow : 0,
-    });
     const notices = posted
       .map((item, index) => {
-        const span = spans[index];
+        const span = blocks[index];
         return span ? announcementLineMarkup(item, span.start, span.end) : '';
       })
       .join('');
@@ -6481,9 +6906,48 @@ function noteWhenText(when) {
     .join(', ');
 }
 
-function officePortionText(when) {
-  const parts = absencePortions(when).map((part) => (part === 'MID' ? 'Midday' : part));
-  return parts.join(', ');
+function portionStopMinutes(item, portion, stops) {
+  const wanted = routeKey(item?.route);
+  const times = (stops || [])
+    .filter((stop) => (!stop?.route || routeKey(stop.route) === wanted) && absencePortions(stop?.portion)[0] === portion)
+    .map(stopMinutes)
+    .filter((time) => time != null)
+    .sort((a, b) => a - b);
+  return times.length ? times[0] : null;
+}
+
+// Every portion on the absence, one line each. A student can be out for the
+// morning, midday, and the afternoon together. The labels stay plain; the
+// stop times sit in their own column.
+function officePortionMarkup(item) {
+  const parts = absencePortions(item?.when);
+  if (!parts.length) return '—';
+  const lines = parts.map((part) => {
+    const label = part === 'MID' ? 'Midday' : part;
+    return `<span class="board-portion">${escapeHtml(label)}</span>`;
+  });
+  return `<span class="board-portion-list">${lines.join('')}</span>`;
+}
+
+function officeStopMarkup(item, stops) {
+  const parts = absencePortions(item?.when);
+  if (!parts.length) return '—';
+  const lines = parts.map((part) => {
+    const minutes = portionStopMinutes(item, part, stops);
+    const clock = minutes != null ? formatBoardClock(minutes) : '—';
+    return `<span class="board-stop-time">${escapeHtml(clock)}</span>`;
+  });
+  return `<span class="board-portion-list">${lines.join('')}</span>`;
+}
+
+function attemptMarkup(item) {
+  const id = escapeHtml(item.id);
+  const count = absenceAttempts(item);
+  const name = clean(item.name);
+  const fewer = escapeHtml(`Fewer attempts for ${name}`);
+  const more = escapeHtml(`Another attempt for ${name}`);
+  const minus = count ? '' : ' disabled';
+  return `<td class="board-attempts-cell"><span class="board-attempts"><button type="button" class="board-attempt-step" data-absence-attempts="${id}" data-attempt-step="-1"${minus} aria-label="${fewer}">−</button><span class="board-attempt-count">${count}</span><button type="button" class="board-attempt-step" data-absence-attempts="${id}" data-attempt-step="1" aria-label="${more}">+</button></span></td>`;
 }
 
 // Newest post for the day first. A row with no time falls to the bottom.
@@ -6515,7 +6979,7 @@ export function officeTableMarkup(absences, { only = 'student', clocksFor, drive
   }
   const head = kind === 'note'
     ? '<th>Added</th><th>Route</th><th>When</th><th>Note</th>'
-    : '<th>Student Name</th><th>Route Number</th><th>AM or Midday or PM</th><th>Driver Name</th><th>Driver contacted</th>';
+    : '<th>Student Name</th><th>Route Number</th><th>Stop time</th><th>AM or Midday or PM</th><th>Driver Name</th><th>Driver contacted</th><th>Attempts</th>';
   const actionHead = controls ? '<th></th>' : '';
   const contextFor = (item) => ({
     nowMinutes,
@@ -6538,8 +7002,9 @@ export function officeTableMarkup(absences, { only = 'student', clocksFor, drive
         const whenCell = [when, stay].filter(Boolean).join(' · ');
         return `<tr><td>${escapeHtml(added)}</td><td>${escapeHtml(routeLabel(item.route))}</td><td>${escapeHtml(whenCell)}</td><td>${escapeHtml(item.name)}</td>${actions}</tr>`;
       }
-      const stopClock = state?.scheduled && state.minutes != null ? formatBoardClock(state.minutes) : '';
-      const portion = [officePortionText(item.when), stopClock].filter(Boolean).join(' · ') || '—';
+      const stops = typeof stopsFor === 'function' ? stopsFor(item) : [];
+      const stopTime = officeStopMarkup(item, stops);
+      const portion = officePortionMarkup(item);
       const driver = typeof driverFor === 'function' ? clean(driverFor(item.route)) : '';
       const contacted = driverContacted(item, clocks);
       const spoken = escapeHtml(`Driver contacted for ${clean(item.name)}, route ${routeLabel(item.route)}`);
@@ -6547,9 +7012,9 @@ export function officeTableMarkup(absences, { only = 'student', clocksFor, drive
       const bus = typeof busFor === 'function' ? clean(busFor(item, state)) : '';
       const speed = typeof speedFor === 'function' ? speedFor(item, state) : null;
       const stopped = !state?.settled && !contacted && busIsStopped(speed);
-      const name = `<td class="board-student-cell">${busIconMarkup(bus)}${stopped ? paddleIconMarkup(bus) : ''}<span>${escapeHtml(item.name)}</span></td>`;
+      const name = `<td class="board-student-cell"><span class="board-student-line"><span class="board-student-marks">${busIconMarkup(bus)}${stopped ? paddleIconMarkup(bus) : ''}</span><span class="board-call-name">${escapeHtml(item.name)}</span></span></td>`;
       const rowClass = [state?.settled ? 'is-settled' : '', stopped ? 'is-stopped' : ''].filter(Boolean).join(' ');
-      return `<tr${rowClass ? ` class="${rowClass}"` : ''}>${name}<td>${escapeHtml(routeLabel(item.route))}</td><td>${escapeHtml(portion)}</td><td>${escapeHtml(driver || '—')}</td>${knows}${actions}</tr>`;
+      return `<tr${rowClass ? ` class="${rowClass}"` : ''}>${name}<td>${escapeHtml(routeLabel(item.route))}</td><td class="board-stop-cell">${stopTime}</td><td class="board-portion-cell">${portion}</td><td>${escapeHtml(driver || '—')}</td>${knows}${attemptMarkup(item)}${actions}</tr>`;
     })
     .join('');
   return `<table class="board-office-table"><thead><tr>${head}${actionHead}</tr></thead><tbody>${body}</tbody></table>`;

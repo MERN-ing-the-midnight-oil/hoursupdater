@@ -7,6 +7,7 @@ import {
   rememberLocalContractSnap,
   suggestedContractsHtml,
 } from './suggestedContracts.js';
+import { mountHallwayBoard } from './hallwayPage.js';
 import {
   PAGE_PASSWORD,
   historyOptions,
@@ -41,6 +42,12 @@ const contractSnapGroup = document.querySelector('#contract-snap');
 const contractSearch = document.querySelector('#contract-search');
 const auditTool = document.querySelector('#audit-tool');
 const toolHome = document.querySelector('#tool-home');
+const hallwayControls = mountHallwayBoard({
+  password: PAGE_PASSWORD,
+  routes() {
+    return historyOptions(profiles, { by: 'route' }).map((row) => row.label);
+  },
+});
 const shareDialog = document.querySelector('#share-dialog');
 const guideDialog = document.querySelector('#guide-dialog');
 const guideFrame = document.querySelector('#guide-frame');
@@ -94,6 +101,7 @@ function showHome() {
   if (comingTool) comingTool.hidden = true;
   if (contractsTool) contractsTool.hidden = true;
   if (auditTool) auditTool.hidden = true;
+  hallwayControls.hide();
   document.querySelector('#audit-camera')?.close();
   document.title = PAGE_TITLE;
 }
@@ -144,6 +152,8 @@ function showTool(tool) {
     renderContracts();
     if (document.activeElement !== contractSearch) contractSearch?.focus();
   }
+  if (tool === 'hallway') hallwayControls.show();
+  else hallwayControls.hide();
 }
 
 function showLanding() {
@@ -168,6 +178,13 @@ function showApp() {
   app.hidden = false;
   fillLookup();
   showHome();
+  registerHallwayWorker();
+  if (new URLSearchParams(window.location.search).get('tool') === 'hallway') showTool('hallway');
+}
+
+function registerHallwayWorker() {
+  if (!('serviceWorker' in navigator)) return;
+  navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
 
 function goBack() {

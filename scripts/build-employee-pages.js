@@ -32,6 +32,8 @@ const staticAssets = [
   'icon-192.png',
   'icon-512.png',
   'site.webmanifest',
+  'sw.js',
+  'hallway-config.json',
 ];
 
 for (const name of staticAssets) {
@@ -65,5 +67,13 @@ await fs.writeFile(
   path.join(docsDir, 'supabase-config.json'),
   `${JSON.stringify(url && anonKey ? { url, anonKey } : { enabled: false })}\n`
 );
+
+const hallwayPublicKey = envValue('HALLWAY_VAPID_PUBLIC_KEY');
+if (hallwayPublicKey) {
+  await fs.writeFile(
+    path.join(docsDir, 'hallway-config.json'),
+    `${JSON.stringify({ publicKey: hallwayPublicKey })}\n`
+  );
+}
 
 console.log(`Wrote GitHub Pages site to ${docsDir}`);
