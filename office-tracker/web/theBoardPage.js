@@ -457,15 +457,31 @@ function substitutionSegmentStarts(now = new Date()) {
   return substitutionStarts;
 }
 
-function substitutionSyncReady() {
-  return !(substitutionPending || oosDialog?.open || document.activeElement?.closest('#oos-manager, #oos-form'));
+// Looking at the hooks is not editing. A refresh still waits while a spare
+// menu, the key card, or the out-of-service form is open.
+function oosEditing() {
+  if (oosDialog?.open || document.querySelector('#spare-lists-dialog')?.open) return true;
+  const panel = document.querySelector('#oos-key-panel');
+  if (panel && !panel.hidden) return true;
+  if (document.querySelector('#oos-manager .board-spare-menu-panel:not([hidden])')) return true;
+  return Boolean(document.activeElement?.closest('#oos-form, [data-oos-assign], [data-spare-place]'));
 }
 
+function substitutionSyncReady() {
+  return !(substitutionPending || oosEditing());
+}
+
+let substitutionLoadFlight = false;
+
 function syncSubstitutionsIfDue(now = new Date()) {
+  if (substitutionLoadFlight) return;
   if (!substitutionSyncDue({ now, lastCheckAt: lastSubstitutionSyncAt, starts: substitutionSegmentStarts(now) })) return;
   if (!substitutionSyncReady()) return;
   lastSubstitutionSyncAt = now;
-  loadSubstitutions();
+  substitutionLoadFlight = true;
+  loadSubstitutions().finally(() => {
+    substitutionLoadFlight = false;
+  });
 }
 
 async function loadSubstitutions() {
@@ -479,6 +495,10 @@ async function loadSubstitutions() {
     const response = await fetch('/api/the-board/substitutions');
     const data = await response.json().catch(() => ({}));
     if (!response.ok || !Array.isArray(data.rows)) return;
+    if (!substitutionSyncReady()) {
+      lastSubstitutionSyncAt = null;
+      return;
+    }
     const remoteBuses = new Set(data.rows.map((row) => busToken(row?.usualBus)).filter(Boolean));
     const dropBuses = [...routeFinderBuses].filter((bus) => !remoteBuses.has(bus) && !substitutionPushed.has(bus));
     const merged = mergeRoutefinderOutOfService(outOfService(), data.rows, { dropBuses });
@@ -5090,10 +5110,28 @@ function oosManagerOptions(date = new Date()) {
 }
 
 let oosChartDate = '';
+let oosHooksClock = '';
+
+function noteOosHooksClock(now = new Date()) {
+  const options = oosManagerOptions(now);
+  oosHooksClock = `${options.date}:${options.portion}`;
+}
+
+// The red tags follow the part of the day. Repaint when morning becomes
+// midday, or midday becomes afternoon, without waiting for the next poll.
+function refreshOosHooksForClock(now = new Date()) {
+  const manager = document.querySelector('#oos-manager');
+  if (!manager || manager.hidden) return;
+  const options = oosManagerOptions(now);
+  const key = `${options.date}:${options.portion}`;
+  if (key === oosHooksClock) return;
+  paintOosManager();
+}
 
 function paintOosManager(force = false) {
   const manager = document.querySelector('#oos-manager');
   if (!manager || manager.hidden) return;
+  noteOosHooksClock();
   const rows = outOfService();
   const options = oosManagerOptions();
   const view = outOfServiceManagerView(rows, { ...options, chartDate: oosChartDate || options.date });
@@ -6621,6 +6659,7 @@ setInterval(() => {
   refreshDarkBus();
   refreshStudentCheck();
   syncSubstitutionsIfDue();
+  refreshOosHooksForClock();
   releaseDueAbsenceTexts();
   scheduleZonePoll();
 }, 1000);
