@@ -1,5 +1,5 @@
 import { checkLogin, clearTripCache, endSession } from '../../../office-tracker/src/routefinderBoard.js';
-import { loginStatus } from '../../../office-tracker/src/routefinderLoginStatus.js';
+import { loginStatus, needsWayfinderSignIn } from '../../../office-tracker/src/routefinderLoginStatus.js';
 import {
   clearLoginCookie,
   loginCookie,
@@ -34,7 +34,7 @@ export async function onRequestPut(context) {
     return json(loginStatus(login, true), 200, loginCookie(login));
   } catch (error) {
     const message = error?.message || 'That Routefinder sign-in was not accepted.';
-    const status = /not accepted|not connected|in use/.test(message) ? 401 : 502;
+    const status = /not accepted|in use/.test(message) || needsWayfinderSignIn(message) ? 401 : 502;
     return json({ error: message }, status);
   }
 }

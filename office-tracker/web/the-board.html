@@ -20,7 +20,7 @@
     <link rel="icon" href="./favicon.ico" sizes="48x48" />
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="./styles.css" />
-    <link rel="stylesheet" href="./office.css?v=board-dash-48" />
+    <link rel="stylesheet" href="./office.css?v=board-dash-50" />
   </head>
   <body class="the-board-page">
     <script>
@@ -60,8 +60,8 @@
         type="button"
         class="board-user"
         id="routefinder-open"
-        title="Routefinder sign-in"
-        aria-label="Routefinder sign-in"
+        title="Wayfinder sign-in"
+        aria-label="Wayfinder sign-in"
       >
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="12" cy="8" r="3.15" />
@@ -991,9 +991,9 @@
 
     <dialog id="routefinder-dialog" class="board-dialog" aria-labelledby="routefinder-title">
       <form id="routefinder-form">
-        <h2 id="routefinder-title">Routefinder</h2>
-        <p>Sign in with the office Routefinder account.</p>
-        <p id="routefinder-state">Routefinder is not connected.</p>
+        <h2 id="routefinder-title">Wayfinder</h2>
+        <p>Sign in with your Wayfinder login.</p>
+        <p id="routefinder-state">Wayfinder is not signed in.</p>
         <label>
           User name
           <input id="routefinder-user" type="text" autocomplete="username" required />
@@ -1238,6 +1238,6 @@
         reveal();
       })();
     </script>
-    <script type="module" src="./the-board.js?v=board-dash-48"></script>
+    <script type="module" src="./the-board.js?v=board-dash-50"></script>
   </body>
 </html>

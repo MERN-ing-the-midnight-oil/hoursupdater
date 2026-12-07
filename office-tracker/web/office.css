@@ -2822,6 +2822,10 @@ body.is-booting,
   visibility: hidden;
 }
 
+.the-board-page.is-board-pending dialog[open] {
+  visibility: visible;
+}
+
 body.needs-account .shell > :not(.topbar):not(#account-gate):not(#terms-dialog) {
   display: none;
 }
@@ -11774,6 +11778,34 @@ button.kiosk-name.is-absent .kiosk-status {
   font-weight: 700;
 }
 
+#wayfinder-login-banner {
+  padding: 0 1.25rem 0.35rem;
+}
+
+#wayfinder-login-banner[hidden] {
+  display: none;
+}
+
+#wayfinder-login-banner .wayfinder-login-note {
+  margin-top: 0;
+}
+
+.wayfinder-login-button,
+.wayfinder-login-button:hover,
+.wayfinder-login-button:focus-visible {
+  display: inline-flex;
+  align-items: center;
+  height: 2rem;
+  margin-left: 0.35rem;
+  padding: 0 0.85rem;
+  border: 1px solid #8a5a12;
+  border-radius: 999px;
+  background: #fff;
+  color: #6d5420;
+  font-weight: 750;
+  vertical-align: middle;
+}
+
 .the-board-now,
 .the-board-account {
   margin: 0;
@@ -11837,6 +11869,14 @@ button.kiosk-name.is-absent .kiosk-status {
   border-color: #1c1814;
   background: #f4f1ea;
   color: #1c1814;
+}
+
+.board-user.needs-wayfinder,
+.board-user.needs-wayfinder:hover,
+.board-user.needs-wayfinder:focus-visible {
+  border-color: #8a5a12;
+  background: #fbf6e8;
+  color: #6d5420;
 }
 
 .board-user svg {

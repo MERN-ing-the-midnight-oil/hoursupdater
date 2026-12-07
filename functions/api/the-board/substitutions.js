@@ -1,9 +1,10 @@
 import { boardSubstitutions, syncBoardSubstitutions } from '../../../office-tracker/src/routefinderBoard.js';
+import { needsWayfinderSignIn } from '../../../office-tracker/src/routefinderLoginStatus.js';
 import { authFromRequest } from '../../../office-tracker/src/routefinderSession.js';
 
 function routeFinderError(error) {
   const message = error?.message || 'Routefinder substitutions are not available right now.';
-  const status = /not connected|in use|not accepted/.test(message) ? 503 : 502;
+  const status = needsWayfinderSignIn(message) || /in use|not accepted/.test(message) ? 503 : 502;
   return { status, message };
 }
 

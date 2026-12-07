@@ -137,6 +137,7 @@ import {
 } from '../src/theBoard.js';
 import { buildHallwaySnapshot } from '../src/hallwaySnapshot.js';
 import { expandRunsWithTrips } from '../src/routefinderStudents.js';
+import { WAYFINDER_SIGN_IN, needsWayfinderSignIn } from '../src/routefinderLoginStatus.js';
 import { POSTED_REG_ED_SPARES, POSTED_ROUTE_BUSES, POSTED_ROUTE_SHEET, POSTED_SPED_SPARES, seedPostedRouteBuses } from '../src/postedRouteBuses.js';
 import {
   DEFAULT_OOS_NOTICE_BODY,
@@ -417,6 +418,7 @@ async function publishOutOfService(rows, previousBuses) {
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || 'Routefinder did not take the substitution.');
+    noteWayfinderReady();
     substitutionFailed = false;
     for (const row of rows || []) {
       if (outOfServiceHasSpare(row)) substitutionPushed.add(busToken(row.usualBus));
@@ -427,7 +429,11 @@ async function publishOutOfService(rows, previousBuses) {
     }
   } catch (error) {
     substitutionFailed = true;
-    setOosStatus(`Saved on the board. Routefinder did not take the substitution. ${error.message || ''}`.trim());
+    if (needsWayfinderSignIn(error.message)) {
+      askForWayfinderLogin('Saved on the board.', document.querySelector('#oos-manager'));
+    } else {
+      setOosStatus(`Saved on the board. Routefinder did not take the substitution. ${error.message || ''}`.trim());
+    }
   } finally {
     substitutionPending -= 1;
   }
@@ -494,11 +500,15 @@ async function loadSubstitutions() {
   try {
     const response = await fetch('/api/the-board/substitutions');
     const data = await response.json().catch(() => ({}));
-    if (!response.ok || !Array.isArray(data.rows)) return;
+    if (!response.ok || !Array.isArray(data.rows)) {
+      if (needsWayfinderSignIn(data.error)) noticeWayfinderSignedOut();
+      return;
+    }
     if (!substitutionSyncReady()) {
       lastSubstitutionSyncAt = null;
       return;
     }
+    noteWayfinderReady();
     const remoteBuses = new Set(data.rows.map((row) => busToken(row?.usualBus)).filter(Boolean));
     const dropBuses = [...routeFinderBuses].filter((bus) => !remoteBuses.has(bus) && !substitutionPushed.has(bus));
     const merged = mergeRoutefinderOutOfService(outOfService(), data.rows, { dropBuses });
@@ -1112,6 +1122,7 @@ function openDarkPage(address = 'push') {
   document.body.classList.add('is-dark-open');
   document.title = 'Dark Bus Alerts';
   setScreenAddress(darkBusPath(), address);
+  guardWayfinderApp();
 }
 
 function closeDarkPage(address = 'push') {
@@ -1119,6 +1130,7 @@ function closeDarkPage(address = 'push') {
   document.body.classList.remove('is-dark-open');
   document.title = boardTabTitle();
   setScreenAddress(boardHomePath(), address);
+  syncWayfinderBanner();
 }
 
 function paintDarkPage(now, settings) {
@@ -1427,6 +1439,7 @@ function openStudentPage(address = 'push') {
   document.body.classList.add('is-student-open');
   document.title = 'Student Check Alerts';
   setScreenAddress(studentCheckPath(), address);
+  guardWayfinderApp();
 }
 
 function closeStudentPage(address = 'push') {
@@ -1434,6 +1447,7 @@ function closeStudentPage(address = 'push') {
   document.body.classList.remove('is-student-open');
   if (!darkPage || darkPage.hidden) document.title = boardTabTitle();
   setScreenAddress(boardHomePath(), address);
+  syncWayfinderBanner();
 }
 
 function paintStudentPage(now, settings, context) {
@@ -2180,6 +2194,7 @@ async function chooseStudent(match) {
     const data = await response.json().catch(() => ({}));
     if (Number(studentPickId) !== Number(match.id)) return;
     if (!response.ok) throw new Error(data.error || 'Student routes are not available right now.');
+    noteWayfinderReady();
     const filled = absenceStep === 'find' ? applyStudentRoutes(data.routes) : filledPortionIds().length;
     const contact = picked || data.contact;
     if (contact) showParentPhone(contact);
@@ -2189,6 +2204,11 @@ async function chooseStudent(match) {
     setNamedStatus(absentFormStatus, filled ? '' : 'No route is on file for that student.');
   } catch (error) {
     if (Number(studentPickId) !== Number(match.id)) return;
+    if (needsWayfinderSignIn(error.message)) {
+      askForWayfinderLogin('', absentForm);
+      setNamedStatus(absentFormStatus, '');
+      return;
+    }
     setNamedStatus(absentFormStatus, error.message || 'Student routes are not available right now.');
   }
 }
@@ -2199,7 +2219,12 @@ async function loadPickedPhone(studentId) {
   try {
     const response = await fetch(`/api/the-board/students?id=${encodeURIComponent(id)}`);
     const data = await response.json().catch(() => ({}));
-    if (!response.ok || Number(studentPickId) !== id) return;
+    if (Number(studentPickId) !== id) return;
+    if (!response.ok) {
+      if (needsWayfinderSignIn(data.error)) askForWayfinderLogin('', absentForm);
+      return;
+    }
+    noteWayfinderReady();
     if (data.routes) applyStudentRoutes(data.routes);
     if (data.contact) {
       showParentPhone(data.contact);
@@ -2237,6 +2262,7 @@ async function runStudentSearch(kind, query) {
     if (serial !== studentSearchSerial) return;
     if (findFieldValue(kind).trim() !== query.trim()) return;
     if (!response.ok) throw new Error(data.error || 'Student search is not available right now.');
+    noteWayfinderReady();
     const matches = Array.isArray(data.matches) ? data.matches : [];
     paintStudentMatches(matches);
     const empty = kind === 'phone'
@@ -2250,6 +2276,11 @@ async function runStudentSearch(kind, query) {
   } catch (error) {
     if (serial !== studentSearchSerial) return;
     clearStudentMatches();
+    if (needsWayfinderSignIn(error.message)) {
+      askForWayfinderLogin('', absentForm);
+      setNamedStatus(absentFormStatus, '');
+      return;
+    }
     setNamedStatus(absentFormStatus, error.message || 'Student search is not available right now.');
   }
 }
@@ -2294,12 +2325,18 @@ async function saveParentPhone() {
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || 'The phone could not be updated.');
+    noteWayfinderReady();
     const shown = formatPhone(data.phone || phone);
     if (input) input.value = shown;
     phoneOnFile = shown;
     setNamedStatus(status, 'Phone updated.');
     return true;
   } catch (error) {
+    if (needsWayfinderSignIn(error.message)) {
+      askForWayfinderLogin('', absentForm);
+      setNamedStatus(status, '');
+      return false;
+    }
     setNamedStatus(status, error.message || 'The phone could not be updated.');
     return false;
   }
@@ -2945,7 +2982,10 @@ function openAbsenceForm(kind = 'student') {
   paintPickedStudent('');
   applyAbsenceFind(note ? 'name' : 'phone');
   showAbsenceStep('find');
+  absentForm?.querySelector(':scope > .wayfinder-login-note')?.remove();
   absentDialog?.showModal();
+  if (note) syncWayfinderBanner();
+  else guardWayfinderApp();
   document.querySelector(note ? '#absent-name' : '#find-phone')?.focus();
 }
 
@@ -2983,6 +3023,7 @@ function openAbsenceEditor(id) {
   showCalendarPlan();
   showAbsenceStep('route');
   absentDialog?.showModal();
+  guardWayfinderApp();
   focusPortionChoice();
   if (studentPickId) void loadPickedPhone(studentPickId);
 }
@@ -3648,17 +3689,140 @@ const routefinderState = document.querySelector('#routefinder-state');
 const routefinderStatus = document.querySelector('#routefinder-status');
 const routefinderSignOut = document.querySelector('#routefinder-sign-out');
 
+let wayfinderConnected = null;
+let wayfinderLoginAsked = false;
+let wayfinderLoginLanded = false;
+
+function wayfinderHosts() {
+  const hosts = [];
+  if (darkPage && !darkPage.hidden) hosts.push(darkPage);
+  if (studentPage && !studentPage.hidden) hosts.push(studentPage);
+  const manager = document.querySelector('#oos-manager');
+  if (manager && !manager.hidden) hosts.push(manager);
+  if (absentDialog?.open && absenceEntryKind() !== 'note') hosts.push(absentForm);
+  return hosts.filter(Boolean);
+}
+
+function wayfinderBannerHost() {
+  let banner = document.querySelector('#wayfinder-login-banner');
+  if (banner) return banner;
+  const bar = document.querySelector('.the-board-bar');
+  if (!bar) return null;
+  banner = document.createElement('div');
+  banner.id = 'wayfinder-login-banner';
+  bar.after(banner);
+  return banner;
+}
+
+function showWayfinderLogin(host, detail = '') {
+  if (!host) return;
+  let note = host.querySelector(':scope > .wayfinder-login-note');
+  if (!note) {
+    note = document.createElement('p');
+    note.className = 'status is-warn wayfinder-login-note';
+    note.setAttribute('role', 'status');
+    const anchor = host.querySelector(':scope > .board-child-top, :scope > .board-editor-bar, :scope > h2');
+    if (anchor) anchor.after(note);
+    else host.prepend(note);
+  }
+  const nextDetail = detail || note.dataset.detail || '';
+  note.dataset.detail = nextDetail;
+  note.hidden = false;
+  note.replaceChildren();
+  note.append(document.createTextNode(`${nextDetail ? `${nextDetail} ` : ''}${WAYFINDER_SIGN_IN} `));
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'wayfinder-login-button';
+  button.textContent = 'Sign in';
+  button.addEventListener('click', () => openWayfinderSignIn());
+  note.append(button);
+}
+
+function syncWayfinderBanner() {
+  const banner = document.querySelector('#wayfinder-login-banner');
+  if (!banner) return;
+  banner.hidden = wayfinderHosts().length > 0 || !banner.querySelector('.wayfinder-login-note');
+}
+
+function markWayfinderSignedOut() {
+  wayfinderConnected = false;
+  document.querySelector('#routefinder-open')?.classList.add('needs-wayfinder');
+}
+
+function clearWayfinderLoginPrompt() {
+  wayfinderConnected = true;
+  wayfinderLoginAsked = false;
+  wayfinderLoginLanded = false;
+  document.querySelector('#routefinder-open')?.classList.remove('needs-wayfinder');
+  for (const note of document.querySelectorAll('.wayfinder-login-note')) note.remove();
+  const banner = document.querySelector('#wayfinder-login-banner');
+  if (banner) banner.hidden = true;
+}
+
+function askForWayfinderLogin(detail = '', host = null) {
+  if (boardSample || !isBoardBack()) return;
+  markWayfinderSignedOut();
+  wayfinderLoginAsked = true;
+  for (const open of wayfinderHosts()) showWayfinderLogin(open, open === host ? detail : '');
+  showWayfinderLogin(wayfinderBannerHost(), detail);
+  syncWayfinderBanner();
+}
+
+function guardWayfinderApp() {
+  if (boardSample || !isBoardBack() || wayfinderConnected !== false) return;
+  askForWayfinderLogin();
+}
+
+function noticeWayfinderSignedOut() {
+  if (boardSample || !isBoardBack()) return;
+  markWayfinderSignedOut();
+  if (!wayfinderLoginAsked && !wayfinderHosts().length) return;
+  askForWayfinderLogin();
+}
+
+function noteWayfinderReady() {
+  if (boardSample || !isBoardBack()) return;
+  if (wayfinderConnected === true && !wayfinderLoginAsked) return;
+  clearWayfinderLoginPrompt();
+}
+
+function landOnWayfinderLogin() {
+  if (boardSample || !isBoardBack() || wayfinderLoginLanded) return;
+  wayfinderLoginLanded = true;
+  if (routefinderDialog?.open) return;
+  if (routefinderPassword) routefinderPassword.value = '';
+  setNamedStatus(routefinderStatus, '');
+  routefinderDialog?.showModal();
+  routefinderUser?.focus();
+}
+
+function openWayfinderSignIn() {
+  if (!isBoardBack() || boardSample) return;
+  wayfinderLoginLanded = true;
+  if (routefinderPassword) routefinderPassword.value = '';
+  setNamedStatus(routefinderStatus, '');
+  loadRoutefinder();
+  if (!routefinderDialog?.open) routefinderDialog?.showModal();
+  routefinderUser?.focus();
+}
+
 function paintRoutefinder(login) {
   const connected = Boolean(login?.connected);
+  if (!login?.unknown) {
+    if (connected) clearWayfinderLoginPrompt();
+    else {
+      markWayfinderSignedOut();
+      if (wayfinderHosts().length) askForWayfinderLogin();
+      landOnWayfinderLogin();
+    }
+  }
   const account = document.querySelector('#board-routefinder');
   const name = document.querySelector('#routefinder-name');
   const opener = document.querySelector('#routefinder-open');
-  const label = connected ? `Routefinder: ${login.user}` : 'Routefinder is not connected';
+  const label = connected ? `Wayfinder: ${login.user}` : 'Wayfinder is not signed in';
   const who = connected ? String(login.user || '').trim() : 'Sign in';
   if (routefinderState) {
-    routefinderState.textContent = connected
-      ? `Signed in as ${login.user}.`
-      : 'Routefinder is not connected.';
+    routefinderState.textContent = connected ? `Signed in as ${login.user}.` : 'Wayfinder is not signed in.';
   }
   if (account) {
     account.textContent = label;
@@ -3666,7 +3830,7 @@ function paintRoutefinder(login) {
   }
   if (name) name.textContent = who;
   if (opener) {
-    const accessible = connected ? `Routefinder, signed in as ${who}` : 'Routefinder sign-in';
+    const accessible = connected ? `Wayfinder, signed in as ${who}` : 'Wayfinder sign-in';
     opener.title = accessible;
     opener.setAttribute('aria-label', accessible);
   }
@@ -3681,17 +3845,12 @@ async function loadRoutefinder() {
     const data = await response.json().catch(() => ({}));
     if (response.ok) paintRoutefinder(data);
   } catch {
-    paintRoutefinder({ connected: false });
+    paintRoutefinder({ connected: false, unknown: true });
   }
 }
 
 document.querySelector('#routefinder-open')?.addEventListener('click', () => {
-  if (!isBoardBack()) return;
-  if (routefinderPassword) routefinderPassword.value = '';
-  setNamedStatus(routefinderStatus, '');
-  loadRoutefinder();
-  if (!routefinderDialog?.open) routefinderDialog?.showModal();
-  routefinderUser?.focus();
+  openWayfinderSignIn();
 });
 
 document.querySelector('#routefinder-cancel')?.addEventListener('click', () => routefinderDialog?.close());
@@ -3713,8 +3872,13 @@ document.querySelector('#routefinder-form')?.addEventListener('submit', async (e
     if (!response.ok) throw new Error(data.error || 'That Routefinder sign-in was not accepted.');
     if (routefinderPassword) routefinderPassword.value = '';
     paintRoutefinder(data);
-    setNamedStatus(routefinderStatus, 'Signed in.');
+    routefinderDialog?.close();
+    if (absentDialog?.open && absenceEntryKind() !== 'note') {
+      setNamedStatus(absentFormStatus, 'Signed in. Look up the student again.');
+    }
+    if (document.querySelector('#oos-manager')?.hidden === false) setOosStatus('Signed in.');
     loadBoardTrips();
+    loadSubstitutions();
   } catch (error) {
     setNamedStatus(routefinderStatus, error.message || 'That Routefinder sign-in was not accepted.');
   }
@@ -4012,6 +4176,7 @@ absentDialog?.addEventListener('close', () => {
   studentSearchSerial += 1;
   clearStudentMatches();
   hideParentPhone();
+  syncWayfinderBanner();
 });
 
 function textAssignments() {
@@ -4363,7 +4528,8 @@ async function reportWayfinderAbsence(studentIds) {
       const sentence = await pushWayfinderAbsence(studentId);
       if (sentence) sentences.push(sentence);
     } catch (error) {
-      failures.push(error.message || 'Wayfinder did not take the absence.');
+      if (needsWayfinderSignIn(error.message)) askForWayfinderLogin('Saved on the board.', absentForm);
+      else failures.push(error.message || 'Wayfinder did not take the absence.');
     }
   }
   const saved = failures.length ? `Saved on the board. Wayfinder did not take the absence. ${failures[0]}` : '';
@@ -5190,6 +5356,7 @@ function openOosManager() {
   closeKeyPanel();
   manager.hidden = false;
   paintOosManager(true);
+  guardWayfinderApp();
   document.querySelector('#oos-manager-title')?.focus();
 }
 
@@ -5198,6 +5365,7 @@ function closeOosManager() {
   if (manager) manager.hidden = true;
   closeKeyPanel();
   if (boardToolName() === 'oos') clearBoardToolQuery();
+  syncWayfinderBanner();
 }
 
 function referrerIsThisSite() {
@@ -6330,7 +6498,11 @@ async function loadBoardTrips() {
   try {
     const response = await fetch('/api/the-board/trips');
     const data = await response.json().catch(() => ({}));
-    if (!response.ok || !Array.isArray(data.trips)) return;
+    if (!response.ok || !Array.isArray(data.trips)) {
+      if (needsWayfinderSignIn(data.error)) noticeWayfinderSignedOut();
+      return;
+    }
+    noteWayfinderReady();
     boardTrips = data.trips;
     paintBoard();
   } catch {
@@ -6604,12 +6776,12 @@ function installSamplePreview() {
   for (const bus of ['29', '38', '40']) powerKnownBuses.add(bus);
   const banner = document.createElement('p');
   banner.className = 'board-sample-banner';
-  banner.textContent = 'Example data. Routefinder is not signed in.';
+  banner.textContent = 'Example data. Wayfinder is not signed in.';
   document.querySelector('.the-board-brand div')?.append(banner);
   const opener = document.querySelector('#routefinder-open');
   if (opener) {
     opener.disabled = true;
-    opener.title = 'Example preview. Routefinder stays signed out.';
+    opener.title = 'Example preview. Wayfinder stays signed out.';
   }
   const who = document.querySelector('#routefinder-name');
   if (who) who.textContent = 'Examples';

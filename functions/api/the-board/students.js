@@ -7,11 +7,15 @@ import {
   studentRoutes,
   updateContactPhone,
 } from '../../../office-tracker/src/routefinderBoard.js';
+import { needsWayfinderSignIn } from '../../../office-tracker/src/routefinderLoginStatus.js';
 import { authFromRequest } from '../../../office-tracker/src/routefinderSession.js';
 
 function studentLookupError(error) {
   const message = error?.message || 'Student search is not available right now.';
-  const status = /not connected|in use|too broad|Choose a student|10-digit|not on a student/.test(message) ? 503 : 502;
+  const status =
+    needsWayfinderSignIn(message) || /in use|too broad|Choose a student|10-digit|not on a student/.test(message)
+      ? 503
+      : 502;
   return { status, message };
 }
 

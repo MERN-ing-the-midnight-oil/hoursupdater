@@ -24,6 +24,7 @@ import {
   rowsFromSubstitutions,
   substitutionBody,
 } from './routefinderSubstitutions.js';
+import { WAYFINDER_SIGN_IN } from './routefinderLoginStatus.js';
 
 // The office server supplies the saved sign-in. The live site passes credentials
 // in and never reads a file, so this stays empty until the office server sets it.
@@ -145,7 +146,7 @@ async function routeFinder(path, { token, client }, { method = 'GET', body, maxB
 
 async function tokenFor(auth) {
   const config = settings(auth);
-  if (!config.user || !config.password) throw new Error('Routefinder is not connected.');
+  if (!config.user || !config.password) throw new Error(WAYFINDER_SIGN_IN);
   if (session?.token && session.user === config.user && session.client === config.client) {
     hold(session);
     return session;

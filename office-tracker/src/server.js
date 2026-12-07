@@ -61,6 +61,7 @@ import {
   useRoutefinderLogin,
 } from './routefinderBoard.js';
 import { activeLogin, clearLogin, publicLogin, saveLogin } from './routefinderLogin.js';
+import { needsWayfinderSignIn } from './routefinderLoginStatus.js';
 import { routefinderAccount } from './routefinderSession.js';
 import { POSTED_ROUTE_BUSES } from './postedRouteBuses.js';
 import { readRouteTextOptIns, saveRouteTextOptIn } from './routeTextStore.js';
@@ -267,7 +268,10 @@ let busZoneCache = { at: 0, buses: [] };
 
 function studentLookupError(error) {
   const message = error?.message || 'Student search is not available right now.';
-  const status = /not connected|in use|too broad|Choose a student|10-digit|not on a student/.test(message) ? 503 : 502;
+  const status =
+    needsWayfinderSignIn(message) || /in use|too broad|Choose a student|10-digit|not on a student/.test(message)
+      ? 503
+      : 502;
   return { status, message };
 }
 
@@ -307,7 +311,7 @@ app.put('/api/the-board/routefinder', express.json({ limit: '8kb' }), async (req
     res.json(saveLogin(login));
   } catch (error) {
     const message = error?.message || 'That Routefinder sign-in was not accepted.';
-    const status = /not accepted|not connected|in use/.test(message) ? 401 : 502;
+    const status = /not accepted|in use/.test(message) || needsWayfinderSignIn(message) ? 401 : 502;
     res.status(status).json({ error: message });
   }
 });
@@ -385,7 +389,11 @@ app.put('/api/the-board/absences', express.json({ limit: '64kb' }), async (req, 
     res.json(await syncAbsenceRequirements({ studentId, days, requirementIds }));
   } catch (error) {
     const message = error?.message || 'Wayfinder did not take the absence.';
-    const status = /Choose a student|60 days/.test(message) ? 400 : /not connected|in use|not accepted/.test(message) ? 503 : 502;
+    const status = /Choose a student|60 days/.test(message)
+      ? 400
+      : /in use|not accepted/.test(message) || needsWayfinderSignIn(message)
+        ? 503
+        : 502;
     res.status(status).json({ error: message });
   }
 });

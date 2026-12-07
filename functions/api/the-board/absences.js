@@ -1,9 +1,10 @@
 import { syncAbsenceRequirements } from '../../../office-tracker/src/routefinderBoard.js';
+import { needsWayfinderSignIn } from '../../../office-tracker/src/routefinderLoginStatus.js';
 import { authFromRequest } from '../../../office-tracker/src/routefinderSession.js';
 
 function routeFinderError(error) {
   const message = error?.message || 'Wayfinder did not take the absence.';
-  const status = /not connected|in use|not accepted|Choose a student|60 days/.test(message) ? 503 : 502;
+  const status = needsWayfinderSignIn(message) || /in use|not accepted|Choose a student|60 days/.test(message) ? 503 : 502;
   if (/Choose a student|60 days/.test(message)) return { status: 400, message };
   return { status, message };
 }
