@@ -5692,12 +5692,12 @@ function keyRackSpareLines(row) {
     const same = PORTION_RUNS.every((run) => busKey(map[run]) === busKey(map.AM));
     if (same) {
       if (!map.AM) return ['No spare'];
-      if (busKey(map.AM) === busKey(row.usualBus)) return [`Stays on ${clean(row.usualBus)}`];
+      if (busKey(map.AM) === busKey(row.usualBus)) return ['No spare marked'];
       return [`Spare ${map.AM}`];
     }
     return PORTION_RUNS.map((run) => {
       if (!map[run]) return `${run} has no spare`;
-      if (busKey(map[run]) === busKey(row.usualBus)) return `${run} stays on ${clean(row.usualBus)}`;
+      if (busKey(map[run]) === busKey(row.usualBus)) return `${run} no spare marked`;
       return `${run} spare ${map[run]}`;
     });
   }
@@ -5876,6 +5876,14 @@ function logicOutBus(bus) {
   return `<span class="board-oos-mark is-crossed"><span class="board-oos-number">${escapeHtml(bus)}</span><span class="board-oos-x" aria-hidden="true"></span></span>`;
 }
 
+function logicAddButton(usual, route, portion) {
+  const when = portionRun(portion);
+  const label = route
+    ? `Add an out of service bus for route ${route}, ${when}`
+    : `Add an out of service bus for bus ${usual}, ${when}`;
+  return `<button type="button" class="board-logic-plus" data-logic-add data-logic-bus="${escapeHtml(usual)}" data-logic-route="${escapeHtml(route)}" data-logic-portion="${escapeHtml(when)}" aria-label="${escapeHtml(label)}">+</button>`;
+}
+
 function logicChartRow(row, portion, date, busRoutes, columns, sped, reg, wheelchairs) {
   const usual = clean(row.usualBus);
   const route = routeCoveredBy(row, busRoutes);
@@ -5887,9 +5895,10 @@ function logicChartRow(row, portion, date, busRoutes, columns, sped, reg, wheelc
     .map((spare) => {
       const matched = busKey(spare) === busKey(assigned);
       const unknown = spare === '?';
-      const label = unknown
-        ? `Bus ${usual} has no spare`
-        : `Bus ${usual} is assigned to bus ${spare}`;
+      if (unknown && matched) {
+        return `<td class="board-logic-mark" data-logic-spare="?">${logicAddButton(usual, route, portion)}</td>`;
+      }
+      const label = `Bus ${usual} is assigned to bus ${spare}`;
       const mark = matched
         ? `<span class="board-logic-check" role="img" aria-label="${escapeHtml(label)}">✓</span>`
         : '';
@@ -5956,8 +5965,9 @@ function logicChart(portion, pairs, date, busRoutes, live, sped, reg, wheelchair
 }
 
 // One chart for AM, one for MID, and one for PM. Rows are the buses that are
-// out. Columns are the buses assigned to them. A bus with no spare is labeled ?.
-// A check marks the match.
+// out. Columns are the buses assigned to them. A check marks that spare.
+// A bus with no spare is labeled ?. That column gets a plus for each bus,
+// which opens the out-of-service form for that route and part of the day.
 export function logicGridMarkup(rows, { date = '', current = '', busRoutes = {}, busRoutesByPortion = {}, sped = [], reg = [], wheelchairs = {} } = {}) {
   const today = date || boardDate();
   const live = portionRun(current);
@@ -5999,6 +6009,7 @@ export function keyRackPanelMarkup(rows, bus, date = '') {
 export function keyRackMarkup(rows, date = '', portion = '', busRoutes = {}) {
   const today = date || boardDate();
   const list = Array.isArray(rows) ? rows : [];
+  const comingOff = new Set(tagOffBuses(list, { date: today, portion }));
   const cells = KEY_RACK_ROWS.flat()
     .map((bus) => {
       if (!bus) return '<span class="board-key-gap"></span>';
@@ -6024,11 +6035,17 @@ export function keyRackMarkup(rows, date = '', portion = '', busRoutes = {}) {
       if (ahead) lines.unshift(`Tag goes up ${outOfServiceDateLabel(ahead)}`);
       const assignment = spareAssignmentWords(routes);
       if (assignment) lines.push(assignment[0].toUpperCase() + assignment.slice(1));
+      const dotted = !marked && comingOff.has(String(bus));
+      if (dotted) lines.unshift('Take the tag off');
       const lead = marked ? `Bus ${bus}, out of service` : `Bus ${bus}`;
       const spoken = [lead, ...lines].filter(Boolean).join('. ');
       const tip = lines.length ? ` data-oos-tip="${lines.map((line) => escapeHtml(line)).join('&#10;')}"` : '';
-      const fob = marked ? '<span class="board-key-tag" aria-hidden="true"></span>' : keyIcon();
-      const state = `${marked ? ' is-out' : ''}${routes.length ? ' is-assigned' : ''}`;
+      const fob = marked
+        ? '<span class="board-key-tag" aria-hidden="true"></span>'
+        : dotted
+          ? '<span class="board-key-tag is-remembered" aria-hidden="true"></span>'
+          : keyIcon();
+      const state = `${marked ? ' is-out' : ''}${dotted ? ' is-remembered' : ''}${routes.length ? ' is-assigned' : ''}`;
       return `<button type="button" class="board-key${state}" data-oos-hook="${escapeHtml(bus)}" aria-pressed="${marked ? 'true' : 'false'}" aria-label="${escapeHtml(spoken)}"${tip}><span class="board-key-num">${escapeHtml(bus)}</span><span class="board-key-hook" aria-hidden="true"></span>${fob}</button>`;
     })
     .join('');
@@ -6072,9 +6089,32 @@ function hookTagged(rows, bus, date, portion) {
   return rowsForKey(rows, bus).some((row) => rowOutDuring(row, portion, date));
 }
 
-// The tag change for the part of the day happening now.
-// Morning does not preview midday or afternoon. Midday does not preview the afternoon.
-// A spare that changes while the bus stays out does not move the tag.
+function previousTagSlot(date = '', portion = '', screen = null) {
+  const today = date || boardDate();
+  const portions = tagScreenPortions(screen);
+  const current = portionRun(portion);
+  let index = portions.indexOf(current);
+  if (index < 0) index = 0;
+  if (index === 0) return { date: shiftBoardDate(today, -1), portion: portions[portions.length - 1] };
+  return { date: today, portion: portions[index - 1] };
+}
+
+// Yesterday through the part of the day happening now, in order.
+function tagSlotsThrough(date, portion, screen) {
+  const today = date || boardDate();
+  const portions = tagScreenPortions(screen);
+  const current = portionRun(portion);
+  let index = portions.indexOf(current);
+  if (index < 0) index = 0;
+  const yesterday = shiftBoardDate(today, -1);
+  const slots = portions.map((part) => ({ date: yesterday, portion: part }));
+  for (let cursor = 0; cursor <= index; cursor += 1) slots.push({ date: today, portion: portions[cursor] });
+  return slots;
+}
+
+// Put a tag on for the part of the day that just started.
+// Once a tag comes off, the reminder stays through the end of that school day.
+// The next school day it is gone. A spare change while the bus stays out does not move the tag.
 export function tagReminders(rows, { date = '', portion = '', screen = null } = {}) {
   const today = date || boardDate();
   const portions = tagScreenPortions(screen);
@@ -6084,19 +6124,35 @@ export function tagReminders(rows, { date = '', portion = '', screen = null } = 
   const list = Array.isArray(rows) ? rows : [];
   const hooks = KEY_RACK_ROWS.flat().filter(Boolean);
   const slot = { date: today, portion: portions[index] };
-  const previous = index === 0
-    ? { date: shiftBoardDate(today, -1), portion: portions[portions.length - 1] }
-    : { date: today, portion: portions[index - 1] };
-  const before = new Map(hooks.map((bus) => [bus, hookTagged(list, bus, previous.date, previous.portion)]));
-  const up = [];
-  const down = [];
+  const previous = previousTagSlot(today, slot.portion, screen);
+  const slots = tagSlotsThrough(today, slot.portion, screen);
+  const groups = new Map();
+  const groupFor = (when) => {
+    const key = `${when.date}|${when.portion}`;
+    if (!groups.has(key)) groups.set(key, { slot: when, up: [], down: [] });
+    return groups.get(key);
+  };
   for (const bus of hooks) {
     const on = hookTagged(list, bus, slot.date, slot.portion);
-    if (on && !before.get(bus)) up.push(bus);
-    if (!on && before.get(bus)) down.push(bus);
+    if (on && !hookTagged(list, bus, previous.date, previous.portion)) groupFor(slot).up.push(bus);
+    if (on) continue;
+    let lastOn = -1;
+    for (let cursor = 0; cursor < slots.length - 1; cursor += 1) {
+      if (hookTagged(list, bus, slots[cursor].date, slots[cursor].portion)) lastOn = cursor;
+    }
+    if (lastOn < 0) continue;
+    const start = slots[lastOn + 1];
+    if (start.date !== today) continue;
+    groupFor(start).down.push(bus);
   }
-  if (!up.length && !down.length) return [];
-  return [{ when: tagWhenWords(slot, today, screen), up, down }];
+  return [...groups.values()]
+    .filter((group) => group.up.length || group.down.length)
+    .sort((a, b) => portions.indexOf(a.slot.portion) - portions.indexOf(b.slot.portion))
+    .map((group) => ({ when: tagWhenWords(group.slot, today, screen), up: group.up, down: group.down }));
+}
+
+export function tagOffBuses(rows, options = {}) {
+  return tagReminders(rows, options).flatMap((group) => group.down);
 }
 
 export function tagReminderMarkup(rows, options = {}) {

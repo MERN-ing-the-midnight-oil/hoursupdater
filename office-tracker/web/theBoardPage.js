@@ -4707,6 +4707,7 @@ const oosSpareWarning = document.querySelector('#oos-spare-warning');
 const spareListsForm = document.querySelector('#spare-lists-form');
 const spareListsDialog = document.querySelector('#spare-lists-dialog');
 let oosEditId = '';
+let oosPresetRoute = '';
 
 function routeWheelchairs() {
   return readJson(ROUTE_WC_KEY, {});
@@ -5300,7 +5301,10 @@ function paintOosManager(force = false) {
   noteOosHooksClock();
   const rows = outOfService();
   const options = oosManagerOptions();
-  const view = outOfServiceManagerView(rows, { ...options, chartDate: oosChartDate || options.date });
+  const view = outOfServiceManagerView(rows, {
+    ...options,
+    chartDate: oosChartDate || options.date,
+  });
   const signature = JSON.stringify(view);
   if (force || signature !== paintedOosManager) {
     paintedOosManager = signature;
@@ -5334,10 +5338,20 @@ function paintOosAddButton() {
 
 function showOosScreen(view) {
   const screen = view === 'charts' ? 'charts' : 'hooks';
+  const manager = document.querySelector('#oos-manager');
+  if (manager) {
+    manager.classList.toggle('is-hooks', screen === 'hooks');
+    manager.classList.toggle('is-charts', screen === 'charts');
+  }
   const hooks = document.querySelector('#oos-hooks-panel');
   const charts = document.querySelector('#oos-logic-stage');
   if (hooks) hooks.hidden = screen !== 'hooks';
   if (charts) charts.hidden = screen !== 'charts';
+  const add = document.querySelector('#oos-chart-add');
+  const side = document.querySelector('.board-hooks-side');
+  const nav = document.querySelector('#oos-logic-nav');
+  if (add && side && screen === 'hooks') side.prepend(add);
+  else if (add && nav && screen === 'charts') nav.after(add);
   for (const button of document.querySelectorAll('[data-oos-view]')) {
     const selected = button.dataset.oosView === screen;
     button.setAttribute('aria-selected', selected ? 'true' : 'false');
@@ -5395,7 +5409,6 @@ document.addEventListener('click', (event) => {
 });
 
 document.querySelector('#oos-open')?.addEventListener('click', openOosManager);
-document.querySelector('#oos-manager-close')?.addEventListener('click', closeOosManager);
 document.querySelector('#oos-logic-nav')?.addEventListener('click', (event) => {
   const step = event.target.closest('[data-logic-step]');
   const day = event.target.closest('[data-logic-date]');
@@ -5518,6 +5531,11 @@ document.querySelector('#oos-manager')?.addEventListener('click', (event) => {
   if (event.target.closest('[data-oos-apply]')) {
     commitOutOfService(applyOutOfServiceSpares(outOfService(), oosManagerOptions()));
     setOosStatus('');
+    return;
+  }
+  const logicAdd = event.target.closest('[data-logic-add]');
+  if (logicAdd) {
+    openLogicAddition(logicAdd);
     return;
   }
   const hook = event.target.closest('[data-oos-hook]');
@@ -5930,9 +5948,26 @@ function spareStatusPhrase(spares) {
   return OOS_PORTIONS.map((portion) => (map[portion] ? `${portion} spare ${map[portion]}` : `${portion} has no spare`)).join(', ');
 }
 
-function openOosForm({ row = null, usualBus = '', start = '' } = {}) {
+function openLogicAddition(button) {
+  const usualBus = button?.dataset.logicBus || '';
+  const route = button?.dataset.logicRoute || '';
+  const portion = String(button?.dataset.logicPortion || '').toUpperCase();
+  const existing = usualBus
+    ? outOfService().find((row) => busToken(row.usualBus) === busToken(usualBus))
+    : null;
+  openOosForm({
+    row: existing || null,
+    usualBus,
+    route,
+    portion: OOS_PORTIONS.includes(portion) ? portion : '',
+    start: selectedChartDate(),
+  });
+}
+
+function openOosForm({ row = null, usualBus = '', start = '', route = '', portion = '' } = {}) {
   if (!isBoardBack()) return;
   oosEditId = row?.id || '';
+  oosPresetRoute = String(route || '').trim();
   oosForm?.reset();
   const note = document.querySelector('#oos-note');
   if (note) note.value = row?.note || '';
@@ -5948,13 +5983,21 @@ function openOosForm({ row = null, usualBus = '', start = '' } = {}) {
   }
   mainFleetCache = null;
   const bus = row?.usualBus || usualBus || '';
+  const run = OOS_PORTIONS.includes(portion) ? portion : '';
+  if (run && bus) {
+    if (!row) {
+      for (const part of OOS_PORTIONS) spares[part] = part === run ? '' : bus;
+    } else if (!spares[run] || busToken(spares[run]) === busToken(bus)) {
+      spares[run] = '';
+    }
+  }
   const adding = !row && !String(bus).trim();
   const entry = document.querySelector('#oos-bus-entry');
   if (entry) {
     entry.dataset.open = adding ? 'yes' : '';
     entry.value = '';
   }
-  paintOosBus(bus, row?.route || '');
+  paintOosBus(bus, oosPresetRoute || row?.route || '');
   paintOosPortions(spares);
   paintOosEmailTemplate();
   refreshOosConfirm();
@@ -5964,7 +6007,9 @@ function openOosForm({ row = null, usualBus = '', start = '' } = {}) {
   const title = document.querySelector('#oos-dialog-title');
   if (title) title.textContent = row ? 'Update out of service' : 'Out of Service';
   oosDialog?.showModal();
-  if (adding) document.querySelector('#oos-bus-entry')?.focus();
+  const portionButton = run ? document.querySelector(`[data-spare-menu="${run}"] [data-spare-toggle]`) : null;
+  if (portionButton) portionButton.focus();
+  else if (adding) document.querySelector('#oos-bus-entry')?.focus();
   else document.querySelector('#oos-spare-all-button')?.focus();
 }
 
@@ -6121,7 +6166,7 @@ oosForm?.addEventListener('submit', async (event) => {
   try {
     commitOutOfService(
       addOutOfService(outOfService(), {
-        route: match.route,
+        route: oosPresetRoute || match.route,
         usualBus,
         spares,
         periods,
@@ -6130,7 +6175,7 @@ oosForm?.addEventListener('submit', async (event) => {
       })
     );
     const mailed = emailDriver
-      ? ` ${emailOutOfServiceDriver({ usualBus, spares, periods, route: match.route, note })}`
+      ? ` ${emailOutOfServiceDriver({ usualBus, spares, periods, route: oosPresetRoute || match.route, note })}`
       : '';
     const texted = textDriver ? await queueOutOfServiceText(usualBus) : '';
     oosForm.reset();

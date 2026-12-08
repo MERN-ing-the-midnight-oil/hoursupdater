@@ -20,7 +20,7 @@
     <link rel="icon" href="./favicon.ico" sizes="48x48" />
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="./styles.css" />
-    <link rel="stylesheet" href="./office.css?v=board-dash-50" />
+    <link rel="stylesheet" href="./office.css?v=board-dash-51" />
   </head>
   <body class="the-board-page">
     <script>
@@ -455,7 +455,7 @@
       <p id="student-check-status" class="status" role="status" hidden></p>
     </div>
 
-    <div id="oos-manager" class="board-editor board-oos-manager" hidden>
+    <div id="oos-manager" class="board-editor board-oos-manager is-hooks" hidden>
       <div class="board-editor-bar">
         <div class="board-child-top">
           <a class="board-back" href="/" aria-label="Back to Teamster Tracker">
@@ -467,30 +467,32 @@
           </a>
           <button type="button" class="board-home" data-board-home>Dispatch Dash</button>
           <h2 id="oos-manager-title" tabindex="-1">Out of Service</h2>
-          <p class="board-oos-ways">Two ways to mark Out of Service</p>
           <div class="board-oos-switch" role="tablist" aria-label="Out of Service">
             <button type="button" role="tab" id="oos-view-hooks" data-oos-view="hooks" aria-selected="true" aria-controls="oos-hooks-panel">On the hooks now</button>
             <button type="button" role="tab" id="oos-view-charts" data-oos-view="charts" aria-selected="false" aria-controls="oos-logic-stage" tabindex="-1">Charts</button>
           </div>
         </div>
-        <button type="button" class="secondary" id="oos-manager-close">Done</button>
       </div>
       <div id="oos-logic-nav" class="board-logic-nav"></div>
-      <button type="button" class="board-logic-add" id="oos-chart-add">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-        <span id="oos-chart-add-label">Add Out of Service Bus</span>
-      </button>
       <p id="oos-manager-status" class="status" role="status" hidden></p>
       <div class="board-key-board">
         <div class="board-key-column" id="oos-hooks-panel" role="tabpanel" aria-labelledby="oos-view-hooks">
-          <p class="board-key-live" id="oos-rack-live">Click a bus number to mark Out of Service</p>
-          <div class="board-key-scale">
-            <section class="board-key-stage" aria-label="Transportation key rack">
-              <h2 id="oos-rack-heading" class="visually-hidden">Key rack</h2>
-              <div id="oos-manager-rack"></div>
-            </section>
+          <div class="board-hooks-row">
+            <div class="board-key-scale">
+              <section class="board-key-stage" aria-label="Transportation key rack">
+                <h2 id="oos-rack-heading" class="visually-hidden">Key rack</h2>
+                <div id="oos-manager-rack"></div>
+              </section>
+            </div>
+            <aside class="board-hooks-side">
+              <button type="button" class="board-logic-add" id="oos-chart-add">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+                <span id="oos-chart-add-label">Add Out of Service Bus</span>
+              </button>
+              <p class="board-key-live" id="oos-rack-live">Click a bus number to mark Out of Service</p>
+              <div id="oos-tag-reminders" class="board-hooks-notes"></div>
+            </aside>
           </div>
-          <div id="oos-tag-reminders"></div>
         </div>
         <section class="board-logic-stage" id="oos-logic-stage" role="tabpanel" aria-labelledby="oos-view-charts" aria-label="Out of service buses and their substitutes" hidden>
           <div id="oos-logic-grids" class="board-logic-grids"></div>
@@ -1238,6 +1240,6 @@
         reveal();
       })();
     </script>
-    <script type="module" src="./the-board.js?v=board-dash-50"></script>
+    <script type="module" src="./the-board.js?v=board-dash-51"></script>
   </body>
 </html>

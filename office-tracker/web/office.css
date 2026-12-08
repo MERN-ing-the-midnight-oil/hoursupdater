@@ -15066,15 +15066,38 @@ button.board-alert-dismiss:hover {
 }
 
 .board-oos-manager {
+  gap: 0.4rem;
+  padding: 0.55rem 0.9rem 0.7rem;
   overflow: auto;
 }
 
-.board-oos-ways {
-  margin: 0;
-  color: #3d3428;
-  font-size: 1.05rem;
-  font-weight: 750;
-  line-height: 1.2;
+.board-oos-manager .board-editor-bar,
+.board-oos-manager .board-child-top {
+  flex-wrap: nowrap;
+  gap: 0.45rem 0.7rem;
+}
+
+.board-oos-manager .board-child-top {
+  flex: 1;
+  min-width: 0;
+}
+
+.board-oos-manager .board-editor-bar h2 {
+  font-size: 1.35rem;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.board-oos-manager.is-hooks #oos-logic-nav {
+  display: none;
+}
+
+.board-oos-manager .board-oos-switch button,
+.board-oos-manager .board-oos-switch button:hover,
+.board-oos-manager .board-oos-switch button:focus-visible {
+  width: auto;
+  height: 2rem;
+  padding: 0 0.75rem;
 }
 
 .board-oos-switch {
@@ -15126,7 +15149,11 @@ button.board-alert-dismiss:hover {
 }
 
 .board-key-board {
-  padding: 0.2rem 0 0.6rem;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0;
 }
 
 .board-key-column[hidden],
@@ -15136,11 +15163,11 @@ button.board-alert-dismiss:hover {
 
 .board-key-column {
   display: flex;
+  flex: 1;
   flex-direction: column;
-  gap: 0.35rem;
-  width: min(100%, calc(100dvh - 16rem));
-  margin-inline: auto;
+  width: 100%;
   min-width: 0;
+  min-height: 0;
 }
 
 .board-key-live {
@@ -15151,14 +15178,58 @@ button.board-alert-dismiss:hover {
   letter-spacing: 0.02em;
 }
 
+.board-hooks-row {
+  container-name: hooksrow;
+  container-type: size;
+  display: flex;
+  flex: 1;
+  align-items: flex-start;
+  gap: 0.75rem;
+  min-width: 0;
+  min-height: 0;
+}
+
 .board-key-scale {
-  width: 100%;
+  container-name: keyrack;
+  container-type: size;
+  flex: none;
+  width: min(100cqh, calc(100cqw - 17.25rem));
   aspect-ratio: 1;
   overflow: hidden;
 }
 
+.board-hooks-side {
+  display: flex;
+  flex: 0 0 16.5rem;
+  flex-direction: column;
+  gap: 0.5rem;
+  width: 16.5rem;
+  max-height: 100%;
+  min-height: 0;
+  overflow: auto;
+}
+
+.board-hooks-side .board-logic-add {
+  flex: none;
+  width: 100%;
+  margin: 0;
+  padding: 0.7rem 0.75rem;
+  border-radius: 0.55rem;
+  font-size: 1.05rem;
+  text-align: left;
+}
+
+.board-hooks-side .board-key-live {
+  flex: none;
+}
+
+.board-hooks-notes {
+  min-width: 0;
+}
+
 .board-tag-reminders {
-  margin: 0.45rem 0 0;
+  margin: 0;
+  box-sizing: border-box;
   padding: 0.65rem 0.75rem 0.75rem;
   border: 1px solid #d9d3c8;
   border-radius: 0.35rem;
@@ -15215,10 +15286,11 @@ button.board-alert-dismiss:hover {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  border: 1px solid #d9d3c8;
-  border-radius: 0.35rem;
+  border: 0.08em solid #d9d3c8;
+  border-radius: 0.55em;
   background: #f7f4ee;
-  box-shadow: inset 0 0 0 6px #fff;
+  box-shadow: inset 0 0 0 0.45em #fff;
+  font-size: max(2.3cqw, 0.58rem);
 }
 
 .board-key-rack {
@@ -15229,7 +15301,8 @@ button.board-alert-dismiss:hover {
   inset: 0;
   width: auto;
   height: auto;
-  padding: 0.28rem 0.12rem 0.12rem;
+  padding: 0.5em 0.22em 0.18em;
+  font-size: 1em;
 }
 
 .board-logic-add {
@@ -15561,6 +15634,28 @@ button.board-alert-dismiss:hover {
   line-height: 1;
 }
 
+.board-logic-plus {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.35rem;
+  height: 1.35rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.3rem;
+  background: #1b7a34;
+  color: #fff;
+  font-size: 1.05rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.board-logic-plus:hover,
+.board-logic-plus:focus-visible {
+  background: #15632a;
+  color: #fff;
+}
+
 @media (max-width: 900px) {
   .board-logic-stage {
     width: min(100%, calc(100dvh - 26rem));
@@ -15575,16 +15670,17 @@ button.board-alert-dismiss:hover {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.08rem;
+  gap: 0.15em;
   min-width: 0;
   height: 100%;
   margin: 0;
-  padding: 0.08rem 0.02rem 0;
+  padding: 0.12em 0.02em 0;
   border: 0;
-  border-radius: 0.35rem;
+  border-radius: 0.55em;
   background: transparent;
   color: var(--ink);
   box-shadow: none;
+  font-size: 1em;
   font-weight: 750;
   line-height: 1;
 }
@@ -15596,31 +15692,31 @@ button.board-alert-dismiss:hover {
 }
 
 .board-key-num {
-  font-size: 0.58rem;
+  font-size: 1em;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.04em;
   white-space: nowrap;
 }
 
 .board-key-hook {
-  width: 0.46rem;
-  height: 0.3rem;
-  border: 1.5px solid #8a6a32;
+  width: 0.8em;
+  height: 0.52em;
+  border: 0.12em solid #8a6a32;
   border-top: 0;
-  border-radius: 0 0 0.46rem 0.46rem;
+  border-radius: 0 0 0.8em 0.8em;
 }
 
 .board-key-icon {
-  width: 0.78rem;
-  height: 0.78rem;
-  margin-top: 0.04rem;
+  width: 1.35em;
+  height: 1.35em;
+  margin-top: 0.06em;
   color: #c4a15a;
 }
 
 .board-key-tag {
-  width: 0.58rem;
-  height: 0.82rem;
-  margin-top: 0.06rem;
+  width: 1em;
+  height: 1.4em;
+  margin-top: 0.08em;
   border-radius: 46% 46% 48% 48%;
   background: #e10600;
   box-shadow:
@@ -15632,14 +15728,14 @@ button.board-alert-dismiss:hover {
 .board-key-tag::before {
   content: '';
   position: absolute;
-  top: 0.1rem;
+  top: 0.16em;
   left: 50%;
-  width: 0.16rem;
-  height: 0.16rem;
-  margin-left: -0.08rem;
+  width: 0.28em;
+  height: 0.28em;
+  margin-left: -0.14em;
   border-radius: 50%;
   background: #fff8f2;
-  box-shadow: inset 0 0 0 1px #9d120c;
+  box-shadow: inset 0 0 0 0.06em #9d120c;
 }
 
 .board-key-tag.is-later,
@@ -15650,7 +15746,7 @@ button.board-alert-dismiss:hover {
 }
 
 .board-key-tag.is-later {
-  border: 1.5px dotted #e10600;
+  border: 0.12em dotted #e10600;
 }
 
 .board-key-tag.is-later::before {
@@ -15659,7 +15755,7 @@ button.board-alert-dismiss:hover {
 }
 
 .board-key-tag.is-remembered {
-  border: 1.5px dotted #1c1814;
+  border: 0.12em dotted #1c1814;
 }
 
 .board-key-tag.is-remembered::before {
@@ -15668,7 +15764,32 @@ button.board-alert-dismiss:hover {
 }
 
 .board-key-gap {
-  min-height: 1.6rem;
+  min-height: 0;
+}
+
+@media (max-width: 860px) {
+  .board-oos-manager .board-child-top {
+    flex-wrap: wrap;
+  }
+
+  .board-hooks-row {
+    container-type: normal;
+    flex: none;
+    flex-direction: column;
+    align-items: stretch;
+    height: auto;
+  }
+
+  .board-key-scale {
+    width: min(100%, calc(100dvh - 12rem));
+  }
+
+  .board-hooks-side {
+    flex: none;
+    width: min(100%, calc(100dvh - 12rem));
+    max-height: none;
+    overflow: visible;
+  }
 }
 
 .board-key-tip {

@@ -74,6 +74,7 @@ import {
   assignOutOfServiceSpare,
   keyRackMarkup,
   keyRackPanelMarkup,
+  logicGridMarkup,
   tagReminderMarkup,
   normalizeOutOfServicePeriods,
   outOfServiceDateChoices,
@@ -1179,13 +1180,18 @@ describe('out of service', () => {
     assert.match(cell(duringMorning, '11'), /<span class="board-key-tag"/);
     assert.doesNotMatch(cell(duringMorning, '11'), /is-remembered/);
     const afterMorning = keyRackMarkup([morningOnly], '2026-12-03', 'MID');
+    assert.match(cell(afterMorning, '11'), /is-remembered/);
+    assert.doesNotMatch(cell(afterMorning, '11'), /aria-haspopup/);
+    assert.match(cell(afterMorning, '11'), /Take the tag off/);
+    assert.match(cell(afterMorning, '11'), /Tag was up for AM/);
+    assert.match(cell(afterMorning, '11'), /aria-pressed="false"/);
     const afterDay = keyRackMarkup([morningOnly], '2026-12-03', 'PM');
-    for (const later of [afterMorning, afterDay]) {
-      assert.match(cell(later, '11'), /board-key-icon/);
-      assert.doesNotMatch(cell(later, '11'), /board-key-tag/);
-      assert.match(cell(later, '11'), /Tag was up for AM/);
-      assert.match(cell(later, '11'), /aria-pressed="false"/);
-    }
+    assert.match(cell(afterDay, '11'), /is-remembered/);
+    assert.match(cell(afterDay, '11'), /Take the tag off/);
+    assert.match(cell(afterDay, '11'), /Tag was up for AM/);
+    const nextMorning = keyRackMarkup([morningOnly], '2026-12-04', 'AM');
+    assert.match(cell(nextMorning, '11'), /board-key-icon/);
+    assert.doesNotMatch(cell(nextMorning, '11'), /board-key-tag/);
     const afternoonOnly = keyRackMarkup(
       [{ usualBus: '40', spareBus: '69', run: 'PM', periods: [{ start: '2026-12-03', end: '2026-12-03' }] }],
       '2026-12-03',
@@ -1200,8 +1206,7 @@ describe('out of service', () => {
       periods: [{ start: '2026-12-03', end: '2026-12-03' }],
     };
     const midReturn = keyRackMarkup([returns], '2026-12-03', 'MID');
-    assert.match(cell(midReturn, '19'), /board-key-icon/);
-    assert.doesNotMatch(cell(midReturn, '19'), /board-key-tag/);
+    assert.match(cell(midReturn, '19'), /is-remembered/);
     assert.match(cell(midReturn, '19'), /Tag was up for AM/);
     assert.match(cell(midReturn, '19'), /Tag goes up for PM/);
     const backOn = {
@@ -1212,10 +1217,17 @@ describe('out of service', () => {
     const backMorning = keyRackMarkup([backOn], '2026-12-03', 'AM');
     assert.match(cell(backMorning, '10'), /<span class="board-key-tag"/);
     assert.doesNotMatch(cell(backMorning, '10'), /is-remembered/);
+    assert.match(cell(backMorning, '10'), /AM spare 38/);
+    assert.match(cell(backMorning, '10'), /MID no spare marked/);
+    assert.match(cell(backMorning, '10'), /PM no spare marked/);
+    assert.doesNotMatch(cell(backMorning, '10'), /stays on/);
     const backAfternoon = keyRackMarkup([backOn], '2026-12-03', 'PM');
-    assert.match(cell(backAfternoon, '10'), /board-key-icon/);
-    assert.doesNotMatch(cell(backAfternoon, '10'), /board-key-tag/);
+    assert.match(cell(backAfternoon, '10'), /is-remembered/);
+    assert.match(cell(backAfternoon, '10'), /Take the tag off/);
     assert.match(cell(backAfternoon, '10'), /Tag was up for AM/);
+    const backNextDay = keyRackMarkup([backOn], '2026-12-04', 'PM');
+    assert.match(cell(backNextDay, '10'), /board-key-icon/);
+    assert.doesNotMatch(cell(backNextDay, '10'), /board-key-tag/);
   });
 
   it('lists when a red tag goes on a hook and when it comes off', () => {
@@ -1243,9 +1255,15 @@ describe('out of service', () => {
     const evening = tagReminderMarkup(rows, { date: '2026-12-03', portion: 'PM' });
     assert.match(evening, /1:00 PM/);
     assert.match(evening, /Put a tag on 19 and 40/);
-    assert.doesNotMatch(evening, /9:30 AM/);
+    assert.match(evening, /9:30 AM/);
+    assert.match(evening, /Take the tag off 10/);
+    assert.doesNotMatch(evening, /Take the tag off 10 and 19/);
     assert.doesNotMatch(evening, /Tomorrow/);
-    assert.doesNotMatch(evening, /Take the tag off/);
+    const nextDay = tagReminderMarkup(rows, { date: '2026-12-04', portion: 'PM' });
+    assert.match(nextDay, /Take the tag off 19, 37, and 40/);
+    assert.doesNotMatch(nextDay, /Take the tag off 10/);
+    const dayAfter = tagReminderMarkup(rows, { date: '2026-12-05', portion: 'AM' });
+    assert.match(dayAfter, /No tag changes for this part of the day/);
     const steady = tagReminderMarkup(
       [{ usualBus: '14', spares: { AM: '9', MID: '9', PM: '9' }, periods: [{ start: '2026-12-03', end: 'indefinitely' }] }],
       { date: '2026-12-03', portion: 'AM' }
@@ -1285,6 +1303,7 @@ describe('out of service', () => {
     const view = outOfServiceManagerView(rows, { date: '2026-12-03', portion: 'PM' });
     assert.match(view.reminders, /1:00 PM/);
     assert.match(view.reminders, /Put a tag on 19 and 40/);
+    assert.match(view.rack, /class="board-key is-remembered" data-oos-hook="10"/);
     assert.doesNotMatch(view.reminders, /Tomorrow/);
   });
 
@@ -1375,12 +1394,27 @@ describe('out of service', () => {
     assert.doesNotMatch(midday, /data-logic-column="10"/);
     assert.match(midday, /data-logic-column="\?"/);
     assert.match(midday, /aria-label="No spare"/);
-    assert.match(mark(midday, '10', '?'), /is-match/);
-    assert.match(midday, /Bus 10 has no spare/);
+    assert.doesNotMatch(mark(midday, '10', '?'), /is-match/);
+    assert.match(midday, /class="board-logic-plus" data-logic-add data-logic-bus="10" data-logic-route="" data-logic-portion="MID"/);
+    assert.match(midday, /Add an out of service bus for bus 10, MID/);
+    assert.doesNotMatch(midday, /Bus 10 has no spare/);
     assert.match(afternoon, /is-now/);
     assert.match(afternoon, /Route 19/);
     assert.match(mark(afternoon, '14', '45'), /is-match/);
-    assert.match(mark(afternoon, '10', '?'), /is-match/);
+    assert.match(afternoon, /data-logic-portion="PM"/);
+    assert.doesNotMatch(mark(afternoon, '10', '?'), /is-match/);
+    const unknowns = logicGridMarkup(
+      [
+        { usualBus: '10', route: '15', spares: { AM: '10', MID: '10', PM: '10' }, periods: [{ start: '2026-12-03', end: '2026-12-03' }] },
+        { usualBus: '19', route: '75', spares: { AM: '19', MID: '19', PM: '19' }, periods: [{ start: '2026-12-03', end: '2026-12-03' }] },
+      ],
+      { date: '2026-12-03' }
+    );
+    const unknownMid = grid(unknowns, 'MID');
+    assert.equal(unknownMid.match(/board-logic-check/g), null);
+    assert.equal(unknownMid.match(/board-logic-plus/g).length, 2);
+    assert.match(unknownMid, /data-logic-route="15"[^>]*data-logic-portion="MID"/);
+    assert.match(unknownMid, /data-logic-route="75"[^>]*data-logic-portion="MID"/);
     assert.doesNotMatch(afternoon, /data-logic-bus="11"/);
     const nextDay = outOfServiceManagerView(rows, { ...options, date: '2026-12-04', portion: '' });
     assert.match(mark(grid(nextDay.logic, 'AM'), '14', '22'), /is-match/);
