@@ -5,6 +5,7 @@ import {
   absenceRequirementBody,
   absenceRequirementPlans,
   requirementIdsOf,
+  tripIdsForAbsencePlan,
 } from '../office-tracker/src/routefinderAbsences.js';
 
 describe('absence requirements for Wayfinder', () => {
@@ -74,5 +75,33 @@ describe('absence requirements for Wayfinder', () => {
     assert.equal(body.Thursday, true);
     assert.equal(body.Friday, false);
     assert.deepEqual(requirementIdsOf([4, '4', 0, -1, 9, 4]), [4, 9]);
+  });
+
+  it('connects the absence to the trips that run that part of the day', () => {
+    const week = { Sunday: false, Monday: true, Tuesday: true, Wednesday: true, Thursday: true, Friday: true, Saturday: false };
+    const notThursday = { ...week, Thursday: false };
+    const thursday = { Sunday: false, Monday: false, Tuesday: false, Wednesday: false, Thursday: true, Friday: false, Saturday: false };
+    const trips = [
+      { id: 42, name: 'S 04 AM Columbia', session: 0, start: '07:15:00', ...week },
+      { id: 77, name: 'S 04 PM COL', session: 1, start: '14:30:00', ...notThursday },
+      { id: 88, name: 'S 04 PM COL Early Release', session: 1, start: '12:20:00', ...thursday },
+      { id: 19, name: 'MD 04 Shuttle', session: 2, start: '11:40:00', ...week },
+    ];
+    const [thursdayAfternoon] = absenceRequirementPlans([{ date: '2026-12-03', when: 'PM' }]);
+    assert.deepEqual(tripIdsForAbsencePlan(trips, thursdayAfternoon), [88]);
+    const [weekOfAfternoons] = absenceRequirementPlans([
+      { date: '2026-12-07', when: 'PM' },
+      { date: '2026-12-08', when: 'PM' },
+      { date: '2026-12-09', when: 'PM' },
+      { date: '2026-12-10', when: 'PM' },
+      { date: '2026-12-11', when: 'PM' },
+    ]);
+    assert.deepEqual(tripIdsForAbsencePlan(trips, weekOfAfternoons), [77, 88]);
+    const [morning] = absenceRequirementPlans([{ date: '2026-12-03', when: 'AM' }]);
+    assert.deepEqual(tripIdsForAbsencePlan(trips, morning), [42]);
+    assert.deepEqual(
+      tripIdsForAbsencePlan([{ id: 9, name: '61 AM WHATCOM', session: 0, start: '08:00:00' }], morning),
+      [9]
+    );
   });
 });

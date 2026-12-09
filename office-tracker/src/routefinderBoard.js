@@ -14,6 +14,7 @@ import {
   absenceRequirementPlans,
   ABSENCE_NO_TRANSPORTATION_ID,
   requirementIdsOf,
+  tripIdsForAbsencePlan,
 } from './routefinderAbsences.js';
 import {
   normalizeResource,
@@ -463,34 +464,56 @@ export async function boardTrips(auth) {
   return trips;
 }
 
-export async function studentRoutes(id, auth) {
-  const studentId = Number(id);
-  if (!Number.isInteger(studentId) || studentId <= 0) throw new Error('Choose a student.');
-  const current = await tokenFor(auth);
-  const schedules = await routeFinder(`/studentschedules?DBID=${encodeURIComponent(current.dbid)}&StudentID=${studentId}`, current);
+const TRIP_WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+function scheduledTrip(item) {
+  const id = Number(item?.Id);
+  const name = String(item?.Name || '').trim();
+  if (!name || !Number.isInteger(id) || id <= 0) return null;
+  const session = Number(item?.Session);
+  const trip = {
+    id,
+    name,
+    session: Number.isInteger(session) ? session : item?.Session,
+    type: item?.TripTypeName || '',
+    start: item?.StartTime || '',
+    end: item?.FinishTime || item?.EndTime || '',
+    disabled: Boolean(item?.Disabled),
+  };
+  for (const day of TRIP_WEEKDAYS) {
+    if (typeof item?.[day] === 'boolean') trip[day] = item[day];
+  }
+  return trip;
+}
+
+async function scheduledTrips(current, studentId) {
+  const schedules = await routeFinder(
+    `/studentschedules?DBID=${encodeURIComponent(current.dbid)}&StudentID=${studentId}`,
+    current
+  );
   const tripIds = [];
   for (const row of schedules?.Items || []) {
     const tripId = Number(row?.TripId);
     const dbid = Number(row?.DBID);
-    if (!Number.isInteger(tripId)) continue;
+    if (!Number.isInteger(tripId) || tripId <= 0) continue;
     if (Number.isInteger(dbid) && String(dbid) !== String(current.dbid)) continue;
     if (!tripIds.includes(tripId)) tripIds.push(tripId);
   }
   const trips = await Promise.all(
-    tripIds.slice(0, 12).map(async (tripId) => {
+    tripIds.map(async (tripId) => {
       const json = await routeFinder(`/trips?DBID=${encodeURIComponent(current.dbid)}&Id=${tripId}`, current);
       const trip = (json?.Items || []).find((item) => Number(item?.Id) === tripId) || json?.Items?.[0];
-      if (!trip?.Name) return null;
-      return {
-        name: String(trip.Name),
-        session: trip.Session,
-        type: trip.TripTypeName || '',
-        start: trip.StartTime || '',
-        disabled: Boolean(trip.Disabled),
-      };
+      return scheduledTrip(trip);
     })
   );
-  return portionsFromTrips(trips.filter(Boolean));
+  return trips.filter(Boolean);
+}
+
+export async function studentRoutes(id, auth) {
+  const studentId = Number(id);
+  if (!Number.isInteger(studentId) || studentId <= 0) throw new Error('Choose a student.');
+  const current = await tokenFor(auth);
+  return portionsFromTrips(await scheduledTrips(current, studentId));
 }
 
 const CATALOG_BYTES = 8_000_000;
@@ -679,7 +702,9 @@ async function deleteAbsenceRequirement(current, studentId, requirementId) {
 }
 
 // The days the office chose become additional No Transportation requirements.
-// Removing the absence deletes only requirements this board created.
+// Each requirement is attached to the student's trips for that part of the day,
+// so the absence comes off that route. Removing the absence deletes only
+// requirements this board created.
 export async function syncAbsenceRequirements({ studentId, days, requirementIds } = {}, auth) {
   const id = Number(studentId);
   if (!Number.isInteger(id) || id <= 0) throw new Error('Choose a student.');
@@ -688,9 +713,15 @@ export async function syncAbsenceRequirements({ studentId, days, requirementIds 
   const previous = requirementIdsOf(requirementIds);
   const current = await tokenFor(auth);
   const plans = absenceRequirementPlans(chosen);
+  const trips = plans.length ? await scheduledTrips(current, id) : [];
+  const linked = plans.map((plan) => {
+    const tripIds = tripIdsForAbsencePlan(trips, plan);
+    if (!tripIds.length) throw new Error('Wayfinder did not connect that absence to a route.');
+    return { plan, tripIds };
+  });
   const created = [];
   try {
-    for (const plan of plans) {
+    for (const { plan, tripIds } of linked) {
       const body = absenceRequirementBody(plan, { studentId: id, dbid: current.dbid });
       const saved = await routeFinder(`/studentrequirements/${encodeURIComponent(current.dbid)}/${id}`, current, {
         method: 'POST',
@@ -699,10 +730,14 @@ export async function syncAbsenceRequirements({ studentId, days, requirementIds 
       });
       const requirementId = await requirementIdForPlan(current, id, plan, saved);
       if (!requirementId) throw new Error('Wayfinder did not save the absence.');
-      const params = requirementQuery({ ...body, Id: requirementId });
+      const params = requirementQuery({
+        Id: requirementId,
+        DBID: Number(current.dbid),
+        StudentId: id,
+      });
       await routeFinder(`/requirementaffectedtrips?${params}`, current, {
         method: 'PUT',
-        body: JSON.stringify([id]),
+        body: JSON.stringify(tripIds),
         maxBytes: 200_000,
       });
       created.push(requirementId);

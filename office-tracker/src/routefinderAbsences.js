@@ -1,7 +1,9 @@
+import { portionOfTrip, tripWeekdays } from './routefinderStudents.js';
 import { absenceDay, absencePortions } from './theBoard.js';
 
 // Routefinder sessions. Midday on this board is a shuttle trip.
 const SESSIONS = { AM: 0, PM: 1, MID: 2 };
+const PORTION_BY_SESSION = { 0: 'AM', 1: 'PM', 2: 'MID' };
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 // "None" in the district's No Transportation list. An additional requirement
@@ -86,6 +88,33 @@ export function absenceRequirementBody(plan, { studentId, dbid, id = 0 } = {}) {
     SetRecurrence: false,
     ShouldUpdateBothRequirements: false,
   };
+}
+
+function tripPortion(trip) {
+  const session = Number(trip?.session);
+  const normalized = Number.isInteger(session) ? { ...trip, session } : trip;
+  return portionOfTrip(normalized) || PORTION_BY_SESSION[session] || '';
+}
+
+// Trip ids this absence takes the student off. The requirement itself does not
+// name a route; Wayfinder only drops the student from the trips we send.
+// A Thursday afternoon is the early-release trip, not the regular afternoon
+// that skips Thursday.
+export function tripIdsForAbsencePlan(trips, plan) {
+  const portion = PORTION_BY_SESSION[plan?.sessionId];
+  if (!portion) return [];
+  const wanted = WEEKDAYS.filter((day) => plan?.weekdays?.[day]);
+  if (!wanted.length) return [];
+  const ids = [];
+  for (const trip of trips || []) {
+    const id = Number(trip?.id);
+    if (!Number.isInteger(id) || id <= 0 || ids.includes(id)) continue;
+    if (tripPortion(trip) !== portion) continue;
+    const days = tripWeekdays(trip);
+    if (days && !wanted.some((day) => days.includes(day))) continue;
+    ids.push(id);
+  }
+  return ids;
 }
 
 export function requirementIdsOf(value) {
