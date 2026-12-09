@@ -9,6 +9,8 @@ import {
   absenceMarkup,
   absenceNeedsRadio,
   absenceStopState,
+  schoolFromZone,
+  trackAbsenceRoute,
   busIsStopped,
   driverContacted,
   markAbsenceStop,
@@ -3285,6 +3287,86 @@ describe('absent student priority', () => {
     assert.match(listed, /board-stop-time">7:45 AM</);
     assert.match(listed, /board-portion">AM</);
     assert.doesNotMatch(listed, /board-portion">AM /);
+  });
+
+  it('moves a student up when the bus arrives at the last school of the previous segment', () => {
+    assert.equal(schoolFromZone('Lowell'), 'Lowell');
+    assert.equal(schoolFromZone('Bellingham High (South)'), 'Bellingham High');
+    assert.equal(schoolFromZone('Transportation'), '');
+    const note = 'AW, LOW/BHS';
+    const open = {
+      nowMinutes: 8 * 60,
+      clocks,
+      note,
+      stops: [{ portion: 'PM', minutes: 15 * 60 }],
+      clockOuts: { AM: 9 * 60, PM: 16 * 60 },
+    };
+    const before = absenceStopState(jonah, { ...open, zones: { AM: 'Alderwood' } });
+    assert.equal(before.waiting, true);
+    assert.equal(before.callAfter, 'Lowell');
+    assert.equal(before.previousSchool, 'Lowell');
+    const arrived = absenceStopState(jonah, { ...open, zones: { AM: 'Lowell' } });
+    assert.equal(arrived.waiting, false);
+    const remembered = absenceStopState(
+      { ...jonah, routeSchool: 'Lowell', routeArrived: true },
+      { ...open, zones: { AM: 'Transportation' } }
+    );
+    assert.equal(remembered.waiting, false);
+    const stillThere = absenceStopState(jonah, {
+      ...open,
+      nowMinutes: 10 * 60,
+      clockOuts: { AM: 9 * 60, PM: 16 * 60 },
+      zones: { AM: 'Alderwood' },
+    });
+    assert.equal(stillThere.waiting, true);
+    const over = absenceStopState(jonah, {
+      ...open,
+      nowMinutes: 10 * 60,
+      zones: { AM: 'Transportation' },
+    });
+    assert.equal(over.waiting, false);
+    const morning = absenceStopState(
+      { ...jonah, when: 'AM' },
+      { ...open, stops: [{ portion: 'AM', minutes: 7 * 60 }], clockOuts: { AM: 9 * 60 }, zones: { AM: 'Alderwood' } }
+    );
+    assert.equal(morning.waiting, false);
+    const held = absentStudentManagerMarkup([jonah], {
+      nowMinutes: 8 * 60,
+      clocksFor: () => clocks,
+      stopsFor: () => [{ portion: 'PM', minutes: 15 * 60 }],
+      clockOutsFor: () => ({ AM: 9 * 60, PM: 16 * 60 }),
+      zonesFor: () => ({ AM: 'Alderwood' }),
+      noteFor: () => note,
+      speedFor: () => 0,
+    });
+    assert.match(held, /is-waiting/);
+    assert.match(held, /Call after Lowell Route/);
+    assert.doesNotMatch(held, /board-paddle|Call at /);
+    const seen = trackAbsenceRoute(jonah, { zone: 'Lowell', previousSchool: 'Lowell' });
+    assert.equal(seen.routeArrived, true);
+    const left = trackAbsenceRoute(seen, { zone: 'Transportation', previousSchool: 'Lowell' });
+    assert.equal(left.routeArrived, true);
+    const due = { id: 'due', name: 'Imani Brooks', route: '31', when: 'PM', routeSchool: 'Lowell', routeArrived: true };
+    const later = { id: 'later', name: 'June Alvarez', route: '35', when: 'PM' };
+    const rows = rankAbsenceRows([jonah, maya, due, later], (item) => ({
+      nowMinutes: 10 * 60,
+      clocks,
+      note: item.id === 'later' ? 'GEN, KMS/BHS' : note,
+      stops: [
+        { portion: 'AM', minutes: 7 * 60 + 45 },
+        { portion: 'PM', minutes: 15 * 60 },
+      ],
+      clockOuts: { AM: 9 * 60, PM: 16 * 60 },
+      zones: item.id === 'later' ? { AM: 'Geneva' } : { AM: 'Alderwood' },
+    }));
+    assert.deepEqual(
+      rows.map((row) => row.item.name),
+      ['Imani Brooks', 'Jonah Hale', 'June Alvarez', 'Maya Chen']
+    );
+    assert.equal(rows[0].state.waiting, false);
+    assert.equal(rows[1].state.callAfter, 'Lowell');
+    assert.equal(rows[2].state.callAfter, 'Kulshan');
+    assert.equal(rows[3].state.settled, true);
   });
 });
 

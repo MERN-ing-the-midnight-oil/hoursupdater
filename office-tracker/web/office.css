@@ -13907,6 +13907,10 @@ button.board-make:focus-visible {
   background: #fff1f1;
 }
 
+.the-board-absent .board-office-table tbody tr.is-waiting {
+  background: #f6f1e4;
+}
+
 .board-knows-cell,
 .board-attempts-cell {
   width: 1%;
@@ -13940,6 +13944,19 @@ button.board-make:focus-visible {
   align-items: center;
   column-gap: 0.4rem;
   min-width: 0;
+}
+
+.board-call-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.08rem;
+  min-width: 0;
+}
+
+.board-wait-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #6b5a32;
 }
 
 .board-student-marks {
@@ -14042,6 +14059,10 @@ button.board-make:focus-visible {
 
 .board-office-table tr.is-stopped td:first-child {
   box-shadow: inset 4px 0 0 #d61f1f;
+}
+
+.board-office-table tr.is-waiting td:first-child {
+  box-shadow: inset 4px 0 0 #8a7340;
 }
 
 .board-office-table tr.is-settled {

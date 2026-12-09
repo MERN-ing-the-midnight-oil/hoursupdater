@@ -86,6 +86,7 @@ import {
   adminAbsenceNotesMarkup,
   officeTableMarkup,
   absenceStopState,
+  trackAbsenceRoute,
   markAbsenceStop,
   shouldMarkAbsenceStop,
   announcementInk,
@@ -1808,11 +1809,43 @@ function factForRoute(facts, route) {
   return facts.get(String(route || '').trim().toLowerCase()) || { stops: [], clockOuts: {}, buses: {} };
 }
 
-function speedForFleet(bus) {
+function zoneReading(bus) {
   const key = powerBusKey(bus);
   if (!key) return null;
-  const zone = busZones.find((item) => powerBusKey(item.fleet) === key);
+  return busZones.find((item) => powerBusKey(item.fleet) === key) || null;
+}
+
+function speedForFleet(bus) {
+  const zone = zoneReading(bus);
   return zone && Number.isFinite(Number(zone.speed)) ? Number(zone.speed) : null;
+}
+
+function zoneNameForFleet(bus) {
+  return String(zoneReading(bus)?.zone || '');
+}
+
+function portionZones(fact) {
+  const zones = {};
+  for (const part of ['AM', 'MID', 'PM']) {
+    if (fact?.buses?.[part]) zones[part] = zoneNameForFleet(fact.buses[part]);
+  }
+  return zones;
+}
+
+function routeNoteFor(route) {
+  const runs = clocksForRoute(route).runs || [];
+  return String(runs.find((run) => String(run?.note || '').trim())?.note || '');
+}
+
+function absenceLiveContext(item, fact, now) {
+  return {
+    nowMinutes: now,
+    clocks: clocksForRoute(item.route).runs,
+    stops: fact.stops,
+    clockOuts: fact.clockOuts,
+    zones: portionZones(fact),
+    note: routeNoteFor(item.route),
+  };
 }
 
 function rememberAbsenceStops(date = new Date()) {
@@ -1824,13 +1857,13 @@ function rememberAbsenceStops(date = new Date()) {
   for (const item of absencesForDate(list, boardDate(date))) {
     if (absenceKind(item?.kind) === 'note') continue;
     const fact = factForRoute(facts, item.route);
-    const state = absenceStopState(item, {
-      nowMinutes: now,
-      clocks: clocksForRoute(item.route).runs,
-      stops: fact.stops,
-      clockOuts: fact.clockOuts,
-    });
-    const bus = fact.buses[state.portion] || '';
+    const state = absenceStopState(item, absenceLiveContext(item, fact, now));
+    const bus = fact.buses[state.previousPortion] || fact.buses[state.portion] || '';
+    const tracked = trackAbsenceRoute(item, { zone: zoneNameForFleet(bus), previousSchool: state.previousSchool });
+    if (tracked !== item) {
+      list = list.map((row) => (row?.id === item.id ? tracked : row));
+      changed = true;
+    }
     if (!shouldMarkAbsenceStop(state, speedForFleet(bus))) continue;
     const marked = markAbsenceStop(list, item.id, state.portion);
     if (marked !== list) {
@@ -1848,12 +1881,8 @@ function absenceNeedsCloseWatch(date = new Date()) {
   return absencesForDate(absences(), boardDate(date)).some((item) => {
     if (absenceKind(item?.kind) === 'note') return false;
     const fact = factForRoute(facts, item.route);
-    return absenceStopState(item, {
-      nowMinutes: now,
-      clocks: clocksForRoute(item.route).runs,
-      stops: fact.stops,
-      clockOuts: fact.clockOuts,
-    }).watch;
+    const state = absenceStopState(item, absenceLiveContext(item, fact, now));
+    return state.watch || state.waiting;
   });
 }
 
@@ -1874,6 +1903,8 @@ function paintBoard(date = new Date()) {
       nowMinutes: now,
       stopsFor: (item) => factForRoute(facts, item.route).stops,
       clockOutsFor: (item) => factForRoute(facts, item.route).clockOuts,
+      zonesFor: (item) => portionZones(factForRoute(facts, item.route)),
+      noteFor: (item) => routeNoteFor(item.route),
       busFor: (item, state) => {
         const buses = factForRoute(facts, item.route).buses;
         return buses[state?.portion] || buses.AM || buses.MID || buses.PM || '';
@@ -3056,6 +3087,8 @@ function paintAbsenceEditor() {
       nowMinutes: minutesNow(now),
       stopsFor: (item) => factForRoute(facts, item.route).stops,
       clockOutsFor: (item) => factForRoute(facts, item.route).clockOuts,
+      zonesFor: (item) => portionZones(factForRoute(facts, item.route)),
+      noteFor: (item) => routeNoteFor(item.route),
       busFor: (item, state) => {
         const buses = factForRoute(facts, item.route).buses;
         return buses[state?.portion] || buses.AM || buses.MID || buses.PM || '';

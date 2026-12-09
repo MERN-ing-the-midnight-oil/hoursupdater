@@ -966,13 +966,26 @@ export function darkBusSkip(profile) {
   return '';
 }
 
-export function isSchoolZone(zone) {
+function zoneSchoolName(zone) {
   const name = clean(zone)
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, ' ')
     .trim();
-  if (!name || isYardZone(zone)) return false;
-  return DESTINATION_SCHOOLS.some((school) => name === school || name.startsWith(`${school} `));
+  if (!name || isYardZone(zone)) return '';
+  const schools = [...DESTINATION_SCHOOLS].sort((a, b) => b.length - a.length);
+  return schools.find((school) => name === school || name.startsWith(`${school} `)) || '';
+}
+
+export function isSchoolZone(zone) {
+  return Boolean(zoneSchoolName(zone));
+}
+
+// "Lowell", "Bellingham High (South)", and "Squalicum (Lower)" name the school.
+// The yard, a street, and a blank reading do not.
+export function schoolFromZone(zone) {
+  const school = zoneSchoolName(zone);
+  if (!school) return '';
+  return school.replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
 }
 
 // The Zonar name for a route-note school code. An unknown code has no zone.
@@ -1785,6 +1798,11 @@ export function carryAbsenceNotices(previous, next) {
     else delete carried.toldAt;
     if (old.radioAt) carried.radioAt = old.radioAt;
     else delete carried.radioAt;
+    if (old.routeSchool) carried.routeSchool = old.routeSchool;
+    else delete carried.routeSchool;
+    if (old.routeArrived) carried.routeArrived = true;
+    else delete carried.routeArrived;
+    delete carried.routeLeftAt;
     if (old.contactedAt) carried.contactedAt = old.contactedAt;
     else delete carried.contactedAt;
     if (absenceAttempts(old)) carried.attempts = absenceAttempts(old);
@@ -1871,7 +1889,28 @@ function metPortions(item) {
 // are over, and that student drops out of the call list. An afternoon or midday
 // school time is the bus about to leave school, so it orders the list and opens
 // a close watch, and the run stays a priority until its clock-out.
-export function absenceStopState(item, { nowMinutes = null, clocks, stops = [], clockOuts = {} } = {}) {
+// The row waits for the last school on the segment before this student's.
+// It moves up when that bus arrives there. A call at the school door is the point.
+function namedSchool(code) {
+  const key = clean(code).toUpperCase();
+  if (!key) return '';
+  const label = schoolDestinationLabel(key);
+  if (!label || label.toUpperCase() === key) return '';
+  return label;
+}
+
+export function previousSegmentSchool(note, portion) {
+  const part = absencePortions(portion)[0];
+  const earlier = part === 'PM' ? ['MID', 'AM'] : part === 'MID' ? ['AM'] : [];
+  for (const piece of earlier) {
+    const schools = schoolsForSegment(note, piece).map(namedSchool).filter(Boolean);
+    if (!schools.length) continue;
+    return { portion: piece, school: schools[schools.length - 1], schools };
+  }
+  return null;
+}
+
+export function absenceStopState(item, { nowMinutes = null, clocks, stops = [], clockOuts = {}, zones = {}, note = '' } = {}) {
   const empty = {
     settled: true,
     portion: '',
@@ -1881,6 +1920,10 @@ export function absenceStopState(item, { nowMinutes = null, clocks, stops = [], 
     watch: false,
     mark: false,
     scheduled: false,
+    waiting: false,
+    callAfter: '',
+    previousSchool: '',
+    previousPortion: '',
   };
   if (absenceKind(item?.kind) === 'note') return empty;
   const met = metPortions(item);
@@ -1928,6 +1971,15 @@ export function absenceStopState(item, { nowMinutes = null, clocks, stops = [], 
   const sort = until == null ? next.minutes : next.scheduled ? until : Math.max(until, 0);
   const window =
     next.scheduled && until != null && until <= STOP_WATCH_LEAD_MINUTES && until >= -STOP_CATCH_AFTER_MINUTES;
+  const previous = previousSegmentSchool(note, next.portion);
+  const target = previous?.school || '';
+  const here = schoolFromZone(zones?.[previous?.portion] || '');
+  const atLast = Boolean(target) && here.toLowerCase() === target.toLowerCase();
+  const atEarlier = Boolean(here) && (previous?.schools || []).some((school) => school.toLowerCase() === here.toLowerCase() && school.toLowerCase() !== target.toLowerCase());
+  const remembered = Boolean(item?.routeArrived) && clean(item?.routeSchool).toLowerCase() === target.toLowerCase();
+  const end = previous ? minutesOf(clockOuts?.[previous.portion]) : null;
+  const segmentOver = end != null && now != null && now >= end && !atEarlier;
+  const waiting = Boolean(target) && !atLast && !remembered && !segmentOver;
   return {
     settled: false,
     portion: next.portion,
@@ -1937,7 +1989,34 @@ export function absenceStopState(item, { nowMinutes = null, clocks, stops = [], 
     watch: Boolean(window),
     mark: Boolean(next.catch && until != null && until <= 0 && until >= -STOP_CATCH_AFTER_MINUTES),
     scheduled: next.scheduled,
+    waiting,
+    callAfter: waiting ? target : '',
+    previousSchool: target,
+    previousPortion: previous?.portion || '',
   };
+}
+
+// Remember the bus reaching the last school of the segment before this student.
+// Leaving that school does not put the row back down.
+export function trackAbsenceRoute(item, { zone, previousSchool } = {}) {
+  if (!item || absenceKind(item?.kind) === 'note') return item;
+  const target = clean(previousSchool);
+  if (!target) {
+    if (!item.routeSchool && !item.routeArrived && item.routeLeftAt == null) return item;
+    const next = { ...item };
+    delete next.routeSchool;
+    delete next.routeArrived;
+    delete next.routeLeftAt;
+    return next;
+  }
+  const here = schoolFromZone(zone);
+  const arrived = Boolean(item.routeArrived) || here.toLowerCase() === target.toLowerCase();
+  if (item.routeSchool === target && Boolean(item.routeArrived) === arrived && item.routeLeftAt == null) return item;
+  const next = { ...item, routeSchool: target };
+  delete next.routeLeftAt;
+  if (arrived) next.routeArrived = true;
+  else delete next.routeArrived;
+  return next;
 }
 
 export function rankAbsenceRows(absences, contextFor) {
@@ -1949,6 +2028,7 @@ export function rankAbsenceRows(absences, contextFor) {
     })
     .sort((a, b) => {
       if (a.state.settled !== b.state.settled) return a.state.settled ? 1 : -1;
+      if (a.state.waiting !== b.state.waiting) return a.state.waiting ? 1 : -1;
       const aKey = a.state.sort == null ? Number.POSITIVE_INFINITY : a.state.sort;
       const bKey = b.state.sort == null ? Number.POSITIVE_INFINITY : b.state.sort;
       if (aKey !== bKey) return aKey - bKey;
@@ -2007,6 +2087,8 @@ export function postAbsence(absences, { name, route, date, when, kind, until, ad
   if (entry !== 'note') {
     if (existing?.toldAt) record.toldAt = existing.toldAt;
     if (existing?.radioAt) record.radioAt = existing.radioAt;
+    if (existing?.routeSchool) record.routeSchool = existing.routeSchool;
+    if (existing?.routeArrived) record.routeArrived = true;
     if (existing?.contactedAt) record.contactedAt = existing.contactedAt;
     if (absenceAttempts(existing)) record.attempts = absenceAttempts(existing);
     if (Array.isArray(existing?.stopsMet) && existing.stopsMet.length) record.stopsMet = [...existing.stopsMet];
@@ -7024,10 +7106,15 @@ function paddleIconMarkup(bus) {
   return `<span class="board-paddle" title="${escapeHtml(label)}"><svg viewBox="0 0 36 32" aria-hidden="true"><path d="M2 16.5h7" /><polygon points="14,7 22,7 27,12 27,21 22,26 14,26 9,21 9,12" /><text x="18" y="19.4" font-size="5.4" font-weight="800" text-anchor="middle">STOP</text></svg><span class="board-sr">${escapeHtml(label)}. Try the radio.</span></span>`;
 }
 
+function waitRouteMarkup(school) {
+  const label = `Call after ${school} Route`;
+  return `<span class="board-wait-label">${escapeHtml(label)}</span>`;
+}
+
 // The office board is a plain table. Notes stay newest first.
 // Absent students are soonest stop first. A stop the bus has already made
 // sinks to the bottom. The hallway keeps the colored route lines.
-export function officeTableMarkup(absences, { only = 'student', clocksFor, driverFor, controls = false, nowMinutes = null, stopsFor, clockOutsFor, busFor, speedFor } = {}) {
+export function officeTableMarkup(absences, { only = 'student', clocksFor, driverFor, controls = false, nowMinutes = null, stopsFor, clockOutsFor, zonesFor, noteFor, busFor, speedFor } = {}) {
   const kind = only === 'note' ? 'note' : 'student';
   const source = (absences || []).filter((item) => absenceKind(item?.kind) === kind);
   if (!source.length) {
@@ -7042,6 +7129,8 @@ export function officeTableMarkup(absences, { only = 'student', clocksFor, drive
     clocks: typeof clocksFor === 'function' ? clocksFor(item.route) : clocksFor,
     stops: typeof stopsFor === 'function' ? stopsFor(item) : [],
     clockOuts: typeof clockOutsFor === 'function' ? clockOutsFor(item) : {},
+    zones: typeof zonesFor === 'function' ? zonesFor(item) : {},
+    note: typeof noteFor === 'function' ? noteFor(item) : noteFor || '',
   });
   const ranked = kind === 'note' ? source.sort(newestFirst).map((item) => ({ item, state: null })) : rankAbsenceRows(source, contextFor);
   const body = ranked
@@ -7067,9 +7156,11 @@ export function officeTableMarkup(absences, { only = 'student', clocksFor, drive
       const knows = `<td class="board-knows-cell"><label class="board-knows"><input class="board-knows-check" type="checkbox" data-absence-contacted="${id}"${contacted ? ' checked' : ''}${contacted && !item.contactedAt && !item.radioAt && !item.toldAt ? ' disabled' : ''} aria-label="${spoken}" /></label></td>`;
       const bus = typeof busFor === 'function' ? clean(busFor(item, state)) : '';
       const speed = typeof speedFor === 'function' ? speedFor(item, state) : null;
-      const stopped = !state?.settled && !contacted && busIsStopped(speed);
-      const name = `<td class="board-student-cell"><span class="board-student-line"><span class="board-student-marks">${busIconMarkup(bus)}${stopped ? paddleIconMarkup(bus) : ''}</span><span class="board-call-name">${escapeHtml(item.name)}</span></span></td>`;
-      const rowClass = [state?.settled ? 'is-settled' : '', stopped ? 'is-stopped' : ''].filter(Boolean).join(' ');
+      const waiting = Boolean(state?.waiting) && !state?.settled && Boolean(state?.callAfter);
+      const stopped = !state?.settled && !waiting && !contacted && busIsStopped(speed);
+      const waitLabel = waiting ? waitRouteMarkup(state.callAfter) : '';
+      const name = `<td class="board-student-cell"><span class="board-student-line"><span class="board-student-marks">${busIconMarkup(bus)}${stopped ? paddleIconMarkup(bus) : ''}</span><span class="board-call-stack"><span class="board-call-name">${escapeHtml(item.name)}</span>${waitLabel}</span></span></td>`;
+      const rowClass = [state?.settled ? 'is-settled' : '', waiting ? 'is-waiting' : '', stopped ? 'is-stopped' : ''].filter(Boolean).join(' ');
       return `<tr${rowClass ? ` class="${rowClass}"` : ''}>${name}<td>${escapeHtml(routeLabel(item.route))}</td><td class="board-stop-cell">${stopTime}</td><td class="board-portion-cell">${portion}</td><td>${escapeHtml(driver || '—')}</td>${knows}${attemptMarkup(item)}${actions}</tr>`;
     })
     .join('');
