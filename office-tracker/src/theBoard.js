@@ -3885,6 +3885,13 @@ function runLabel(run) {
 }
 
 const PORTION_RUNS = ['AM', 'MID', 'PM'];
+const PORTION_DAY = { AM: 'morning', MID: 'midday', PM: 'afternoon' };
+
+function joinPhrase(list) {
+  if (list.length <= 1) return list[0] || '';
+  if (list.length === 2) return `${list[0]} and ${list[1]}`;
+  return `${list.slice(0, -1).join(', ')}, and ${list.at(-1)}`;
+}
 
 function portionRun(value) {
   const text = clean(value).toLowerCase();
@@ -3937,6 +3944,31 @@ export function spareForPortion(row, run, date = '') {
   const limited = portionRun(row.run);
   if (limited && limited !== portion) return null;
   return clean(row.spareBus);
+}
+
+// The usual bus in a portion means that part of the day stays in service.
+// A blank spare is still out, with nobody covering it.
+export function outPortionsForRow(row) {
+  if (!row) return [...PORTION_RUNS];
+  if (!hasPortionSpares(row)) {
+    const run = portionRun(row.run);
+    return run ? [run] : [...PORTION_RUNS];
+  }
+  return PORTION_RUNS.filter((part) => {
+    const spare = spareForPortion(row, part, '');
+    if (spare === null) return false;
+    return busKey(spare) !== busKey(row.usualBus);
+  });
+}
+
+// Portions left off the list keep the usual bus, which is how a part of the day stays in service.
+export function sparesForOutPortions(usualBus, spares, outPortions) {
+  const chosen = portionSpareMap(spares);
+  const bus = clean(usualBus);
+  const out = new Set(PORTION_RUNS.filter((part) => (outPortions || []).includes(part)));
+  const next = {};
+  for (const part of PORTION_RUNS) next[part] = out.has(part) ? chosen[part] : bus;
+  return next;
 }
 
 function patternSpare(row, portion) {
@@ -5028,6 +5060,21 @@ export function mainFleetMarkup(fleet, selected = '') {
 function portionAssignPrompt(spares, usual) {
   const map = portionSpareMap(spares);
   const bus = clean(usual) || '__';
+  const stays = (run) => Boolean(busKey(usual)) && busKey(map[run]) === busKey(usual);
+  const out = PORTION_RUNS.filter((run) => !stays(run));
+  if (busKey(usual) && out.length < PORTION_RUNS.length) {
+    if (!out.length) return `Bus ${bus} stays in service. Choose morning, midday, or afternoon.`;
+    const when = joinPhrase(out.map((run) => PORTION_DAY[run]));
+    const named = out.filter((run) => map[run]);
+    const empty = out.filter((run) => !map[run]);
+    const sameSpare = named.length > 0 && named.every((run) => busKey(map[run]) === busKey(map[named[0]]));
+    if (!empty.length && sameSpare) return `Mark bus ${bus} out for ${when} with spare ${map[named[0]]}?`;
+    if (!named.length) return `Mark bus ${bus} out for ${when} with no spare?`;
+    let line = `Mark bus ${bus} out for ${when} with ${joinPhrase(named.map((run) => `spare ${map[run]} for ${run}`))}?`;
+    if (empty.length === 1) line += ` ${empty[0]} has no spare.`;
+    else if (empty.length > 1) line += ` ${empty.join(' and ')} have no spare.`;
+    return line;
+  }
   const filled = PORTION_RUNS.filter((run) => map[run]);
   const empty = PORTION_RUNS.filter((run) => !map[run]);
   const same = PORTION_RUNS.every((run) => busKey(map[run]) === busKey(map.AM));
@@ -5193,15 +5240,24 @@ export function outOfServicePeriodLabel(period) {
 
 // The record button says when this bus is marked out. A start of today, or any
 // earlier day, is already due. A later start waits until that morning.
-export function outOfServiceRecordLabel(bus, periods, today = boardDate()) {
+function outOfServiceScopePhrase(portions) {
+  if (!Array.isArray(portions)) return '';
+  const list = PORTION_RUNS.filter((part) => portions.includes(part));
+  if (!list.length || list.length === PORTION_RUNS.length) return '';
+  const when = list.map((part) => PORTION_DAY[part]);
+  return ` for ${when.length === 1 ? when[0] : `${when[0]} and ${when[1]}`}`;
+}
+
+export function outOfServiceRecordLabel(bus, periods, today = boardDate(), portions) {
   const number = clean(bus) || '__';
+  const scope = outOfServiceScopePhrase(portions);
   const starts = normalizeOutOfServicePeriods(periods)
     .map((period) => period.start)
     .sort();
   const start = starts[0] || '';
-  if (!start || start <= today) return `Mark Bus ${number} as out of service starting now`;
+  if (!start || start <= today) return `Mark Bus ${number} as out of service${scope} starting now`;
   const when = outOfServiceDateLabel(start);
-  return `Mark Bus ${number} as out of service starting on ${when || start}`;
+  return `Mark Bus ${number} as out of service${scope} starting on ${when || start}`;
 }
 
 function outOfServiceCoversLines(row) {
@@ -5882,7 +5938,7 @@ function segmentRoutesFor(portion, busRoutes, busRoutesByPortion) {
 
 function segmentRows(rows, date, portion, busRoutes) {
   return (Array.isArray(rows) ? rows : [])
-    .filter((row) => outOfServiceActiveOn(row, date) && spareForPortion(row, portion, date) !== null)
+    .filter((row) => rowOutDuring(row, portion, date))
     .sort((a, b) => {
       const routeA = routeCoveredBy(a, busRoutes);
       const routeB = routeCoveredBy(b, busRoutes);
@@ -5973,6 +6029,11 @@ function logicChartRow(row, portion, date, busRoutes, columns, sped, reg, wheelc
   const lines = logicAttributeLines(usual, route, sped, reg, wheelchairs);
   const attrs = lines.map((line) => `<span class="board-logic-attr">${escapeHtml(line)}</span>`).join('');
   const spoken = [`Bus ${usual} is out`, assigned === '?' ? 'No spare' : '', ...lines].filter(Boolean).join('. ');
+  const id = clean(row?.id);
+  const face = `${logicOutBus(usual)}${attrs}`;
+  const busFace = id
+    ? `<button type="button" class="board-logic-bus board-logic-edit" data-oos-edit="${escapeHtml(id)}" aria-label="${escapeHtml(`${spoken}. Click to change the part of the day or put this bus back in service.`)}">${face}</button>`
+    : `<span class="board-logic-bus">${face}</span>`;
   const cells = columns
     .map((spare) => {
       const matched = busKey(spare) === busKey(assigned);
@@ -5987,7 +6048,8 @@ function logicChartRow(row, portion, date, busRoutes, columns, sped, reg, wheelc
       return `<td class="board-logic-mark${matched ? ' is-match' : ''}" data-logic-spare="${escapeHtml(spare)}"${matched ? '' : ' aria-hidden="true"'}>${mark}</td>`;
     })
     .join('');
-  return `<tr><th scope="row" data-logic-bus="${escapeHtml(usual)}" data-logic-route="${escapeHtml(route)}" aria-label="${escapeHtml(spoken)}"><span class="board-logic-bus">${logicOutBus(usual)}${attrs}</span></th>${cells}</tr>`;
+  const rowLabel = id ? '' : ` aria-label="${escapeHtml(spoken)}"`;
+  return `<tr><th scope="row" data-logic-bus="${escapeHtml(usual)}" data-logic-route="${escapeHtml(route)}"${rowLabel}>${busFace}</th>${cells}</tr>`;
 }
 
 function chartWeekDates(iso) {

@@ -148,6 +148,15 @@ test('an out-of-service email names the driver, the bus, and the spare', () => {
   assert.match(mixed.body, /Spare bus 9 covers PM/);
   assert.match(mixed.body, /for 3 days/);
   assert.match(mixed.body, /Some days use a different spare/);
+  const midday = outOfServiceNoticeMail({
+    driverName: 'Loriena Example',
+    usualBus: '11',
+    spares: { AM: '11', MID: '7', PM: '11' },
+    covers: 'today',
+    asOf: '2026-11-20',
+  });
+  assert.match(midday.body, /Spare bus 7 covers midday for today only/);
+  assert.doesNotMatch(midday.body, /covers morning|covers afternoon|Spare bus 11/);
   const storage = memoryStorage();
   saveOutOfServiceNotice({ subject: 'Bus {{usual_bus}}', body: 'Hi {{driver_name}}.' }, storage);
   assert.equal(loadOutOfServiceNotice(storage).subject, 'Bus {{usual_bus}}');

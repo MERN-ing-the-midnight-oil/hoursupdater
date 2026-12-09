@@ -15587,6 +15587,31 @@ button.board-alert-dismiss:hover {
   overflow: hidden;
 }
 
+button.board-logic-edit {
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  box-shadow: none;
+  cursor: pointer;
+}
+
+button.board-logic-edit:hover,
+button.board-logic-edit:focus-visible {
+  background: transparent;
+  color: inherit;
+  outline: 2px solid #1d4e89;
+  outline-offset: 1px;
+}
+
+#oos-return[hidden] {
+  display: none;
+}
+
 .board-logic-table .board-spare-badge,
 .board-logic-table .board-oos-mark.is-crossed {
   min-width: 1.7em;
@@ -16109,12 +16134,60 @@ button.board-alert-dismiss:hover {
   display: none;
 }
 
+.board-oos-when {
+  display: grid;
+  gap: 0.45rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.board-oos-when-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.1rem;
+}
+
+.board-oos-when-row label {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 1rem;
+  font-weight: 750;
+}
+
+.board-oos-when-row input {
+  width: 1.05rem;
+  height: 1.05rem;
+  accent-color: #9b2c1f;
+}
+
 .board-oos-portions {
   display: grid;
   gap: 0.75rem;
   border: 0;
   margin: 0;
   padding: 0;
+}
+
+.board-oos-portion-row label .board-oos-in-service {
+  display: none;
+  min-height: 2.4rem;
+  align-items: center;
+  padding: 0.45rem 0.55rem;
+  border: 1px dashed rgba(0, 0, 0, 0.25);
+  border-radius: 0.35rem;
+  color: #5c5348;
+  font-size: 1rem;
+  font-weight: 650;
+}
+
+.board-oos-portion-row label.is-in-service .board-spare-menu {
+  display: none;
+}
+
+.board-oos-portion-row label.is-in-service .board-oos-in-service {
+  display: flex;
 }
 
 .board-oos-portion-row {

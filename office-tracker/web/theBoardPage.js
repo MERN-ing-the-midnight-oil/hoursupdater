@@ -74,6 +74,8 @@ import {
   shiftBoardDate,
   outOfServicePeriodLabel,
   outOfServiceRecordLabel,
+  outPortionsForRow,
+  sparesForOutPortions,
   outOfServiceHasSpare,
   outOfServiceManagerView,
   placeOutOfServiceSpare,
@@ -5039,6 +5041,23 @@ function readOosSpares() {
   });
 }
 
+function readOosOutPortions() {
+  return OOS_PORTIONS.filter((part) => document.querySelector(`[data-oos-out="${part}"]`)?.checked);
+}
+
+function paintOosWhen(portions) {
+  const chosen = new Set(Array.isArray(portions) ? portions : OOS_PORTIONS);
+  for (const part of OOS_PORTIONS) {
+    const box = document.querySelector(`[data-oos-out="${part}"]`);
+    if (box) box.checked = chosen.has(part);
+    document.querySelector(`[data-spare-menu="${part}"]`)?.closest('label')?.classList.toggle('is-in-service', !chosen.has(part));
+  }
+}
+
+function sparesToSave(usualBus) {
+  return sparesForOutPortions(usualBus, readOosSpares(), readOosOutPortions());
+}
+
 function paintSpareMenu(which, selected, menuPortions, context, { mixed = false } = {}) {
   const root = document.querySelector(`[data-spare-menu="${which}"]`);
   if (!root) return;
@@ -5059,9 +5078,12 @@ function paintOosPortions(map = readOosSpares()) {
   }
   const all = document.querySelector('#oos-spare-all');
   if (!all) return;
-  const same = OOS_PORTIONS.every((portion) => busToken(spares[portion]) === busToken(spares.AM));
-  all.value = same ? spares.AM : '__mixed__';
-  paintSpareMenu('all', same ? spares.AM : '', OOS_PORTIONS, context, { mixed: !same });
+  const active = readOosOutPortions();
+  const compared = active.length ? active : OOS_PORTIONS;
+  const first = compared[0];
+  const same = compared.every((portion) => busToken(spares[portion]) === busToken(spares[first]));
+  all.value = same ? spares[first] : '__mixed__';
+  paintSpareMenu('all', same ? spares[first] : '', compared, context, { mixed: !same });
   paintOosEmailPreview();
 }
 
@@ -5226,14 +5248,16 @@ function refreshOosRecordButton() {
   button.textContent = outOfServiceRecordLabel(
     document.querySelector('#oos-usual')?.value,
     readOosPeriods(),
-    boardDate()
+    boardDate(),
+    readOosOutPortions()
   );
 }
 
 function refreshOosConfirm() {
   const line = document.querySelector('#oos-confirm');
   if (!line) return;
-  line.textContent = spareAssignPrompt(readOosSpares(), document.querySelector('#oos-usual')?.value);
+  const usual = document.querySelector('#oos-usual')?.value || '';
+  line.textContent = spareAssignPrompt(sparesToSave(usual), usual);
   refreshOosRecordButton();
   paintOosEmailPreview();
 }
@@ -5247,7 +5271,9 @@ function refreshSpareWarning() {
   const fleetBuses = new Set(fleet.map((item) => busToken(item.bus)));
   const warnings = [];
   const seen = new Set();
+  const out = new Set(readOosOutPortions());
   for (const portion of OOS_PORTIONS) {
+    if (!out.has(portion)) continue;
     const spare = spares[portion];
     if (!spare || seen.has(busToken(spare))) continue;
     seen.add(busToken(spare));
@@ -5264,10 +5290,13 @@ function refreshSpareWarning() {
     const kept = fleetBuses.has(busToken(spare)) ? lines.filter((line) => !line.includes('already assigned to route')) : lines;
     warnings.push(...kept);
   }
-  warnings.push(...fleetWarningsFor(spares, fleet));
+  const activeSpares = portionSpareMap(
+    Object.fromEntries(OOS_PORTIONS.filter((portion) => out.has(portion)).map((portion) => [portion, spares[portion]]))
+  );
+  warnings.push(...fleetWarningsFor(activeSpares, fleet));
   warnings.push(
     ...sparePortionWarnings({
-      spares,
+      spares: activeSpares,
       days: {},
       outOfService: outOfService(),
       ignoreId: oosEditId,
@@ -5355,7 +5384,9 @@ function paintOosManager(force = false) {
     if (grids) grids.innerHTML = view.logic || '';
     if (spares) spares.innerHTML = view.spares;
     const rackLive = document.querySelector('#oos-rack-live');
-    if (rackLive) rackLive.textContent = 'Click a bus number to mark Out of Service';
+    if (rackLive) {
+      rackLive.textContent = 'Click a bus to mark it out. Click a tagged bus to change the part of the day, or put it back in service.';
+    }
   }
   paintOosAddButton();
 }
@@ -5974,11 +6005,20 @@ function emailOutOfServiceDriver({ usualBus, spareBus, spares, periods, route, c
   return parts.join(' ') || `No driver is assigned to bus ${bus}, so no email was opened.`;
 }
 
-function spareStatusPhrase(spares) {
+function spareStatusPhrase(spares, usual) {
   const map = portionSpareMap(spares);
-  const same = OOS_PORTIONS.every((portion) => busToken(map[portion]) === busToken(map.AM));
-  if (same) return map.AM ? `Spare ${map.AM} covers it` : 'No spare is assigned';
-  return OOS_PORTIONS.map((portion) => (map[portion] ? `${portion} spare ${map[portion]}` : `${portion} has no spare`)).join(', ');
+  const out = OOS_PORTIONS.filter((portion) => !busToken(usual) || busToken(map[portion]) !== busToken(usual));
+  if (!out.length) return 'It stays in service';
+  const same = out.every((portion) => busToken(map[portion]) === busToken(map[out[0]]));
+  const covered = same ? (map[out[0]] ? `Spare ${map[out[0]]} covers it` : 'No spare is assigned') : '';
+  if (out.length === OOS_PORTIONS.length) {
+    if (same) return covered;
+    return OOS_PORTIONS.map((portion) => (map[portion] ? `${portion} spare ${map[portion]}` : `${portion} has no spare`)).join(', ');
+  }
+  const bits = out.map((portion) => (map[portion] ? `${portion} spare ${map[portion]}` : `${portion} has no spare`));
+  const rest = OOS_PORTIONS.filter((portion) => !out.includes(portion));
+  const stay = rest.length === 1 ? `${rest[0]} stays in service` : `${rest.join(' and ')} stay in service`;
+  return `${same ? covered : bits.join(', ')}. ${stay}`;
 }
 
 function openLogicAddition(button) {
@@ -6017,12 +6057,10 @@ function openOosForm({ row = null, usualBus = '', start = '', route = '', portio
   mainFleetCache = null;
   const bus = row?.usualBus || usualBus || '';
   const run = OOS_PORTIONS.includes(portion) ? portion : '';
-  if (run && bus) {
-    if (!row) {
-      for (const part of OOS_PORTIONS) spares[part] = part === run ? '' : bus;
-    } else if (!spares[run] || busToken(spares[run]) === busToken(bus)) {
-      spares[run] = '';
-    }
+  const out = row ? outPortionsForRow(row) : run ? [run] : [...OOS_PORTIONS];
+  if (run && row && (!spares[run] || busToken(spares[run]) === busToken(bus))) spares[run] = '';
+  for (const part of OOS_PORTIONS) {
+    if (bus && busToken(spares[part]) === busToken(bus)) spares[part] = '';
   }
   const adding = !row && !String(bus).trim();
   const entry = document.querySelector('#oos-bus-entry');
@@ -6031,6 +6069,7 @@ function openOosForm({ row = null, usualBus = '', start = '', route = '', portio
     entry.value = '';
   }
   paintOosBus(bus, oosPresetRoute || row?.route || '');
+  paintOosWhen(out);
   paintOosPortions(spares);
   paintOosEmailTemplate();
   refreshOosConfirm();
@@ -6039,6 +6078,8 @@ function openOosForm({ row = null, usualBus = '', start = '', route = '', portio
   setNamedStatus(document.querySelector('#oos-email-status'), '');
   const title = document.querySelector('#oos-dialog-title');
   if (title) title.textContent = row ? 'Update out of service' : 'Out of Service';
+  const back = document.querySelector('#oos-return');
+  if (back) back.hidden = !row;
   oosDialog?.showModal();
   const portionButton = run ? document.querySelector(`[data-spare-menu="${run}"] [data-spare-toggle]`) : null;
   if (portionButton) portionButton.focus();
@@ -6061,6 +6102,14 @@ document.querySelector('#oos-bus-entry')?.addEventListener('input', (event) => {
 });
 
 document.querySelector('#oos-cancel')?.addEventListener('click', () => oosDialog?.close());
+document.querySelector('#oos-return')?.addEventListener('click', () => {
+  if (!oosEditId) return;
+  const bus = document.querySelector('#oos-usual')?.value.trim() || 'That bus';
+  commitOutOfService(removeOutOfService(outOfService(), oosEditId));
+  oosEditId = '';
+  oosDialog?.close();
+  setOosStatus(`${bus} is back in service.`);
+});
 document.querySelector('#oos-back')?.addEventListener('click', () => oosDialog?.close());
 
 document.querySelector('#oos-period-add')?.addEventListener('click', () => {
@@ -6108,6 +6157,19 @@ oosForm?.addEventListener('click', (event) => {
 });
 
 oosForm?.addEventListener('change', (event) => {
+  if (event.target?.dataset?.oosOut) {
+    const part = event.target.dataset.oosOut;
+    if (event.target.checked) {
+      const all = document.querySelector('#oos-spare-all')?.value || '';
+      const input = document.querySelector(`#oos-spare-${String(part).toLowerCase()}`);
+      if (input && !input.value && all && all !== '__mixed__') input.value = all;
+    }
+    paintOosWhen(readOosOutPortions());
+    paintOosPortions();
+    refreshOosConfirm();
+    refreshSpareWarning();
+    return;
+  }
   if (event.target?.dataset?.oosDay) return;
   if (event.target?.closest('#oos-period-list')) {
     paintOosPortions();
@@ -6117,7 +6179,9 @@ oosForm?.addEventListener('change', (event) => {
   if (event.target?.id === 'oos-spare-all') {
     if (event.target.value !== '__mixed__') {
       const value = event.target.value;
-      for (const part of OOS_PORTIONS) {
+      const active = readOosOutPortions();
+      const targets = active.length ? active : OOS_PORTIONS;
+      for (const part of targets) {
         const input = document.querySelector(`#oos-spare-${part.toLowerCase()}`);
         if (input) input.value = value;
       }
@@ -6183,13 +6247,19 @@ oosForm?.addEventListener('submit', async (event) => {
     if (adding) document.querySelector('#oos-bus-entry')?.focus();
     return;
   }
+  const out = readOosOutPortions();
+  if (!out.length) {
+    setNamedStatus(oosFormStatus, 'Choose morning, midday, or afternoon.');
+    document.querySelector('[data-oos-out="MID"]')?.focus();
+    return;
+  }
   const periods = normalizeOutOfServicePeriods(readOosPeriods());
   const periodError = oosPeriodError(readOosPeriods());
   if (periodError || !periods.length) {
     setNamedStatus(oosFormStatus, periodError || 'Pick a start date.');
     return;
   }
-  const spares = readOosSpares();
+  const spares = sparesToSave(usualBus);
   const match = usualBusContext(usualBus);
   const note = document.querySelector('#oos-note')?.value || '';
   const emailDriver = oosForm.querySelector('input[name="oos-email"]:checked')?.value === 'yes';
@@ -6215,7 +6285,7 @@ oosForm?.addEventListener('submit', async (event) => {
     oosDialog?.close();
     const length = periods.map(outOfServicePeriodLabel).join(', ');
     const warning = warnings ? ` ${warnings}` : '';
-    setOosStatus(`Bus ${usualBus.trim()} is on the board. ${spareStatusPhrase(spares)} ${length}.${warning}${texted}${mailed}`);
+    setOosStatus(`Bus ${usualBus.trim()} is on the board. ${spareStatusPhrase(spares, usualBus)} ${length}.${warning}${texted}${mailed}`);
   } catch (error) {
     setNamedStatus(oosFormStatus, error.message);
   }

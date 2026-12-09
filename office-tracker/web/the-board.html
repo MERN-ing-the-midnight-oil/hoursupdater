@@ -20,7 +20,7 @@
     <link rel="icon" href="./favicon.ico" sizes="48x48" />
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="./styles.css" />
-    <link rel="stylesheet" href="./office.css?v=board-dash-51" />
+    <link rel="stylesheet" href="./office.css?v=board-dash-52" />
   </head>
   <body class="the-board-page">
     <script>
@@ -489,7 +489,7 @@
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
                 <span id="oos-chart-add-label">Add Out of Service Bus</span>
               </button>
-              <p class="board-key-live" id="oos-rack-live">Click a bus number to mark Out of Service</p>
+              <p class="board-key-live" id="oos-rack-live">Click a bus to mark it out. Click a tagged bus to change the part of the day, or put it back in service.</p>
               <div id="oos-tag-reminders" class="board-hooks-notes"></div>
             </aside>
           </div>
@@ -542,41 +542,52 @@
           <span class="board-oos-bus-route" id="oos-bus-route" hidden></span>
         </div>
         <input id="oos-usual" type="hidden" />
-        <p class="board-cal-note">Choose a spare for the whole day, or a different spare for morning, midday, and afternoon. Route buses are listed under Main Fleet.</p>
+        <p class="board-cal-note">Choose the parts of the day this bus is out. Then pick one spare for those parts, or a different spare for each. Route buses are listed under Main Fleet.</p>
+        <fieldset class="board-oos-when">
+          <legend>Out for</legend>
+          <div class="board-oos-when-row">
+            <label><input type="checkbox" data-oos-out="AM" checked /> Morning</label>
+            <label><input type="checkbox" data-oos-out="MID" checked /> Midday</label>
+            <label><input type="checkbox" data-oos-out="PM" checked /> Afternoon</label>
+          </div>
+        </fieldset>
         <fieldset class="board-oos-portions">
           <legend>Spare buses</legend>
           <label class="board-oos-all-day">
-            Same Spare Bus All Day
+            Same spare for the parts that are out
             <span class="board-spare-menu" data-spare-menu="all">
-              <button type="button" class="board-spare-menu-button" id="oos-spare-all-button" data-spare-toggle aria-haspopup="listbox" aria-expanded="false" aria-label="Same Spare Bus All Day"></button>
-              <div class="board-spare-menu-panel" role="listbox" aria-label="Same Spare Bus All Day" hidden></div>
+              <button type="button" class="board-spare-menu-button" id="oos-spare-all-button" data-spare-toggle aria-haspopup="listbox" aria-expanded="false" aria-label="Same spare for the parts that are out"></button>
+              <div class="board-spare-menu-panel" role="listbox" aria-label="Same spare for the parts that are out" hidden></div>
               <input type="hidden" id="oos-spare-all" value="" />
             </span>
           </label>
           <div class="board-oos-portion-row">
             <label>
-              Assign AM spare only
+              Morning
               <span class="board-spare-menu" data-spare-menu="AM">
-                <button type="button" class="board-spare-menu-button" data-spare-toggle aria-haspopup="listbox" aria-expanded="false" aria-label="Assign AM spare only"></button>
-                <div class="board-spare-menu-panel" role="listbox" aria-label="Assign AM spare only" hidden></div>
+                <button type="button" class="board-spare-menu-button" data-spare-toggle aria-haspopup="listbox" aria-expanded="false" aria-label="Morning spare"></button>
+                <div class="board-spare-menu-panel" role="listbox" aria-label="Morning spare" hidden></div>
                 <input type="hidden" id="oos-spare-am" data-oos-portion="AM" value="" />
               </span>
+              <span class="board-oos-in-service">In service</span>
             </label>
             <label>
-              Assign MID spare only
+              Midday
               <span class="board-spare-menu" data-spare-menu="MID">
-                <button type="button" class="board-spare-menu-button" data-spare-toggle aria-haspopup="listbox" aria-expanded="false" aria-label="Assign MID spare only"></button>
-                <div class="board-spare-menu-panel" role="listbox" aria-label="Assign MID spare only" hidden></div>
+                <button type="button" class="board-spare-menu-button" data-spare-toggle aria-haspopup="listbox" aria-expanded="false" aria-label="Midday spare"></button>
+                <div class="board-spare-menu-panel" role="listbox" aria-label="Midday spare" hidden></div>
                 <input type="hidden" id="oos-spare-mid" data-oos-portion="MID" value="" />
               </span>
+              <span class="board-oos-in-service">In service</span>
             </label>
             <label>
-              Assign PM spare only
+              Afternoon
               <span class="board-spare-menu" data-spare-menu="PM">
-                <button type="button" class="board-spare-menu-button" data-spare-toggle aria-haspopup="listbox" aria-expanded="false" aria-label="Assign PM spare only"></button>
-                <div class="board-spare-menu-panel" role="listbox" aria-label="Assign PM spare only" hidden></div>
+                <button type="button" class="board-spare-menu-button" data-spare-toggle aria-haspopup="listbox" aria-expanded="false" aria-label="Afternoon spare"></button>
+                <div class="board-spare-menu-panel" role="listbox" aria-label="Afternoon spare" hidden></div>
                 <input type="hidden" id="oos-spare-pm" data-oos-portion="PM" value="" />
               </span>
+              <span class="board-oos-in-service">In service</span>
             </label>
           </div>
         </fieldset>
@@ -638,6 +649,7 @@
             Back
           </button>
           <div class="board-oos-commit">
+            <button type="button" class="secondary" id="oos-return" hidden>Back in service</button>
             <button type="button" class="secondary" id="oos-cancel">Close</button>
             <button type="submit" id="oos-submit">Mark Bus __ as out of service starting now</button>
           </div>
@@ -1240,6 +1252,6 @@
         reveal();
       })();
     </script>
-    <script type="module" src="./the-board.js?v=board-dash-51"></script>
+    <script type="module" src="./the-board.js?v=board-dash-52"></script>
   </body>
 </html>

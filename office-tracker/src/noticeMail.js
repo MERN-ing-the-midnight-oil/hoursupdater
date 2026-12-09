@@ -411,12 +411,50 @@ function oosBusKey(bus) {
   return String(bus ?? '').trim().toLowerCase().replace(/^0+(?=\d)/, '');
 }
 
+const OOS_DAY = { AM: 'morning', MID: 'midday', PM: 'afternoon' };
+
+function oosDayList(runs) {
+  const words = runs.map((run) => OOS_DAY[run] || run);
+  if (words.length <= 1) return words[0] || '';
+  if (words.length === 2) return `${words[0]} and ${words[1]}`;
+  return `${words.slice(0, -1).join(', ')}, and ${words.at(-1)}`;
+}
+
+function portionStaysOn(spare, usual) {
+  const bus = oosBusKey(usual);
+  return Boolean(bus) && oosBusKey(spare) === bus;
+}
+
 // One spare all day keeps the usual sentence. Mixed spares name each part of the day.
-export function outOfServiceSparePlan({ spareBus, spares, days, covers, periods } = {}) {
+// A spare that is the usual bus is in service for that part, so the letter leaves it out.
+export function outOfServiceSparePlan({ spareBus, spares, days, covers, periods, usualBus } = {}) {
   const phrase = outOfServiceCoversPhrase(covers, periods);
   const map = oosPortionMap(spares);
   const dayCount = days && typeof days === 'object' ? Object.keys(days).filter((day) => /^\d{4}-\d{2}-\d{2}$/.test(day)).length : 0;
   const dayNote = dayCount ? ' Some days use a different spare.' : '';
+  const outRuns = map && usualBus ? OOS_PORTIONS.filter((run) => !portionStaysOn(map[run], usualBus)) : OOS_PORTIONS;
+  if (map && usualBus && outRuns.length < OOS_PORTIONS.length) {
+    const named = outRuns.filter((run) => map[run]);
+    const empty = outRuns.filter((run) => !map[run]);
+    const sameSpare = named.length > 0 && named.every((run) => oosBusKey(map[run]) === oosBusKey(map[named[0]]));
+    let sentence = `No spare is assigned for ${oosDayList(outRuns)} ${phrase}.`;
+    let listed = 'none';
+    if (!outRuns.length) {
+      sentence = `This bus stays in service ${phrase}.`;
+      listed = '';
+    } else if (!empty.length && sameSpare) {
+      sentence = `Spare bus ${map[named[0]]} covers ${oosDayList(named)} ${phrase}.`;
+      listed = named.length === 1 ? `${map[named[0]]} for ${oosDayList(named)}` : map[named[0]];
+    } else if (named.length) {
+      const bits = named.map((run) => `Spare bus ${map[run]} covers ${OOS_DAY[run]}.`);
+      if (empty.length) bits.push(`No spare is assigned for ${oosDayList(empty)}.`);
+      sentence = `${bits.join(' ')} This lasts ${phrase}.`;
+      const compact = named.map((run) => `${map[run]} for ${OOS_DAY[run]}`);
+      if (empty.length) compact.push(`none for ${oosDayList(empty)}`);
+      listed = compact.length === 1 ? compact[0] : `${compact.slice(0, -1).join(', ')} and ${compact.at(-1)}`;
+    }
+    return { spareBus: listed, sparePlan: `${sentence}${dayNote}` };
+  }
   const uniform = !map || OOS_PORTIONS.every((run) => oosBusKey(map[run]) === oosBusKey(map.AM));
   if (uniform) {
     const bus = map ? map.AM : String(spareBus || '').trim();
@@ -445,7 +483,7 @@ export function outOfServiceNoticeValues({
   note,
   asOf,
 } = {}) {
-  const plan = outOfServiceSparePlan({ spareBus, spares, days, covers, periods });
+  const plan = outOfServiceSparePlan({ spareBus, spares, days, covers, periods, usualBus });
   return {
     driver_name: String(driverName || '').trim(),
     usual_bus: String(usualBus || '').trim(),

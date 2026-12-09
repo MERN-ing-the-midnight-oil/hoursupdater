@@ -101,6 +101,8 @@ import {
   outOfServiceDateLabel,
   outOfServiceAddLabel,
   outOfServiceRecordLabel,
+  outPortionsForRow,
+  sparesForOutPortions,
   spareForPortion,
   spareBusyFacts,
   sparePortionWarnings,
@@ -501,6 +503,18 @@ describe('dark bus alert', () => {
     assert.equal(
       spareAssignPrompt({ AM: '45', MID: '', PM: '9' }, '11'),
       'Assign spare 45 for AM and spare 9 for PM to replace bus 11? MID has no spare.'
+    );
+    assert.equal(
+      spareAssignPrompt({ AM: '11', MID: '7', PM: '11' }, '11'),
+      'Mark bus 11 out for midday with spare 7?'
+    );
+    assert.equal(
+      spareAssignPrompt({ AM: '11', MID: '', PM: '11' }, '11'),
+      'Mark bus 11 out for midday with no spare?'
+    );
+    assert.equal(
+      outOfServiceRecordLabel('14', [{ start: '2026-12-06', end: 'indefinitely' }], '2026-12-06', ['MID']),
+      'Mark Bus 14 as out of service for midday starting now'
     );
     assert.equal(
       outOfServiceRecordLabel('14', [{ start: '2026-12-06', end: 'indefinitely' }], '2026-12-06'),
@@ -1381,7 +1395,8 @@ describe('out of service', () => {
       [...morning.matchAll(/data-logic-route="([^"]*)"/g)].map((match) => match[1]),
       ['6', '12', '']
     );
-    assert.match(midday, /data-logic-column="\?"[^>]*>\?<\/th>/);
+    assert.match(midday, /data-logic-column="9"/);
+    assert.doesNotMatch(midday, /data-logic-column="\?"/);
     assert.match(morning, /Route 12/);
     assert.match(morning, /Needs 2 wheelchairs/);
     assert.match(morning, /HDX 78P/);
@@ -1391,32 +1406,32 @@ describe('out of service', () => {
     assert.match(mark(morning, '11', '38'), /is-match/);
     assert.match(mark(morning, '10', '38'), /is-match/);
     assert.doesNotMatch(midday, /data-logic-bus="11"/);
+    assert.doesNotMatch(midday, /data-logic-bus="10"/);
     assert.match(mark(midday, '14', '9'), /is-match/);
-    assert.doesNotMatch(mark(midday, '10', '9'), /is-match/);
     assert.doesNotMatch(midday, /data-logic-column="10"/);
-    assert.match(midday, /data-logic-column="\?"/);
-    assert.match(midday, /aria-label="No spare"/);
-    assert.doesNotMatch(mark(midday, '10', '?'), /is-match/);
-    assert.match(midday, /class="board-logic-plus" data-logic-add data-logic-bus="10" data-logic-route="" data-logic-portion="MID"/);
-    assert.match(midday, /Add an out of service bus for bus 10, MID/);
-    assert.doesNotMatch(midday, /Bus 10 has no spare/);
     assert.match(afternoon, /is-now/);
     assert.match(afternoon, /Route 19/);
     assert.match(mark(afternoon, '14', '45'), /is-match/);
     assert.match(afternoon, /data-logic-portion="PM"/);
-    assert.doesNotMatch(mark(afternoon, '10', '?'), /is-match/);
+    assert.doesNotMatch(afternoon, /data-logic-bus="10"/);
     const unknowns = logicGridMarkup(
       [
-        { usualBus: '10', route: '15', spares: { AM: '10', MID: '10', PM: '10' }, periods: [{ start: '2026-12-03', end: '2026-12-03' }] },
-        { usualBus: '19', route: '75', spares: { AM: '19', MID: '19', PM: '19' }, periods: [{ start: '2026-12-03', end: '2026-12-03' }] },
+        { id: 'ten', usualBus: '10', route: '15', spares: { AM: '', MID: '10', PM: '10' }, periods: [{ start: '2026-12-03', end: '2026-12-03' }] },
+        { id: 'nineteen', usualBus: '19', route: '75', spares: { AM: '19', MID: '', PM: '19' }, periods: [{ start: '2026-12-03', end: '2026-12-03' }] },
       ],
       { date: '2026-12-03' }
     );
+    const unknownMorning = grid(unknowns, 'AM');
     const unknownMid = grid(unknowns, 'MID');
-    assert.equal(unknownMid.match(/board-logic-check/g), null);
-    assert.equal(unknownMid.match(/board-logic-plus/g).length, 2);
-    assert.match(unknownMid, /data-logic-route="15"[^>]*data-logic-portion="MID"/);
+    assert.match(unknownMorning, /data-logic-bus="10"/);
+    assert.match(unknownMorning, /data-oos-edit="ten"/);
+    assert.match(unknownMorning, /put this bus back in service/);
+    assert.match(unknownMorning, /board-logic-plus/);
+    assert.doesNotMatch(unknownMorning, /data-logic-bus="19"/);
+    assert.match(unknownMid, /data-logic-bus="19"/);
     assert.match(unknownMid, /data-logic-route="75"[^>]*data-logic-portion="MID"/);
+    assert.doesNotMatch(unknownMid, /data-logic-bus="10"/);
+    assert.match(grid(unknowns, 'PM'), /None/);
     assert.doesNotMatch(afternoon, /data-logic-bus="11"/);
     const nextDay = outOfServiceManagerView(rows, { ...options, date: '2026-12-04', portion: '' });
     assert.match(mark(grid(nextDay.logic, 'AM'), '14', '22'), /is-match/);
@@ -1633,6 +1648,31 @@ describe('out of service', () => {
     assert.equal(moved[0].spares.AM, '45');
     assert.equal(moved[0].spares.PM, '7');
     assert.equal(moved[0].spares.MID, '');
+    const middayOnly = addOutOfService([], {
+      usualBus: '11',
+      spares: sparesForOutPortions('11', { AM: '', MID: '45', PM: '' }, ['MID']),
+      periods: [{ start: '2026-11-20', end: '2026-11-20' }],
+    });
+    assert.deepEqual(middayOnly[0].spares, { AM: '11', MID: '45', PM: '11' });
+    assert.deepEqual(outPortionsForRow(middayOnly[0]), ['MID']);
+    const middayBoard = outOfServiceMarkup(middayOnly, '2026-11-20');
+    assert.match(middayBoard.match(/aria-label="MID"[\s\S]*?<\/section>/)?.[0] || '', /11-45/);
+    assert.match(middayBoard.match(/aria-label="AM"[\s\S]*?<\/section>/)?.[0] || '', /board-oos-none/);
+    assert.match(middayBoard.match(/aria-label="PM"[\s\S]*?<\/section>/)?.[0] || '', /board-oos-none/);
+    const middayRuns = boardRuns(
+      saveRouteBus(saveRouteBus(afternoon, { route: '12', bus: '11', run: 'MID', clockIn: '10:00', clockOut: '12:00' }), {
+        route: '12',
+        bus: '11',
+        run: 'PM',
+        clockIn: '14:00',
+        clockOut: '16:20',
+      }),
+      []
+    );
+    const middayWatch = watchOutOfService(middayRuns, middayOnly, {}, '2026-11-20');
+    assert.equal(middayWatch.find((run) => run.run === 'AM').bus, '11');
+    assert.equal(middayWatch.find((run) => run.run === 'MID').bus, '45');
+    assert.equal(middayWatch.find((run) => run.run === 'PM').bus, '11');
     const view = outOfServiceManagerView(saved, { reg: [{ bus: '9', kind: '' }, { bus: '45', kind: '' }] });
     assert.match(view.buses, /data-oos-portion="AM"/);
     assert.match(view.buses, /data-oos-portion="PM"/);
