@@ -26,6 +26,26 @@ import {
 } from './routefinderSubstitutions.js';
 import { WAYFINDER_SIGN_IN } from './routefinderLoginStatus.js';
 
+// Wayfinder's own sign-in sends confirmLogged=true first. false is the
+// "log out the other browser" answer, and it signs this person out of
+// Transfinder and Wayfinder. Leave that session alone.
+export const ROUTEFINDER_ALREADY_OPEN =
+  'This account is already in use in Transfinder and Wayfinder. Dispatch Dash left that sign-in as it is.';
+
+export function routefinderAuthQuery(user) {
+  return new URLSearchParams({
+    vendor: 'Transfinder',
+    prefix: 'rfweb',
+    userName: user,
+    confirmLogged: 'true',
+  });
+}
+
+export function routefinderAuthFailure(status, body) {
+  if (status === 412 && body?.TransfinderMessage === 'Logined') return new Error(ROUTEFINDER_ALREADY_OPEN);
+  return null;
+}
+
 // The office server supplies the saved sign-in. The live site passes credentials
 // in and never reads a file, so this stays empty until the office server sets it.
 let readLogin = () => null;
@@ -138,6 +158,8 @@ async function routeFinder(path, { token, client }, { method = 'GET', body, maxB
     json = null;
   }
   if (!response.ok) {
+    const blocked = routefinderAuthFailure(response.status, json);
+    if (blocked) throw blocked;
     const detail = typeof json === 'string' ? json : json?.message || json?.Message || '';
     throw new Error(detail || `Routefinder ${response.status}`);
   }
@@ -152,12 +174,7 @@ async function tokenFor(auth) {
     return session;
   }
   await endSession();
-  const params = new URLSearchParams({
-    vendor: 'Transfinder',
-    prefix: 'rfweb',
-    userName: config.user,
-    confirmLogged: 'false',
-  });
+  const params = routefinderAuthQuery(config.user);
   const json = await routeFinder(`/authinfos?${params}`, config, {
     method: 'POST',
     body: JSON.stringify(config.password),

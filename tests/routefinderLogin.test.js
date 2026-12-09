@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import {
+  ROUTEFINDER_ALREADY_OPEN,
+  routefinderAuthFailure,
+  routefinderAuthQuery,
+} from '../office-tracker/src/routefinderBoard.js';
 import { loginStatus } from '../office-tracker/src/routefinderLogin.js';
 import { WAYFINDER_SIGN_IN, needsWayfinderSignIn } from '../office-tracker/src/routefinderLoginStatus.js';
 
@@ -32,6 +37,20 @@ describe('Routefinder login status', () => {
     assert.equal(needsWayfinderSignIn('Routefinder is not connected.'), true);
     assert.equal(needsWayfinderSignIn(WAYFINDER_SIGN_IN), true);
     assert.equal(needsWayfinderSignIn('The Routefinder login is in use. Try again in a minute.'), false);
+    assert.equal(needsWayfinderSignIn(ROUTEFINDER_ALREADY_OPEN), false);
     assert.equal(needsWayfinderSignIn('Student search is not available right now.'), false);
+  });
+
+  it('does not sign Transfinder or Wayfinder out when this account is already open', () => {
+    const params = routefinderAuthQuery('Training');
+    assert.equal(params.get('confirmLogged'), 'true');
+    assert.equal(params.get('prefix'), 'rfweb');
+    assert.equal(params.get('userName'), 'Training');
+    assert.equal(
+      routefinderAuthFailure(412, { TransfinderMessage: 'Logined' })?.message,
+      ROUTEFINDER_ALREADY_OPEN
+    );
+    assert.equal(routefinderAuthFailure(401, { Message: 'Access denied.' }), null);
+    assert.match(ROUTEFINDER_ALREADY_OPEN, /left that sign-in/);
   });
 });
