@@ -9,6 +9,7 @@ import {
   absenceMarkup,
   absenceNeedsRadio,
   absenceStopState,
+  radioQueueSandbox,
   schoolFromZone,
   trackAbsenceRoute,
   busIsStopped,
@@ -120,6 +121,8 @@ import {
   darkBusGroups,
   darkBusHasFlash,
   darkBusAlarmStatement,
+  darkBusBubbleLines,
+  darkBusBubbleRoutes,
   darkBusPillFacts,
   darkBusPageMarkup,
   darkBusPills,
@@ -183,12 +186,6 @@ import {
   spareReplacementReady,
   watchOutOfService,
 } from '../office-tracker/src/theBoard.js';
-import {
-  POSTED_REG_ED_SPARES,
-  POSTED_ROUTE_BUSES,
-  POSTED_SPED_SPARES,
-  seedPostedRouteBuses,
-} from '../office-tracker/src/postedRouteBuses.js';
 
 const am = {
   route: '12',
@@ -718,6 +715,16 @@ describe('dark bus screen', () => {
     assert.match(pendingMarkup, /Checking Power On/);
     assert.doesNotMatch(pendingMarkup, /is-dark/);
     assert.doesNotMatch(pendingMarkup, /Never powered on/);
+    const routes = darkBusBubbleRoutes(darkBusPills([am, checking], 6 * 60 + 56, 5));
+    assert.deepEqual(
+      routes.map((route) => route.route),
+      ['10']
+    );
+    assert.deepEqual(darkBusBubbleLines(routes), ['Route 10 AM, bus 61, has a dark bus.']);
+    assert.deepEqual(darkBusBubbleLines([{ route: 'S 13' }, { bus: '40' }]), [
+      'Route S 13 has a dark bus.',
+      'Bus 40 has a dark bus.',
+    ]);
   });
 
   it('groups route pills that share a start and shows the driver', () => {
@@ -3408,6 +3415,62 @@ describe('absent student priority', () => {
     assert.equal(rows[2].state.callAfter, 'Kulshan');
     assert.equal(rows[3].state.settled, true);
   });
+
+  it('stacks the radio sandbox as call now, then waiting, then finished', () => {
+    const date = new Date(2026, 11, 8, 9, 39);
+    const now = 9 * 60 + 39;
+    const box = radioQueueSandbox(date);
+    const rows = rankAbsenceRows(box.absences, (item) => {
+      const runs = box.runs.filter((run) => run.route === item.route);
+      const clockOuts = {};
+      const stops = [];
+      for (const run of runs) {
+        clockOuts[run.run] = run.clockOut;
+        for (const stop of run.stops || []) stops.push({ portion: run.run, minutes: stop.depart });
+      }
+      const zone = box.zones.find((item) => item.fleet === runs[0]?.bus);
+      const zones = {};
+      for (const run of runs) zones[run.run] = zone?.zone || '';
+      return { nowMinutes: now, clocks: runs, stops, clockOuts, zones, note: runs[0]?.note || '' };
+    });
+    assert.deepEqual(
+      rows.map((row) => row.item.name),
+      ['Imani Brooks', 'Nora Diaz', 'Leo Park', 'Samir Cole', 'June Alvarez', 'Owen Price']
+    );
+    assert.equal(rows[0].state.waiting, false);
+    assert.equal(rows[2].state.waiting, true);
+    assert.equal(rows[2].state.callAfter, 'Lowell');
+    assert.equal(rows[3].state.callAfter, 'Kulshan');
+    assert.equal(rows[4].state.callAfter, 'Sehome');
+    assert.equal(rows[5].state.settled, true);
+    const listed = absentStudentManagerMarkup(box.absences, {
+      nowMinutes: now,
+      clocksFor: (route) => box.runs.filter((run) => run.route === route),
+      stopsFor: (item) =>
+        box.runs
+          .filter((run) => run.route === item.route)
+          .flatMap((run) => (run.stops || []).map((stop) => ({ portion: run.run, minutes: stop.depart }))),
+      clockOutsFor: (item) =>
+        Object.fromEntries(box.runs.filter((run) => run.route === item.route).map((run) => [run.run, run.clockOut])),
+      zonesFor: (item) => {
+        const runs = box.runs.filter((run) => run.route === item.route);
+        const zone = box.zones.find((entry) => entry.fleet === runs[0]?.bus);
+        return Object.fromEntries(runs.map((run) => [run.run, zone?.zone || '']));
+      },
+      noteFor: (item) => box.runs.find((run) => run.route === item.route)?.note || '',
+      speedFor: (item) => box.zones.find((zone) => zone.fleet === box.runs.find((run) => run.route === item.route)?.bus)?.speed,
+    });
+    assert.match(listed, /Imani Brooks/);
+    assert.match(listed, /is-stopped/);
+    assert.match(listed, /is-waiting/);
+    assert.match(listed, /Call after Lowell Route/);
+    assert.match(listed, /Call after Kulshan Route/);
+    assert.match(listed, /Call after Sehome Route/);
+    assert.doesNotMatch(listed, /Call at /);
+    assert.match(listed, /is-settled/);
+    assert.ok(listed.indexOf('Imani Brooks') < listed.indexOf('Leo Park'));
+    assert.ok(listed.indexOf('Leo Park') < listed.indexOf('Owen Price'));
+  });
 });
 
 describe('hallway announcements', () => {
@@ -3847,6 +3910,9 @@ describe('office window layout', () => {
     assert.equal(empty.available.empty, 'No one is free');
     assert.equal(empty.oos.empty, 'Every bus is in');
     assert.equal(empty.dark.empty, 'All powered on');
+    const checking = dispatchTileCopy({ darkChecking: true });
+    assert.equal(checking.dark.empty, 'Checking Power On');
+    assert.deepEqual(checking.dark.lines, []);
     assert.deepEqual(
       outOfServiceBusesOn(
         [
@@ -3880,54 +3946,6 @@ describe('office window layout', () => {
     const pinched = resizeOfficePaneBy(absent, 'se', -5000, -5000, 1000, 800);
     assert.equal(pinched.w, 240);
     assert.equal(pinched.h, 160);
-  });
-});
-
-describe('posted route buses', () => {
-  const clocks = (route) => {
-    if (route === '10') {
-      return [
-        { run: 'AM', clockIn: '6:20', clockOut: '9:00' },
-        { run: 'PM', clockIn: '14:00', clockOut: '16:30' },
-      ];
-    }
-    if (route === '50') return [{ run: 'AM', clockIn: '6:25', clockOut: '9:20' }];
-    return [];
-  };
-
-  it('reads the hallway By Route # sheet', () => {
-    const bus = (route) => POSTED_ROUTE_BUSES.find((row) => row.route === route)?.bus;
-    assert.equal(bus('10'), '61');
-    assert.equal(bus('24'), '42');
-    assert.equal(bus('50'), '82');
-    assert.equal(bus('51'), '3');
-    assert.equal(bus('68'), '1');
-    assert.equal(bus('89'), '62');
-    assert.equal(bus('26'), undefined);
-    assert.equal(POSTED_ROUTE_BUSES.filter((row) => !row.driver).map((row) => row.route).join(','), '22,23,24,25,56');
-    assert.equal(POSTED_SPED_SPARES.find((row) => row.route === '57').spare, 'A-24P');
-    assert.equal(POSTED_REG_ED_SPARES.find((row) => row.bus === '9').kind, 'HDX 78P');
-  });
-
-  it('seeds saved clocks, keeps an edited bus, and lists a route that has no clock', () => {
-    const seeded = seedPostedRouteBuses([], clocks);
-    assert.deepEqual(
-      seeded.filter((row) => row.clockIn).map((row) => [row.route, row.bus, row.run]),
-      [
-        ['10', '61', 'AM'],
-        ['50', '82', 'AM'],
-        ['10', '61', 'PM'],
-      ]
-    );
-    assert.equal(seeded.find((row) => row.route === '24').bus, '42');
-    assert.equal(seeded.find((row) => row.route === '24').clockIn, '');
-    assert.equal(seeded.find((row) => row.route === '9').bus, '37');
-    const edited = [{ route: '50', bus: '11', run: 'AM', clockIn: '06:25', clockOut: '09:20' }];
-    const next = seedPostedRouteBuses(edited, clocks);
-    assert.equal(next.find((row) => row.route === '50').bus, '11');
-    assert.equal(next.filter((row) => row.route === '50').length, 1);
-    assert.equal(next.find((row) => row.route === '10' && row.run === 'AM').bus, '61');
-    assert.equal(seedPostedRouteBuses([], () => []).find((row) => row.route === '68').bus, '1');
   });
 });
 

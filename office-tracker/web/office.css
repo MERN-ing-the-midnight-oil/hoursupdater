@@ -13085,8 +13085,43 @@ button.board-make:focus-visible {
   margin: 0.35rem 0 0;
   padding: 0;
   list-style: none;
-  max-height: 14rem;
+  max-height: 16rem;
   overflow: auto;
+}
+
+.board-student-match-row {
+  display: flex;
+  align-items: stretch;
+  gap: 0.35rem;
+}
+
+.board-stopfinder-link {
+  border: 0;
+  background: transparent;
+  color: #1d4e89;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 800;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+  cursor: pointer;
+  padding: 0.15rem 0;
+  text-align: left;
+}
+
+.board-student-match-row .board-student-match {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+}
+
+.board-student-match-row .board-stopfinder-link {
+  flex: 0 0 6.5rem;
+  align-self: center;
+}
+
+.board-stopfinder-link[hidden] {
+  display: none;
 }
 
 .board-student-matches[hidden] {
@@ -13132,6 +13167,68 @@ button.board-make:focus-visible {
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.stopfinder-list {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+  max-height: 60vh;
+  overflow: auto;
+}
+
+.stopfinder-thread {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: #fff;
+}
+
+.stopfinder-thread h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.stopfinder-log {
+  display: grid;
+  gap: 0.45rem;
+  max-height: 16rem;
+  overflow: auto;
+}
+
+.stopfinder-message {
+  max-width: 85%;
+  padding: 0.45rem 0.65rem;
+  border-radius: 0.7rem;
+  background: #f4f2f8;
+}
+
+.stopfinder-message.is-office {
+  margin-left: auto;
+  background: #e7f0fb;
+}
+
+.stopfinder-message p {
+  margin: 0.15rem 0 0;
+  white-space: pre-wrap;
+}
+
+.stopfinder-message time {
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.stopfinder-reply {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.stopfinder-reply textarea {
+  width: 100%;
+  min-height: 4.5rem;
 }
 
 .board-route-bus label,

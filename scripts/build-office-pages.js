@@ -3,6 +3,11 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { getAppDataDir } from '../src/config.js';
+import { habitCalendar } from '../office-tracker/src/driverHabits.js';
+import { fileHabitStore } from '../office-tracker/src/driverHabitsStore.js';
+import { writeLateRoutesSnapshot } from '../office-tracker/src/lateRoutesPublish.js';
+import { pacificDate } from '../office-tracker/src/routefinderSubstitutions.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const webDir = path.join(root, 'office-tracker', 'web');
@@ -66,6 +71,9 @@ const appBuild = await build({
     'timesheet-capture': path.join(webDir, 'timesheetCapturePage.js'),
     'audit-genie': path.join(webDir, 'auditGeniePage.js'),
     'the-board': path.join(webDir, 'theBoardPage.js'),
+    'driver-habits': path.join(webDir, 'driverHabitsPage.js'),
+    'late-routes': path.join(webDir, 'lateRoutesPage.js'),
+    'field-trip': path.join(webDir, 'fieldTripPage.js'),
   },
   outdir: distDir,
   bundle: true,
@@ -100,6 +108,11 @@ const staticAssets = [
   'timesheet-capture.html',
   'audit-genie.html',
   'the-board.html',
+  'driver-habits.html',
+  'late-routes.html',
+  'field-trip.html',
+  'field-trip-example.html',
+  'field-trip-example-whole.html',
   'favicon.ico',
   'favicon.svg',
   'apple-touch-icon.png',
@@ -199,4 +212,15 @@ await fs.writeFile(
   ].join('\n')
 );
 
+const savedHabits = await fileHabitStore(getAppDataDir()).read();
+const today = pacificDate();
+const calendar = habitCalendar(today);
+const snapshot = await writeLateRoutesSnapshot(distDir, {
+  savedDays: savedHabits.days,
+  schoolDays: calendar.schoolDays,
+  today,
+  earlyRelease: calendar.earlyRelease,
+});
+
 console.log(`Wrote the Teamster Time Changes Dashboard to ${distDir}`);
+console.log(`Published ${snapshot.scored} scored school days through ${snapshot.newest}`);

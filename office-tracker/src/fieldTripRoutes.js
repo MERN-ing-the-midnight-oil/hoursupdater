@@ -1,0 +1,215 @@
+import {
+  FieldTripError,
+  assembleFieldTripTicket,
+  busYardQuery,
+  pacificInstant,
+  siteDepartureOffset,
+  TO_ONLY_TURNAROUND_MINUTES,
+} from './fieldTripTicket.js';
+
+export const ROUTES_ENDPOINT = 'https://routes.googleapis.com/directions/v2:computeRoutes';
+
+// TRAFFIC_AWARE is the Compute Routes Pro feature. Tolls, traffic polylines,
+// and a wildcard field mask are left off so the call stays on that SKU.
+export const FIELD_MASK = 'routes.duration,routes.distanceMeters';
+
+const LIVE_LEAD_MS = 20_000;
+
+export function durationToMinutes(raw) {
+  const match = /^(\d+(?:\.\d+)?)s$/.exec(String(raw ?? ''));
+  if (!match) return null;
+  const seconds = Number(match[1]);
+  if (!Number.isFinite(seconds) || seconds < 0) return null;
+  return Math.ceil(seconds / 60);
+}
+
+export function legUsesLiveTraffic(departure, now) {
+  return departure.getTime() > now.getTime() + LIVE_LEAD_MS;
+}
+
+export function drivingRequest({ origin, destination, departure, live }) {
+  const body = {
+    origin: { address: origin },
+    destination: { address: destination },
+    travelMode: 'DRIVE',
+    routingPreference: live ? 'TRAFFIC_AWARE' : 'TRAFFIC_UNAWARE',
+    computeAlternativeRoutes: false,
+    languageCode: 'en-US',
+    regionCode: 'us',
+    units: 'IMPERIAL',
+  };
+  if (live) body.departureTime = departure.toISOString();
+  return body;
+}
+
+export function parseDrivingResponse(payload) {
+  const minutes = durationToMinutes(payload?.routes?.[0]?.duration);
+  if (minutes == null) {
+    throw new FieldTripError('Google Maps did not return a driving time for that leg.', 502);
+  }
+  const distanceMeters = Number(payload.routes[0].distanceMeters);
+  return {
+    minutes,
+    distanceMeters: Number.isFinite(distanceMeters) ? distanceMeters : null,
+  };
+}
+
+async function requestOnce(fetchImpl, { apiKey, origin, destination, departure, live }) {
+  const response = await fetchImpl(ROUTES_ENDPOINT, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Goog-Api-Key': apiKey,
+      'X-Goog-FieldMask': FIELD_MASK,
+    },
+    body: JSON.stringify(drivingRequest({ origin, destination, departure, live })),
+    signal: AbortSignal.timeout(20_000),
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const message = String(payload?.error?.message || `Google Maps could not calculate that drive (${response.status}).`)
+      .replace(/\s+/g, ' ')
+      .slice(0, 400);
+    throw new FieldTripError(message, 502);
+  }
+  return parseDrivingResponse(payload);
+}
+
+export async function computeDrivingLeg(fetchImpl, { apiKey, origin, destination, departure, now }) {
+  const live = legUsesLiveTraffic(departure, now);
+  try {
+    const leg = await requestOnce(fetchImpl, { apiKey, origin, destination, departure, live });
+    return { ...leg, traffic: live ? 'live' : 'typical' };
+  } catch (error) {
+    // A past or too-distant departure is rejected for traffic-aware driving.
+    // The same pair of addresses still has a typical drive time.
+    if (!live || !/departure time/i.test(error.message || '')) throw error;
+    const fallback = await requestOnce(fetchImpl, { apiKey, origin, destination, departure, live: false });
+    return { ...fallback, traffic: 'typical' };
+  }
+}
+
+function at(date, minutesFromMidnight) {
+  return pacificInstant(date.year, date.month, date.day, minutesFromMidnight);
+}
+
+// Ask for the drive at the target arrival, then again at the departure that
+// would reach it, so the traffic matches the time printed on the ticket.
+async function arriveByLeg(fetchImpl, { apiKey, origin, destination, arriveMinutes, date, now }) {
+  const arrival = at(date, arriveMinutes);
+  const first = await computeDrivingLeg(fetchImpl, {
+    apiKey,
+    origin,
+    destination,
+    departure: arrival,
+    now,
+  });
+  const candidate = at(date, arriveMinutes - first.minutes);
+  if (!legUsesLiveTraffic(candidate, now) || candidate.getTime() === arrival.getTime()) return first;
+  return computeDrivingLeg(fetchImpl, {
+    apiKey,
+    origin,
+    destination,
+    departure: candidate,
+    now,
+  });
+}
+
+export async function quoteFieldTrip(input, { fetchImpl = fetch, apiKey = '', now = new Date() } = {}) {
+  const key = String(apiKey || '').trim();
+  if (!key) {
+    throw new FieldTripError('Add GOOGLE_MAPS_API_KEY to the office .env file, then start the office server again.', 503);
+  }
+  const yard = busYardQuery();
+  const school = input.school.address;
+  if (input.leg === 'to_only') {
+    const [yardToSchool, schoolToSite] = await Promise.all([
+      arriveByLeg(fetchImpl, {
+        apiKey: key,
+        origin: yard,
+        destination: school,
+        arriveMinutes: input.schoolDepartureMinutes,
+        date: input.date,
+        now,
+      }),
+      computeDrivingLeg(fetchImpl, {
+        apiKey: key,
+        origin: school,
+        destination: input.site,
+        departure: at(input.date, input.schoolDepartureMinutes),
+        now,
+      }),
+    ]);
+    const leaveDestination = input.schoolDepartureMinutes + schoolToSite.minutes + TO_ONLY_TURNAROUND_MINUTES;
+    const siteToYard = await computeDrivingLeg(fetchImpl, {
+      apiKey: key,
+      origin: input.site,
+      destination: yard,
+      departure: at(input.date, leaveDestination),
+      now,
+    });
+    return assembleFieldTripTicket(input, { yardToSchool, schoolToSite, siteToYard });
+  }
+  if (input.leg === 'return_only') {
+    const [yardToSite, siteToSchool] = await Promise.all([
+      arriveByLeg(fetchImpl, {
+        apiKey: key,
+        origin: yard,
+        destination: input.site,
+        arriveMinutes: input.siteDepartureMinutes,
+        date: input.date,
+        now,
+      }),
+      computeDrivingLeg(fetchImpl, {
+        apiKey: key,
+        origin: input.site,
+        destination: school,
+        departure: at(input.date, input.siteDepartureMinutes),
+        now,
+      }),
+    ]);
+    const leaveSchool = input.siteDepartureMinutes + siteToSchool.minutes + input.unloadMinutes;
+    const schoolToYard = await computeDrivingLeg(fetchImpl, {
+      apiKey: key,
+      origin: school,
+      destination: yard,
+      departure: at(input.date, leaveSchool),
+      now,
+    });
+    return assembleFieldTripTicket(input, { yardToSite, siteToSchool, schoolToYard });
+  }
+  const siteOffset = siteDepartureOffset(input.schoolDepartureMinutes, input.siteDepartureMinutes);
+  const [yardToSchool, schoolToSite, siteToSchool] = await Promise.all([
+    arriveByLeg(fetchImpl, {
+      apiKey: key,
+      origin: yard,
+      destination: school,
+      arriveMinutes: input.schoolDepartureMinutes,
+      date: input.date,
+      now,
+    }),
+    computeDrivingLeg(fetchImpl, {
+      apiKey: key,
+      origin: school,
+      destination: input.site,
+      departure: at(input.date, input.schoolDepartureMinutes),
+      now,
+    }),
+    computeDrivingLeg(fetchImpl, {
+      apiKey: key,
+      origin: input.site,
+      destination: school,
+      departure: at(input.date, siteOffset),
+      now,
+    }),
+  ]);
+  const schoolUnload = siteOffset + siteToSchool.minutes + input.unloadMinutes;
+  const schoolToYard = await computeDrivingLeg(fetchImpl, {
+    apiKey: key,
+    origin: school,
+    destination: yard,
+    departure: at(input.date, schoolUnload),
+    now,
+  });
+  return assembleFieldTripTicket(input, { yardToSchool, schoolToSite, siteToSchool, schoolToYard });
+}

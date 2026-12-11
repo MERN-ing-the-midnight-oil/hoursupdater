@@ -1,6 +1,6 @@
-// Route text alerts. The phone belongs to a driver. The posted route sheet
+// Route text alerts. The phone belongs to a driver. The assignment list
 // says which route and bus that driver has. An absence texts the driver on
-// that route. A bus that is out of service texts the driver posted on that bus.
+// that route. A bus that is out of service texts the driver on that bus.
 
 const BRAND = 'MeepleUp, LLC';
 
@@ -220,7 +220,7 @@ function firstName(value) {
   return token(value).split(' ')[0] || '';
 }
 
-// The name the driver types has to be one person on the route sheet.
+// The name the driver types has to be one person on the assignment list.
 // "Rhys" matches the one Rhys. "David" does not choose between David B and David S.
 export function matchPostedDriver(assignments, typedName) {
   const typed = token(typedName);
@@ -238,7 +238,7 @@ export function normalizeOptIn(entry, assignments) {
   const driver = matchPostedDriver(assignments, entry?.driver);
   const phone = phoneDigits(entry?.phone);
   if (!driver) {
-    throw new Error('That name is not one driver on the route sheet. Use the posted name, such as David B.');
+    throw new Error('That name is not on the transportation staff list. Use the published name, such as Rhys Smoker.');
   }
   if (phone.length !== 10) throw new Error('Enter a 10-digit mobile number.');
   return {

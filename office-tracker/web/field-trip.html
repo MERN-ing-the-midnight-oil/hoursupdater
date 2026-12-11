@@ -1,0 +1,917 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Field Trip Ticket</title>
+    <meta name="theme-color" content="#6428f0" />
+    <link rel="icon" href="./favicon.ico" sizes="48x48" />
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./styles.css" />
+    <style>
+      @font-face {
+        font-family: "Caveat";
+        font-style: normal;
+        font-weight: 500 700;
+        font-display: swap;
+        src: url("./fonts/Caveat-latin.woff2") format("woff2");
+      }
+      body.is-clipboard {
+        background-color: #c9aa78;
+        background-image:
+          radial-gradient(circle at 18% 12%, rgba(255, 248, 230, 0.45), transparent 26%),
+          radial-gradient(circle at 88% 80%, rgba(120, 72, 28, 0.12), transparent 32%),
+          linear-gradient(165deg, #edd9b4 0%, #d2b07c 48%, #c29a62 100%);
+      }
+      .trip-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-end;
+        gap: 1rem;
+        margin-bottom: 1.35rem;
+        padding: 0.75rem 1rem 0.8rem;
+        border: 0;
+        border-radius: 0.85rem 1.6rem 0.7rem 0.7rem;
+        background: #f6ead0;
+        box-shadow: 0 8px 18px rgba(80, 48, 16, 0.14);
+      }
+      .trip-top .app-name {
+        color: #8a5a2b;
+      }
+      .trip-top h1 {
+        margin: 0.15rem 0 0;
+        font-size: 1.7rem;
+        color: #3b2914;
+      }
+      .trip-back {
+        color: #3b2914;
+        font-weight: 650;
+        text-decoration: none;
+        padding: 0.35rem 0.75rem;
+        border-radius: 999px;
+        background: #fffdf8;
+        box-shadow: inset 0 0 0 1.5px #c4a46a;
+      }
+      .trip-back:hover {
+        background: #fff;
+      }
+      .clipboard {
+        position: relative;
+        margin: 1.15rem 0 1.25rem;
+        padding: 1.55rem 0.8rem 0.85rem;
+        border-radius: 1.15rem 1.15rem 0.75rem 0.75rem;
+        background:
+          linear-gradient(180deg, rgba(255, 255, 255, 0.18), transparent 1.6rem),
+          linear-gradient(90deg, #5c3816 0%, #8a5a2b 14%, #7a4e24 86%, #4e3014 100%);
+        box-shadow:
+          0 16px 28px rgba(62, 36, 12, 0.28),
+          inset 0 1px 0 rgba(255, 255, 255, 0.28);
+      }
+      .clipboard:has(#trip-form[hidden]) {
+        display: none;
+      }
+      .clipboard-clip {
+        position: absolute;
+        z-index: 2;
+        top: -0.15rem;
+        left: 50%;
+        width: 8.2rem;
+        height: 1.55rem;
+        transform: translateX(-50%);
+        border-radius: 0.35rem;
+        background: linear-gradient(180deg, #f7f8fa 0%, #d5d8de 38%, #9aa0a8 100%);
+        box-shadow:
+          0 1px 0 #f4f5f7 inset,
+          0 2px 0 #6d727a,
+          0 7px 10px rgba(40, 24, 8, 0.28);
+      }
+      .clipboard-clip::before {
+        content: "";
+        position: absolute;
+        left: 50%;
+        top: -0.62rem;
+        width: 2.5rem;
+        height: 0.85rem;
+        transform: translateX(-50%);
+        border: 3px solid #aeb3ba;
+        border-bottom: 0;
+        border-radius: 1.1rem 1.1rem 0 0;
+      }
+      .clipboard-clip::after {
+        content: "";
+        position: absolute;
+        left: 0.7rem;
+        right: 0.7rem;
+        top: 0.42rem;
+        height: 0.62rem;
+        border-radius: 999px;
+        background:
+          radial-gradient(circle at 0.32rem 50%, #4e545c 0 0.16rem, transparent 0.2rem),
+          radial-gradient(circle at calc(100% - 0.32rem) 50%, #4e545c 0 0.16rem, transparent 0.2rem),
+          linear-gradient(#eceef1, #b7bcc4);
+      }
+      .clipboard-hall {
+        background:
+          linear-gradient(180deg, rgba(255, 255, 255, 0.16), transparent 1.6rem),
+          linear-gradient(90deg, #2f4a36 0%, #4f7358 14%, #44664d 86%, #294232 100%);
+        box-shadow:
+          0 16px 28px rgba(24, 40, 28, 0.28),
+          inset 0 1px 0 rgba(255, 255, 255, 0.22);
+      }
+      .clipboard-hall::before {
+        content: "";
+        position: absolute;
+        z-index: 2;
+        top: -0.15rem;
+        left: 50%;
+        width: 8.2rem;
+        height: 1.55rem;
+        transform: translateX(-50%);
+        border-radius: 0.35rem;
+        background:
+          radial-gradient(circle at 1.05rem 50%, #4e545c 0 0.16rem, transparent 0.2rem),
+          radial-gradient(circle at calc(100% - 1.05rem) 50%, #4e545c 0 0.16rem, transparent 0.2rem),
+          linear-gradient(180deg, #f7f8fa 0%, #d5d8de 38%, #9aa0a8 100%);
+        box-shadow:
+          0 1px 0 #f4f5f7 inset,
+          0 2px 0 #6d727a,
+          0 7px 10px rgba(20, 32, 22, 0.28);
+      }
+      .clipboard-hall::after {
+        content: "";
+        position: absolute;
+        z-index: 3;
+        top: -0.77rem;
+        left: 50%;
+        width: 2.5rem;
+        height: 0.7rem;
+        transform: translateX(-50%);
+        border: 3px solid #aeb3ba;
+        border-bottom: 0;
+        border-radius: 1.1rem 1.1rem 0 0;
+        pointer-events: none;
+      }
+      .clipboard-paper {
+        position: relative;
+        padding: 1.15rem 1.05rem 1.2rem;
+        border-radius: 0.15rem;
+        background:
+          linear-gradient(180deg, rgba(255, 255, 255, 0.7), transparent 2.4rem),
+          #fffdf8;
+        box-shadow: 0 1px 0 rgba(90, 55, 20, 0.18);
+      }
+      .trip-lead {
+        margin: 0 0 1rem;
+        color: var(--muted);
+        max-width: 42rem;
+      }
+      .trip-form {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+        gap: 0.85rem 1rem;
+        margin: 0;
+        padding: 0;
+        border: 0;
+        border-radius: 0;
+        background: transparent;
+      }
+      body.is-clipboard input:focus,
+      body.is-clipboard select:focus,
+      body.is-clipboard textarea:focus {
+        outline: 2px solid #8a5a2b;
+        border-color: #8a5a2b;
+      }
+      body.is-clipboard #trip-calculate {
+        border-color: #3f2a16;
+        border-radius: 999px;
+        background: #3f2a16;
+        color: #fffdf8;
+        padding: 0.62rem 1.05rem;
+      }
+      body.is-clipboard #trip-calculate:hover {
+        border-color: #2b1c0e;
+        background: #2b1c0e;
+        color: #fffdf8;
+      }
+      .trip-form label {
+        display: grid;
+        gap: 0.3rem;
+        font-weight: 650;
+      }
+      .trip-form[hidden],
+      .trip-lead[hidden],
+      .trip-form label[hidden],
+      .trip-hint[hidden] {
+        display: none;
+      }
+      .trip-form input,
+      .trip-form select {
+        width: 100%;
+        font-weight: 500;
+      }
+      .trip-wide {
+        grid-column: 1 / -1;
+      }
+      .trip-hint {
+        color: var(--muted);
+        font-weight: 500;
+      }
+      .trip-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.6rem;
+        align-items: center;
+      }
+      .trip-pair {
+        display: flex;
+        align-items: center;
+        gap: 0.4rem;
+        font-weight: 500;
+      }
+      .trip-pair input {
+        width: 4.5rem;
+      }
+      .trip-choice {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.45rem 0.9rem;
+        align-items: center;
+        margin: 0;
+        border: 0;
+        padding: 0;
+      }
+      .trip-choice legend {
+        font-weight: 650;
+        padding: 0;
+        margin-right: 0.35rem;
+      }
+      .trip-form label.trip-check {
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        gap: 0.35rem;
+        font-weight: 500;
+      }
+      .trip-form label.trip-check input {
+        width: auto;
+      }
+      .trip-form textarea {
+        width: 100%;
+        min-height: 4.5rem;
+        font-weight: 500;
+      }
+      .posting-sheet {
+        --ink: #111;
+        --pen: #1d4ed8;
+        --pen-font: "Caveat", "Bradley Hand", "Segoe Print", cursive;
+        position: relative;
+        z-index: 1;
+        margin: 0;
+        padding: 1.15rem 1.25rem 1.4rem;
+        border: 0;
+        border-radius: 0.12rem;
+        background: #fff;
+        color: var(--ink);
+        font-family: Arial, "Helvetica Neue", Helvetica, sans-serif;
+        box-shadow: 0 1px 0 rgba(20, 32, 22, 0.16);
+      }
+      .posting-kicker,
+      .posting-disclaimer {
+        margin: 0;
+        text-align: center;
+        font-weight: 700;
+      }
+      .posting-kicker {
+        font-size: 1rem;
+      }
+      .posting-disclaimer {
+        margin: 0.15rem 0 0.85rem;
+        font-size: 0.82rem;
+        font-weight: 400;
+      }
+      .posting-line {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.35rem 0.85rem;
+        align-items: baseline;
+        margin: 0.42rem 0;
+        font-size: 1.05rem;
+      }
+      .posting-line .lbl {
+        font-weight: 700;
+      }
+      .posting-date {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 0.35rem 1rem;
+      }
+      .posting-date-group {
+        display: inline-flex;
+        align-items: baseline;
+        gap: 0.4rem;
+        white-space: nowrap;
+      }
+      .posting-passengers {
+        display: inline-flex;
+        align-items: baseline;
+        gap: 0.35rem;
+        margin-left: auto;
+        white-space: nowrap;
+      }
+      .posting-days {
+        display: inline-flex;
+        flex-wrap: wrap;
+        gap: 0.15rem 0.35rem;
+        align-items: center;
+      }
+      .posting-sheet button.posting-day,
+      .posting-sheet button.posting-mer,
+      .posting-sheet button.posting-mark {
+        appearance: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border: 0;
+        border-radius: 0;
+        background: transparent;
+        color: inherit;
+        box-shadow: none;
+        cursor: pointer;
+        font: inherit;
+        font-weight: 700;
+        padding: 0;
+      }
+      .posting-sheet button.posting-day,
+      .posting-sheet button.posting-mer {
+        min-width: 2.2rem;
+        padding: 0.02rem 0.15rem;
+        font-size: 0.78rem;
+        letter-spacing: 0.03em;
+      }
+      .posting-sheet button.posting-day:hover,
+      .posting-sheet button.posting-mer:hover,
+      .posting-sheet button.posting-mark:hover,
+      .posting-sheet button.posting-day:focus-visible,
+      .posting-sheet button.posting-mer:focus-visible,
+      .posting-sheet button.posting-mark:focus-visible {
+        background: transparent;
+        border-color: transparent;
+        color: inherit;
+      }
+      .posting-sheet button.posting-day.is-on,
+      .posting-sheet button.posting-mer.is-on,
+      .posting-sheet span.posting-mer.is-on {
+        border: 2px solid #111;
+        border-radius: 999px;
+      }
+      .posting-sheet span.posting-mer {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 2.2rem;
+        padding: 0.02rem 0.15rem;
+        font-size: 0.78rem;
+        font-weight: 700;
+        letter-spacing: 0.03em;
+      }
+      .posting-time .posting-ink {
+        font-size: 1.85rem;
+      }
+      .posting-sheet button.posting-mark {
+        align-items: flex-end;
+        gap: 0.28rem;
+      }
+      .posting-sheet .posting-ink-field {
+        border: 0;
+        border-bottom: 1px solid #222;
+        border-radius: 0;
+        background: transparent;
+        color: var(--pen);
+        font-family: var(--pen-font);
+        font-size: 1.85rem;
+        font-weight: 700;
+        line-height: 1.1;
+        padding: 0 0.1rem 0.05rem;
+        min-width: 0;
+        flex: 1 1 8rem;
+        width: auto;
+      }
+      .posting-sheet .posting-ink-field.is-wide {
+        flex: 1 1 12rem;
+      }
+      .posting-sheet .posting-ink-field.is-short {
+        flex: 0 0 5.4rem;
+        width: 5.4rem;
+        text-align: center;
+      }
+      .posting-sheet .posting-ink-field.is-date {
+        flex: 0 0 8.2rem;
+        width: 8.2rem;
+      }
+      .posting-line.is-activity {
+        flex-wrap: wrap;
+      }
+      .posting-sheet .posting-ink-field.is-activity {
+        field-sizing: content;
+        flex: 0 1 auto;
+        width: auto;
+        min-width: 6rem;
+        max-width: 100%;
+      }
+      .posting-sheet .posting-ink-field.is-extra {
+        flex: 0 0 auto;
+        width: 5.2rem;
+        text-align: center;
+      }
+      .posting-sheet .posting-ink-field.is-extra:placeholder-shown {
+        width: 0.35rem;
+        border-bottom-color: transparent;
+        padding: 0;
+      }
+      .posting-sheet .posting-ink-field.is-extra:focus {
+        width: 5.2rem;
+        border-bottom-color: #222;
+        padding: 0 0.1rem 0.05rem;
+      }
+      .posting-sheet .posting-ink-field:focus {
+        outline: 2px solid var(--pen);
+        outline-offset: 2px;
+        border-bottom-color: #222;
+      }
+      .posting-time-value {
+        display: inline-flex;
+        align-items: baseline;
+        gap: 0.35rem;
+      }
+      .posting-ink {
+        color: var(--pen);
+        font-family: var(--pen-font);
+        font-size: 1.55rem;
+        font-weight: 700;
+        line-height: 1;
+      }
+      .posting-blank {
+        display: inline-block;
+        min-width: 10rem;
+        border-bottom: 1px solid #222;
+        height: 0.85rem;
+      }
+      .posting-blank.short {
+        min-width: 2.6rem;
+      }
+      .posting-grow {
+        flex: 1 1 8rem;
+      }
+      .posting-columns {
+        display: grid;
+        grid-template-columns: 1.15fr 0.85fr;
+        gap: 1rem 1.4rem;
+        margin-top: 0.7rem;
+      }
+      .posting-columns h2 {
+        margin: 0 0 0.35rem;
+        text-align: center;
+        font-size: 1rem;
+      }
+      .posting-time {
+        display: flex;
+        gap: 0.55rem;
+        align-items: baseline;
+        margin: 0.38rem 0;
+      }
+      .posting-time .lbl {
+        flex: 1 1 auto;
+      }
+      .posting-time.is-total {
+        flex-wrap: wrap;
+      }
+      .posting-time.is-total .posting-ink {
+        font-size: 1.55rem;
+      }
+      .posting-ampm {
+        display: inline-flex;
+        gap: 0.2rem;
+        align-items: center;
+      }
+      .posting-box {
+        position: relative;
+        width: 1.45rem;
+        height: 0.85rem;
+        border-bottom: 1.5px solid #222;
+      }
+      .posting-x {
+        position: absolute;
+        left: 0.05rem;
+        top: -0.85rem;
+        color: var(--pen);
+        font-family: var(--pen-font);
+        font-size: 1.85rem;
+        font-weight: 700;
+        line-height: 1;
+      }
+      .posting-sheet textarea.posting-comments {
+        display: block;
+        width: 100%;
+        min-height: 2.8rem;
+        flex: none;
+        resize: vertical;
+        text-align: left;
+        white-space: pre-wrap;
+      }
+      .posting-tools {
+        display: flex;
+        gap: 0.6rem;
+        margin-top: 1rem;
+      }
+      @media (max-width: 720px) {
+        .posting-columns {
+          grid-template-columns: 1fr;
+        }
+      }
+      #trip-calculate .calc-icon {
+        width: 1.2rem;
+        height: 1.2rem;
+        flex: none;
+      }
+      .trip-modal {
+        width: min(42rem, calc(100vw - 1.5rem));
+        max-height: min(86vh, 50rem);
+        margin: auto;
+        padding: 1.65rem 0.7rem 0.7rem;
+        border: 0;
+        border-radius: 1.05rem 1.05rem 0.7rem 0.7rem;
+        background:
+          linear-gradient(180deg, rgba(255, 255, 255, 0.16), transparent 1.4rem),
+          linear-gradient(90deg, #5c3816 0%, #8a5a2b 14%, #7a4e24 86%, #4e3014 100%);
+        color: #3b2914;
+        box-shadow: 0 22px 48px rgba(40, 22, 8, 0.45);
+        overflow: visible;
+      }
+      .trip-modal::backdrop {
+        background: rgba(48, 32, 14, 0.55);
+      }
+      .trip-modal > .clipboard-clip {
+        top: 0.2rem;
+      }
+      .trip-modal-bar {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        align-items: center;
+        gap: 0.75rem 1rem;
+        padding: 0.9rem 1.1rem 0.75rem;
+        border: 0;
+        border-radius: 0.12rem 0.12rem 0 0;
+        background: #fffdf8;
+      }
+      .trip-modal-bar h2 {
+        margin: 0;
+        font-size: 1.25rem;
+        color: #3b2914;
+      }
+      .trip-modal-bar .trip-quiet {
+        flex: none;
+        white-space: nowrap;
+      }
+      .trip-modal-body {
+        padding: 0.15rem 1.15rem 1.15rem;
+        overflow: auto;
+        max-height: calc(86vh - 7rem);
+        border-radius: 0 0 0.12rem 0.12rem;
+        background: #fffdf8;
+      }
+      .trip-modal-where {
+        margin: 0.8rem 0 0.2rem;
+        font-weight: 650;
+      }
+      .trip-steps {
+        list-style: none;
+        margin: 0.6rem 0 0;
+        padding: 0;
+        display: grid;
+        gap: 0.75rem;
+      }
+      .trip-steps li {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        gap: 0.7rem;
+        align-items: start;
+      }
+      .trip-step-num {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 1.7rem;
+        height: 1.7rem;
+        border-radius: 999px;
+        background: #8a5a2b;
+        color: #fffdf8;
+        font-weight: 700;
+        font-size: 0.9rem;
+      }
+      .trip-steps h3 {
+        margin: 0.15rem 0 0.2rem;
+        font-size: 1rem;
+      }
+      .trip-steps h3 span {
+        font-weight: 750;
+      }
+      .trip-steps p {
+        margin: 0;
+      }
+      .trip-modal-times {
+        width: 100%;
+        margin-top: 1rem;
+        border-collapse: collapse;
+      }
+      .trip-modal-times th,
+      .trip-modal-times td {
+        text-align: left;
+        padding: 0.4rem 0.6rem 0.4rem 0;
+        border-bottom: 1px solid var(--line);
+        vertical-align: baseline;
+      }
+      .trip-modal-times td:last-child {
+        font-variant-numeric: tabular-nums;
+        font-weight: 750;
+        white-space: nowrap;
+      }
+      .posting-tools button,
+      button.trip-quiet {
+        border: 1.5px solid #8a5a2b;
+        border-radius: 999px;
+        background: #fffdf8;
+        color: #3f2a16;
+      }
+      .posting-tools button:hover,
+      button.trip-quiet:hover {
+        border-color: #6d431c;
+        background: #f3e6cf;
+        color: #3f2a16;
+      }
+      .trip-ticket {
+        margin-top: 1.1rem;
+        padding: 1rem 1.1rem 1.1rem;
+        border: 2px solid var(--purple);
+        border-radius: var(--radius);
+        background: #fff;
+      }
+      .trip-ticket h2 {
+        margin: 0.15rem 0 0;
+        font-size: 1.35rem;
+      }
+      .trip-where {
+        margin: 0.35rem 0 0.9rem;
+        color: var(--muted);
+      }
+      .trip-warning {
+        margin: 0 0 0.8rem;
+        padding: 0.7rem 0.85rem;
+        border: 1px solid #e4d2a4;
+        border-radius: var(--radius-sm);
+        background: #fff8ea;
+      }
+      .ticket {
+        width: 100%;
+        border-collapse: collapse;
+      }
+      .ticket th,
+      .ticket td {
+        text-align: left;
+        vertical-align: baseline;
+        padding: 0.55rem 0.7rem 0.55rem 0;
+        border-bottom: 1px solid var(--line);
+      }
+      .ticket th {
+        font-weight: 650;
+        width: 13rem;
+      }
+      .ticket-time {
+        font-family: var(--font-data);
+        font-variant-numeric: tabular-nums;
+        font-size: 1.25rem;
+        font-weight: 700;
+        white-space: nowrap;
+        width: 14rem;
+      }
+      .ticket-detail {
+        color: var(--muted);
+      }
+      .trip-note {
+        margin: 0.85rem 0 0;
+        color: var(--muted);
+      }
+      @media (max-width: 720px) {
+        .ticket th,
+        .ticket td {
+          display: block;
+          width: auto;
+          padding-right: 0;
+        }
+        .ticket td {
+          padding-top: 0;
+        }
+        .ticket-time {
+          padding-bottom: 0.1rem;
+        }
+      }
+      @media print {
+        .trip-top,
+        .trip-lead,
+        .trip-form,
+        .trip-actions,
+        .trip-ticket,
+        .status,
+        .clipboard:not(.clipboard-hall) {
+          display: none;
+        }
+        body,
+        body.is-clipboard {
+          background: #fff;
+        }
+        .clipboard-hall {
+          margin: 0;
+          padding: 0;
+          background: none;
+          box-shadow: none;
+        }
+        .clipboard-clip,
+        .clipboard-hall::before,
+        .clipboard-hall::after {
+          display: none;
+        }
+        .trip-ticket {
+          border: 0;
+          padding: 0;
+        }
+        .posting-sheet {
+          border: 0;
+          margin: 0;
+          padding: 0;
+          box-shadow: none;
+        }
+        .posting-tools,
+        .trip-modal-bar {
+          display: none;
+        }
+        .trip-modal {
+          position: static;
+          width: auto;
+          max-height: none;
+          border: 0;
+        }
+        .trip-modal-body {
+          max-height: none;
+          overflow: visible;
+          padding: 0;
+        }
+        .posting-sheet .posting-ink-field,
+        .posting-sheet .posting-ink-field:focus {
+          outline: none;
+        }
+      }
+    </style>
+  </head>
+  <body class="is-clipboard">
+    <main class="shell">
+      <header class="trip-top">
+        <div>
+          <p class="app-name">Teamster Tracker</p>
+          <h1>Field Trip Ticket</h1>
+        </div>
+        <a class="trip-back" href="/">Back</a>
+      </header>
+      <div class="clipboard">
+        <div class="clipboard-clip" aria-hidden="true"></div>
+        <div class="clipboard-paper">
+      <p class="trip-lead">
+        Clock in Time, Leave Bus Garage, Arrive at Trip, and Clock out are calculated.
+        Depart School and Leave Destination are the times you enter.
+        Whole takes the students from the school to the destination and back to that school.
+        To Only drops them off, then five minutes after Arrive at Trip the bus goes straight back to the yard.
+        Return Only pre-trips, goes straight to the destination, brings the students to the school, and then returns to the yard.
+      </p>
+      <form id="trip-form" class="trip-form">
+        <label>
+          Trip date
+          <input id="trip-date" name="date" type="date" required />
+        </label>
+        <label>
+          School
+          <select id="trip-school" name="schoolCode" required>
+            <option value="">Choose a school</option>
+          </select>
+        </label>
+        <label id="trip-school-location-label" class="trip-wide" hidden>
+          School location
+          <input id="trip-school-location" name="schoolLocation" type="text" maxlength="300" autocomplete="off" placeholder="Street address or place name" />
+        </label>
+        <p id="trip-school-address" class="trip-hint trip-wide" hidden></p>
+        <label>
+          Pick up location
+          <input id="trip-pickup" name="pickup" type="text" maxlength="80" autocomplete="off" placeholder="SQHS" />
+        </label>
+        <fieldset class="trip-choice trip-wide">
+          <legend>Trip</legend>
+          <label class="trip-check"><input type="radio" name="leg" value="whole" required /> Whole</label>
+          <label class="trip-check"><input type="radio" name="leg" value="to_only" /> To Only</label>
+          <label class="trip-check"><input type="radio" name="leg" value="return_only" /> Return Only</label>
+        </fieldset>
+        <p id="trip-leg-hint" class="trip-hint trip-wide">Mark Whole, To Only, or Return Only.</p>
+        <label class="trip-wide">
+          Destination
+          <input id="trip-site" name="site" type="text" required maxlength="300" autocomplete="off" placeholder="Place name or street address" />
+        </label>
+        <label>
+          Activity
+          <input id="trip-activity" name="activity" type="text" maxlength="80" autocomplete="off" placeholder="Boys Wrestling" />
+        </label>
+        <label>
+          Passengers
+          <span class="trip-pair">
+            <input id="trip-passengers" name="passengers" type="text" maxlength="8" inputmode="numeric" aria-label="Passenger count" />
+            <span aria-hidden="true">/</span>
+            <input id="trip-passenger-capacity" name="passengerCapacity" type="text" maxlength="8" inputmode="numeric" aria-label="Passenger capacity" />
+          </span>
+        </label>
+        <label id="trip-depart-label">
+          Depart School
+          <input id="trip-school-departure" name="schoolDeparture" type="time" required />
+        </label>
+        <label id="trip-leave-label">
+          Leave Destination
+          <input id="trip-site-departure" name="siteDeparture" type="time" required />
+        </label>
+        <label>
+          Pre-trip (minutes)
+          <input id="trip-lead" name="clockInLeadMinutes" type="number" min="0" max="180" step="1" value="10" required />
+        </label>
+        <label id="trip-unload-label">
+          School unload (minutes)
+          <input id="trip-unload" name="unloadMinutes" type="number" min="0" max="180" step="1" value="10" required />
+        </label>
+        <label>
+          Post-trip (minutes)
+          <input id="trip-post" name="postTripMinutes" type="number" min="0" max="180" step="1" value="10" required />
+        </label>
+        <fieldset class="trip-choice trip-wide">
+          <legend>Round to the nearest 5 minutes</legend>
+          <label class="trip-check"><input id="trip-round-in" type="checkbox" checked /> Clock in Time</label>
+          <label class="trip-check"><input id="trip-round-out" type="checkbox" checked /> Clock out</label>
+        </fieldset>
+        <p class="trip-hint trip-wide">Clock in Time and Clock out move to the closest time that divides by 5. Leave Bus Garage and the other times stay exact. Estimated Total Time is Clock out minus Clock in Time, rounded to the nearest quarter hour (.0, .25, .5, or .75) and printed under Clock out.</p>
+        <fieldset class="trip-choice trip-wide">
+          <legend>Number of buses</legend>
+          <label class="trip-check"><input id="trip-bus-big" type="checkbox" /> Big Bus</label>
+          <label class="trip-check"><input id="trip-bus-small" type="checkbox" /> Small bus</label>
+          <label class="trip-check"><input id="trip-bus-wc" type="checkbox" /> W/C Bus</label>
+        </fieldset>
+        <fieldset class="trip-choice trip-wide">
+          <legend>Storage</legend>
+          <label class="trip-check"><input type="radio" name="storage" value="yes" /> Yes</label>
+          <label class="trip-check"><input type="radio" name="storage" value="no" /> No</label>
+        </fieldset>
+        <label>
+          Trip #
+          <input id="trip-number" name="tripNumber" type="text" maxlength="20" autocomplete="off" placeholder="70208" />
+        </label>
+        <label class="trip-wide">
+          Comments
+          <textarea id="trip-comments" name="comments" maxlength="400" placeholder="will do take it route allows"></textarea>
+        </label>
+        <div class="trip-actions trip-wide">
+          <button type="submit" id="trip-calculate">
+            <svg class="calc-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="4" y="2.5" width="16" height="19" rx="2" fill="none" stroke="currentColor" stroke-width="2"></rect>
+              <rect x="7" y="5.5" width="10" height="3.2" rx="0.6" fill="currentColor"></rect>
+              <circle cx="8.2" cy="12.2" r="1" fill="currentColor"></circle>
+              <circle cx="12" cy="12.2" r="1" fill="currentColor"></circle>
+              <circle cx="15.8" cy="12.2" r="1" fill="currentColor"></circle>
+              <circle cx="8.2" cy="16" r="1" fill="currentColor"></circle>
+              <circle cx="12" cy="16" r="1" fill="currentColor"></circle>
+              <circle cx="15.8" cy="16" r="1" fill="currentColor"></circle>
+            </svg>
+            Calculate ticket
+          </button>
+        </div>
+      </form>
+      <p id="trip-status" class="status" role="status" hidden></p>
+        </div>
+      </div>
+      <dialog id="trip-calc-modal" class="trip-modal" aria-labelledby="trip-calc-title">
+        <div class="clipboard-clip" aria-hidden="true"></div>
+        <div class="trip-modal-bar">
+          <h2 id="trip-calc-title">Check the math</h2>
+          <button type="button" id="trip-calc-close" class="trip-quiet">The math looks good!</button>
+        </div>
+        <div id="trip-calc-body"></div>
+      </dialog>
+      <section id="trip-ticket" class="trip-ticket" hidden></section>
+      <section id="trip-posting-sheet" class="clipboard clipboard-hall" hidden></section>
+    </main>
+    <script type="module" src="./field-trip.js"></script>
+  </body>
+</html>

@@ -1,0 +1,740 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Late to School</title>
+    <meta name="theme-color" content="#6428f0" />
+    <link rel="icon" href="./favicon.ico" sizes="48x48" />
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./styles.css" />
+    <style>
+      @font-face {
+        font-family: "Board Alarm";
+        src: url("./fonts/DSEG7Classic-BoldItalic.woff2") format("woff2");
+        font-weight: 700;
+        font-style: italic;
+        font-display: swap;
+      }
+      .late-top {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 0.85rem;
+        margin-bottom: 1.25rem;
+      }
+      .late-title-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 1rem;
+      }
+      .late-top h1 {
+        margin: 0.15rem 0 0;
+        font-size: 1.7rem;
+      }
+      .late-nav {
+        border-bottom: 2px solid var(--purple);
+      }
+      .late-tabs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.15rem 0.35rem;
+      }
+      .late-tab,
+      .late-tab:hover,
+      .late-tab:focus-visible {
+        margin: 0 0 -2px;
+        padding: 0.55rem 0.15rem 0.6rem;
+        border: 0;
+        border-bottom: 3px solid transparent;
+        border-radius: 0;
+        background: transparent;
+        color: #5c564c;
+        font-weight: 750;
+        box-shadow: none;
+      }
+      .late-tab + .late-tab {
+        margin-left: 1.15rem;
+      }
+      .late-tab:hover,
+      .late-tab:focus-visible {
+        color: var(--purple-deep);
+      }
+      .late-tab:focus-visible {
+        outline: 2px solid var(--orange);
+        outline-offset: 3px;
+      }
+      .late-tab[aria-selected='true'],
+      .late-tab[aria-selected='true']:hover,
+      .late-tab[aria-selected='true']:focus-visible {
+        color: #1c1814;
+        border-bottom-color: var(--orange);
+        background: transparent;
+      }
+      .late-panel[hidden] {
+        display: none;
+      }
+      .late-panel > .late-alert {
+        margin-bottom: 0;
+      }
+      .late-tools {
+        display: flex;
+        align-items: center;
+        gap: 0.85rem;
+      }
+      .late-user,
+      .late-user:hover,
+      .late-user:focus-visible {
+        display: inline-flex;
+        flex: none;
+        align-items: center;
+        gap: 0.45rem;
+        height: 2.45rem;
+        margin: 0;
+        padding: 0 0.85rem 0 0.4rem;
+        border: 1px solid #c9c2b6;
+        border-radius: 999px;
+        background: #fff;
+        color: #1c1814;
+        font-size: 0.95rem;
+        font-weight: 750;
+        line-height: 1;
+        white-space: nowrap;
+        box-shadow: none;
+      }
+      .late-user:hover,
+      .late-user:focus-visible {
+        border-color: #1c1814;
+        background: #f4f1ea;
+        color: #1c1814;
+      }
+      .late-user.needs-wayfinder,
+      .late-user.needs-wayfinder:hover,
+      .late-user.needs-wayfinder:focus-visible {
+        border-color: #8a5a12;
+        background: #fbf6e8;
+        color: #6d5420;
+      }
+      .late-user svg {
+        width: 1.15rem;
+        height: 1.15rem;
+        padding: 0.28rem;
+        box-sizing: content-box;
+        border-radius: 999px;
+        background: #efeae2;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.7;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .late-user span {
+        max-width: 14rem;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .late-back {
+        color: var(--purple-deep);
+        font-weight: 650;
+      }
+      .late-alert {
+        margin: 0 0 1.35rem;
+        padding: 0.9rem 1rem 1rem;
+        border: 5px solid #1c1814;
+        border-radius: 2px;
+        background: #fff4d6;
+        color: #1c1814;
+        box-shadow: 7px 7px 0 #1c1814;
+      }
+      .late-alert-head {
+        display: flex;
+        align-items: center;
+        gap: 0.7rem;
+        margin-bottom: 0.55rem;
+      }
+      .late-alert-head h2 {
+        margin: 0;
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 1.45rem;
+        font-weight: 700;
+        letter-spacing: 0;
+        text-transform: uppercase;
+      }
+      .late-alert-sentence {
+        margin: 0 0 0.75rem;
+        font-size: 1.05rem;
+        line-height: 1.7;
+        font-weight: 650;
+      }
+      .late-alert-sentence input[type='number'] {
+        width: 4.2rem;
+        margin: 0 0.15rem;
+        padding: 0.2rem 0.4rem;
+        border: 2px solid #1c1814;
+        border-radius: 2px;
+        background: #fff;
+        color: #1c1814;
+        font: inherit;
+        font-weight: 700;
+        text-align: center;
+      }
+      .late-alert-flags {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.55rem 0.9rem;
+      }
+      .late-alert-flags label {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+        font-weight: 650;
+      }
+      .late-alert-submit {
+        margin-left: auto;
+      }
+      .late-alert .late-note {
+        margin: 0.7rem 0 0;
+        color: #3a3124;
+      }
+      .late-alert-icon,
+      .late-alert-icon:hover,
+      .late-alert-icon:focus-visible {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 2.3rem;
+        height: 2.3rem;
+        margin: 0;
+        padding: 0;
+        border: 1px solid #8a5a12;
+        border-radius: 999px;
+        background: #fbf6e8;
+        color: #6d5420;
+      }
+      .late-alert-icon[hidden] {
+        display: none;
+      }
+      .late-alert-icon svg {
+        width: 1.15rem;
+        height: 1.15rem;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.8;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .late-alert-icon.is-flashing {
+        animation: late-icon-flash 0.9s ease-in-out infinite;
+      }
+      .late-flash {
+        position: fixed;
+        inset: 0;
+        z-index: 40;
+        background: rgba(242, 177, 51, 0.42);
+        pointer-events: none;
+        opacity: 0;
+      }
+      .late-flash.is-on {
+        animation: late-screen-flash 0.55s ease-in-out 4;
+      }
+      .late-alert-dialog {
+        width: min(36rem, calc(100vw - 2rem));
+      }
+      .late-alert-list {
+        margin: 0.35rem 0 0;
+        padding-left: 1.1rem;
+      }
+      .late-alert-route + .late-alert-route {
+        margin-top: 0.8rem;
+      }
+      @keyframes late-icon-flash {
+        0%,
+        100% {
+          background: #fbf6e8;
+          color: #6d5420;
+        }
+        50% {
+          background: #f2b133;
+          color: #1c1814;
+        }
+      }
+      @keyframes late-screen-flash {
+        0%,
+        100% {
+          opacity: 0;
+        }
+        50% {
+          opacity: 1;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .late-alert-icon.is-flashing,
+        .late-flash.is-on {
+          animation: none;
+        }
+        .late-alert-icon.is-flashing {
+          background: #f2b133;
+          color: #1c1814;
+        }
+        .late-flash.is-on {
+          opacity: 0.45;
+        }
+      }
+      .late-wayfinder {
+        width: min(32rem, calc(100vw - 2rem));
+        max-height: calc(100vh - 2rem);
+        padding: 1rem 1.1rem 1.15rem;
+        border: 1px solid var(--line);
+        border-radius: 1rem;
+        background: #fff;
+        color: var(--ink);
+      }
+      .late-wayfinder::backdrop {
+        background: rgba(28, 24, 20, 0.48);
+      }
+      .late-wayfinder form {
+        display: grid;
+        gap: 0.75rem;
+      }
+      .late-wayfinder h2,
+      .late-wayfinder p {
+        margin: 0;
+      }
+      .late-wayfinder label {
+        display: grid;
+        gap: 0.2rem;
+        font-weight: 700;
+      }
+      .late-wayfinder .status {
+        margin: 0;
+      }
+      .late-wayfinder-actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 0.45rem;
+      }
+      #routefinder-sign-out[hidden] {
+        display: none;
+      }
+      .late-lead,
+      .late-note {
+        margin: 0 0 1rem;
+        color: var(--muted);
+        max-width: 46rem;
+      }
+      .late-elementary {
+        --level: #1a7a45;
+        --level-wash: #e7f6ee;
+        --level-line: #b7dfc8;
+      }
+      .late-middle {
+        --level: #b56a08;
+        --level-wash: #fff4e2;
+        --level-line: #f0d3a4;
+      }
+      .late-high {
+        --level: #1a4f8b;
+        --level-wash: #e8f1fa;
+        --level-line: #b9d0e8;
+      }
+      .late-bells {
+        margin: 0 0 1rem;
+        padding-left: 0;
+        list-style: none;
+        color: var(--muted);
+        max-width: 46rem;
+      }
+      .late-bells li {
+        margin: 0 0 0.4rem;
+        padding-left: 0.7rem;
+        border-left: 4px solid var(--level);
+      }
+      .late-bells strong,
+      .late-note .late-elementary,
+      .late-note .late-middle,
+      .late-note .late-high {
+        color: var(--level);
+      }
+      .late-sensitivity,
+      .late-card {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        padding: 1rem 1.1rem 1rem;
+        margin: 0 0 1rem;
+      }
+      .late-sensitivity h2,
+      .late-card h2 {
+        margin: 0 0 0.35rem;
+        font-size: 1.25rem;
+      }
+      .late-master {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+        gap: 0.8rem 1rem;
+        align-items: end;
+        margin: 0 0 1rem;
+        padding-bottom: 0.9rem;
+        border-bottom: 1px solid var(--line);
+      }
+      .late-master input[type='range'] {
+        accent-color: var(--purple);
+      }
+      #late-reset {
+        margin-bottom: 2.5rem;
+      }
+      @media (max-width: 720px) {
+        .late-master {
+          grid-template-columns: 1fr;
+        }
+        #late-reset {
+          margin-bottom: 0;
+          justify-self: start;
+        }
+      }
+      .late-levels {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 1rem 1.25rem;
+      }
+      .late-level {
+        display: grid;
+        gap: 0.85rem;
+        margin: 0;
+        padding: 0.75rem 0.8rem 0.85rem;
+        border: 1px solid var(--level-line);
+        border-top: 4px solid var(--level);
+        border-radius: var(--radius-sm);
+        background: var(--level-wash);
+        min-width: 0;
+      }
+      .late-level h3 {
+        margin: 0 0 0.15rem;
+        color: var(--level);
+        font-size: 1.05rem;
+        font-weight: 750;
+      }
+      .late-level input[type='range'] {
+        accent-color: var(--level);
+      }
+      .late-slider {
+        display: grid;
+        gap: 0.2rem;
+      }
+      .late-slider-name {
+        font-weight: 650;
+        font-size: 0.92rem;
+      }
+      .late-slider input[type='range'] {
+        width: 100%;
+        margin: 0.15rem 0;
+      }
+      .late-scale {
+        display: flex;
+        justify-content: space-between;
+        color: var(--muted);
+        font-size: 0.75rem;
+      }
+      .late-cutoff {
+        color: var(--muted);
+        font-size: 0.92rem;
+        min-height: 2.4em;
+      }
+      .late-span {
+        display: grid;
+        gap: 0.55rem;
+        margin: 0 0 1rem;
+      }
+      .late-span-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.4rem 0.65rem;
+      }
+      .late-span-choice {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+        font-weight: 700;
+      }
+      .late-span-row select {
+        width: auto;
+        max-width: 100%;
+        font-weight: 500;
+      }
+      #late-last {
+        width: 4.5rem;
+      }
+      .late-card {
+        overflow-x: auto;
+      }
+      .late-table {
+        width: 100%;
+        border-collapse: collapse;
+        margin: 0.4rem 0 0.4rem;
+        table-layout: fixed;
+      }
+      .late-table th:first-child,
+      .late-table td:first-child {
+        width: 28%;
+      }
+      .late-table th,
+      .late-table td {
+        text-align: left;
+        padding: 0.55rem 0.45rem;
+        border-bottom: 1px solid var(--line);
+        vertical-align: top;
+      }
+      .late-group {
+        margin: 0 0 1.15rem;
+        padding: 0.35rem 0.7rem 0.15rem;
+        border: 1px solid var(--level-line);
+        border-left: 5px solid var(--level);
+        border-radius: var(--radius-sm);
+        background: var(--level-wash);
+      }
+      .late-group h3 {
+        margin: 0.35rem 0 0.4rem;
+        color: var(--level);
+        font-size: 1.05rem;
+      }
+      .late-group .late-table th {
+        color: var(--level);
+        border-bottom-color: var(--level-line);
+      }
+      .late-group .late-table td {
+        background: #fff;
+        border-bottom-color: var(--level-line);
+      }
+      .late-group .late-pill {
+        border-color: var(--level-line);
+      }
+      .late-school {
+        font-weight: 700;
+      }
+      .late-pills {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.4rem;
+        min-width: 0;
+      }
+      .late-pill {
+        --late-scale: 1;
+        display: inline-flex;
+        align-items: center;
+        gap: calc(0.35rem * var(--late-scale));
+        padding: calc(0.14rem * var(--late-scale)) calc(0.42rem * var(--late-scale)) calc(0.14rem * var(--late-scale)) calc(0.14rem * var(--late-scale));
+        border: 1px solid var(--line);
+        border-radius: calc(0.4rem * var(--late-scale));
+        background: #fff;
+      }
+      .late-route-num {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        box-sizing: border-box;
+        min-width: calc(2.15rem * var(--late-scale));
+        height: calc(1.55rem * var(--late-scale));
+        padding: 0 calc(0.16rem * var(--late-scale));
+        border-radius: 0.1rem;
+        background: #000;
+        color: #fff;
+        font-family: "Board Alarm", ui-monospace, monospace;
+        font-size: calc(0.98rem * var(--late-scale));
+        font-weight: 700;
+        font-style: italic;
+        line-height: 1;
+        letter-spacing: 0.02em;
+      }
+      .late-mins {
+        font-weight: 750;
+        font-size: calc(0.8rem * var(--late-scale));
+        white-space: nowrap;
+      }
+      .late-cluster {
+        align-items: center;
+      }
+      .late-instances {
+        display: inline-flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.15rem 0.4rem;
+      }
+      .late-tip {
+        position: fixed;
+        z-index: 40;
+        width: min(18rem, calc(100vw - 1rem));
+        padding: 0.6rem 0.75rem 0.45rem;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-sm);
+        background: #fff;
+        box-shadow: 0 10px 28px rgba(28, 30, 34, 0.18);
+        color: var(--ink);
+        font-size: 0.86rem;
+        line-height: 1.35;
+        pointer-events: none;
+      }
+      .late-tip[hidden] {
+        display: none;
+      }
+      .late-tip p {
+        margin: 0 0 0.2rem;
+      }
+      .late-tip-route,
+      .late-tip-driver {
+        font-weight: 750;
+      }
+      .late-tip-route {
+        color: var(--purple-deep);
+      }
+      .late-tip-day + .late-tip-day {
+        margin-top: 0.45rem;
+        padding-top: 0.4rem;
+        border-top: 1px solid var(--line);
+      }
+      @media (max-width: 860px) {
+        .late-levels {
+          grid-template-columns: 1fr;
+        }
+      }
+      @media (max-width: 720px) {
+        .late-table thead {
+          display: none;
+        }
+        .late-table,
+        .late-table tbody,
+        .late-table tr,
+        .late-table td {
+          display: block;
+        }
+        .late-table td[data-label]::before {
+          content: attr(data-label);
+          display: block;
+          margin-bottom: 0.28rem;
+          font-size: 0.78rem;
+          font-weight: 750;
+        }
+        .late-table td[data-label]:not(:has(.late-pill)) {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="shell">
+      <header class="late-top">
+        <div class="late-title-row">
+          <div>
+            <p class="app-name">Teamster Tracker</p>
+            <h1>Late to School</h1>
+          </div>
+          <div class="late-tools">
+          <button
+            type="button"
+            class="late-user"
+            id="routefinder-open"
+            title="Wayfinder sign-in"
+            aria-label="Wayfinder sign-in"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="8" r="3.15" />
+              <path d="M5.2 19.4v-.7a5 5 0 0 1 5-5h3.6a5 5 0 0 1 5 5v.7" />
+            </svg>
+            <span id="routefinder-name">Sign in</span>
+          </button>
+          <a class="late-back" href="/">Back</a>
+          </div>
+        </div>
+        <nav class="late-nav" aria-label="Late to School">
+          <div class="late-tabs" role="tablist">
+            <button type="button" class="late-tab" id="late-tab-consistent" role="tab" data-late-tab="consistent" aria-selected="true" aria-controls="late-panel-consistent">
+              Consistently Late Route
+            </button>
+            <button type="button" class="late-tab" id="late-tab-daily" role="tab" data-late-tab="daily" aria-selected="false" aria-controls="late-panel-daily" tabindex="-1">
+              Daily View
+            </button>
+          </div>
+        </nav>
+      </header>
+      <section class="panel late-panel" id="late-panel-consistent" role="tabpanel" aria-labelledby="late-tab-consistent">
+        <section class="late-alert" id="late-alert" aria-labelledby="late-alert-title">
+          <div class="late-alert-head">
+            <h2 id="late-alert-title">Consistently Late Route</h2>
+            <button type="button" class="late-alert-icon" id="late-alert-icon" hidden aria-label="Open the consistently late routes">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M6 9a6 6 0 0 1 12 0c0 7 2 7 2 7H4s2 0 2-7" />
+                <path d="M10 19a2 2 0 0 0 4 0" />
+              </svg>
+            </button>
+          </div>
+          <form id="late-alert-form">
+            <p class="late-alert-sentence">
+              Watching for at least
+              <input id="late-alert-minutes" type="number" min="1" max="90" value="10" aria-label="Minutes late" />
+              minutes late for a scheduled school drop off or pick up at least
+              <input id="late-alert-times" type="number" min="1" max="180" value="3" aria-label="How many times" />
+              times in
+              <input id="late-alert-days" type="number" min="1" max="180" value="5" aria-label="Consecutive school days" />
+              consecutive school days.
+            </p>
+            <p class="late-note" id="late-alert-summary"></p>
+            <div class="late-alert-flags">
+              <label><input id="late-alert-screen" type="checkbox" checked /> Flash screen</label>
+              <label><input id="late-alert-icon-flash" type="checkbox" checked /> Flash icon</label>
+              <button type="submit" class="late-alert-submit">Submit</button>
+            </div>
+          </form>
+        </section>
+      </section>
+      <section class="panel late-panel" id="late-panel-daily" role="tabpanel" aria-labelledby="late-tab-daily" hidden>
+        <p class="late-lead">
+          This part defines "late" relative to the school bell, not the route's schedule.
+          The cutoff is that school's Bell Time plus what you are calling late.
+        </p>
+        <p class="late-lead">Bell Times</p>
+        <ul class="late-bells">
+          <li class="late-elementary"><strong>Elementary.</strong> 8:00 a.m. and 2:30 p.m. Early dismissal 12:20 p.m.</li>
+          <li class="late-middle"><strong>Middle school.</strong> 9:15 a.m. and 3:45 p.m. Early dismissal 2:00 p.m.</li>
+          <li class="late-high"><strong>High school.</strong> 8:30 a.m. and 3:15 p.m. Early dismissal 1:15 p.m.</li>
+        </ul>
+        <div id="late-sensitivity"></div>
+        <p id="late-status" class="status" role="status"></p>
+        <div id="late-report"></div>
+      </section>
+    </main>
+    <div id="late-flash" class="late-flash" hidden></div>
+    <dialog id="late-alert-dialog" class="late-wayfinder late-alert-dialog" aria-labelledby="late-alert-dialog-title">
+      <h2 id="late-alert-dialog-title">Consistently late</h2>
+      <div id="late-alert-body"></div>
+      <div class="late-wayfinder-actions">
+        <button type="button" class="secondary" id="late-alert-close">Close</button>
+      </div>
+    </dialog>
+    <dialog id="routefinder-dialog" class="late-wayfinder" aria-labelledby="routefinder-title">
+      <form id="routefinder-form">
+        <h2 id="routefinder-title">Wayfinder</h2>
+        <p>Sign in with your Wayfinder login.</p>
+        <p id="routefinder-state">Wayfinder is not signed in.</p>
+        <label>
+          User name
+          <input id="routefinder-user" type="text" autocomplete="username" required />
+        </label>
+        <label>
+          Password
+          <input id="routefinder-password" type="password" autocomplete="current-password" required />
+        </label>
+        <p id="routefinder-status" class="status" role="status" hidden></p>
+        <div class="late-wayfinder-actions">
+          <button type="button" class="secondary" id="routefinder-sign-out" hidden>Sign out</button>
+          <button type="button" class="secondary" id="routefinder-cancel">Close</button>
+          <button type="submit">Sign in</button>
+        </div>
+      </form>
+    </dialog>
+    <script type="module" src="./late-routes.js"></script>
+  </body>
+</html>

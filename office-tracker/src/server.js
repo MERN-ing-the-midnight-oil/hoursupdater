@@ -60,15 +60,19 @@ import {
   updateContactPhone,
   useRoutefinderLogin,
 } from './routefinderBoard.js';
+import { replyToStopfinderThread, studentStopfinderMessages } from './stopfinderMessages.js';
 import { activeLogin, clearLogin, publicLogin, saveLogin } from './routefinderLogin.js';
 import { needsWayfinderSignIn } from './routefinderLoginStatus.js';
 import { routefinderAccount } from './routefinderSession.js';
-import { POSTED_ROUTE_BUSES } from './postedRouteBuses.js';
+import { TRANSPORTATION_STAFF } from './staffDirectory.js';
 import { readRouteTextOptIns, saveRouteTextOptIn } from './routeTextStore.js';
 import { hallwayCors, hallwayRead, hallwayRemoveAlert, hallwaySaveAlert, hallwayWrite } from './hallwayApi.js';
 import { fileHallwayStore } from './hallwayFileStore.js';
 import { sendWebPush } from './webPush.js';
 import { getAppDataDir } from '../../src/config.js';
+import { registerDriverHabits } from './driverHabitsHttp.js';
+import { registerLateRoutes } from './lateRoutesHttp.js';
+import { registerFieldTrip } from './fieldTripHttp.js';
 
 const execFileAsync = promisify(execFile);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -286,10 +290,14 @@ app.get('/api/the-board/text-opt-ins', async (_req, res) => {
 
 app.post('/api/the-board/text-opt-ins', express.json({ limit: '8kb' }), async (req, res) => {
   try {
-    const optIns = await saveRouteTextOptIn(getAppDataDir(), req.body || {}, POSTED_ROUTE_BUSES);
+    const optIns = await saveRouteTextOptIn(
+      getAppDataDir(),
+      req.body || {},
+      TRANSPORTATION_STAFF.map((person) => ({ driver: person.name }))
+    );
     res.json({ optIns });
   } catch (error) {
-    const status = /route sheet|10-digit/.test(error.message || '') ? 400 : 500;
+    const status = /staff list|10-digit/.test(error.message || '') ? 400 : 500;
     res.status(status).json({ error: error.message || 'That sign-up could not be saved.' });
   }
 });
@@ -350,6 +358,31 @@ app.post('/api/the-board/students', express.json({ limit: '16kb' }), async (req,
     res.json({ phone });
   } catch (error) {
     const { status, message } = studentLookupError(error);
+    res.status(status).json({ error: message });
+  }
+});
+
+function stopfinderError(error) {
+  const message = error?.message || 'Stopfinder messages are not available right now.';
+  if (/Choose a student|Choose a Stopfinder|Write a reply/.test(message)) return { status: 400, message };
+  if (/not for this student/.test(message)) return { status: 404, message };
+  return studentLookupError(error);
+}
+
+app.get('/api/the-board/stopfinder-messages', async (req, res) => {
+  try {
+    res.json(await studentStopfinderMessages(req.query.studentId));
+  } catch (error) {
+    const { status, message } = stopfinderError(error);
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/the-board/stopfinder-messages', express.json({ limit: '16kb' }), async (req, res) => {
+  try {
+    res.json(await replyToStopfinderThread(req.body?.studentId, req.body?.threadId, req.body?.body));
+  } catch (error) {
+    const { status, message } = stopfinderError(error);
     res.status(status).json({ error: message });
   }
 });
@@ -566,6 +599,17 @@ app.get(
     res.redirect(308, `${next}${query}`);
   }
 );
+registerDriverHabits(app, {
+  dataDir: getAppDataDir(),
+  pagePath: path.join(distDir, 'driver-habits.html'),
+});
+registerLateRoutes(app, {
+  dataDir: getAppDataDir(),
+  pagePath: path.join(distDir, 'late-routes.html'),
+});
+registerFieldTrip(app, {
+  pagePath: path.join(distDir, 'field-trip.html'),
+});
 app.use(express.static(distDir, {
   setHeaders(res, filePath) {
     if (/\.(?:html|js|css)$/.test(filePath)) {

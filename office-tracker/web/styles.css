@@ -48,6 +48,12 @@
   --daily-ink: #3a2a10;
   --daily-case: #fff8ee;
   --daily-shadow: #3a2a10;
+  --habits: #0f6e6e;
+  --habits-ink: #12302f;
+  --habits-case: #f3fbfa;
+  --habits-signal: #1f9d8a;
+  --habits-hot: #d7f3ef;
+  --habits-shadow: #12302f;
   --board: #9b2c1f;
   --board-deep: #6f1d14;
   --board-clear: #176b45;
@@ -229,6 +235,13 @@ body {
 .px-daily-ink { fill: var(--daily-ink); }
 .px-daily-signal { fill: var(--daily-signal); }
 .px-daily-hot { fill: var(--daily-hot); }
+.px-habits-shadow { fill: var(--habits-shadow); }
+.px-habits-frame { fill: var(--habits); }
+.px-habits-case { fill: var(--habits-case); }
+.px-habits-paper { fill: #ffffff; }
+.px-habits-ink { fill: var(--habits-ink); }
+.px-habits-signal { fill: var(--habits-signal); }
+.px-habits-hot { fill: var(--habits-hot); }
 .px-board-shadow { fill: var(--board-shadow); }
 .px-board-frame { fill: var(--board); }
 .px-board-case { fill: var(--board-case); }
@@ -749,7 +762,8 @@ button:hover {
 /* Temporarily hidden. Remove the hidden attributes in index.html to show these again. */
 #weekly-work-tab[hidden],
 #daily-work-tab[hidden],
-#roster-trips-tab[hidden] {
+#roster-trips-tab[hidden],
+#driver-habits-tab[hidden] {
   display: none;
 }
 
@@ -866,6 +880,10 @@ button.app-launch-roster:focus-visible {
 
 button.app-launch-board:focus-visible {
   outline-color: var(--board);
+}
+
+button.app-launch-habits:focus-visible {
+  outline-color: var(--habits);
 }
 
 button.secondary {
@@ -2058,4 +2076,81 @@ button.help-mark:focus-visible {
 
 .help-dialog-close {
   flex: none;
+}
+
+.dark-bus-bubble {
+  width: min(36rem, calc(100% - 2rem));
+  border: 4px solid #9b2c1f;
+  border-radius: 16px;
+  background: #fff;
+  color: #3a1210;
+  padding: 1.25rem 1.35rem 1.2rem;
+  box-shadow: 0 18px 50px rgba(155, 44, 31, 0.28);
+}
+
+.dark-bus-bubble h2 {
+  margin: 0 0 0.75rem;
+  color: #9b2c1f;
+  font-size: 1.6rem;
+}
+
+.dark-bus-bubble ul {
+  margin: 0 0 1rem;
+  padding-left: 1.2rem;
+  max-height: min(50vh, 22rem);
+  overflow: auto;
+}
+
+.dark-bus-bubble li {
+  margin: 0.35rem 0;
+  font-size: 1.15rem;
+  font-weight: 650;
+}
+
+.dark-bus-bubble .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.dark-bus-bubble.is-alarming {
+  animation: dark-bus-bubble-flash 0.7s ease-in-out infinite;
+}
+
+.dark-bus-bubble.is-alarming::backdrop {
+  animation: dark-bus-bubble-wash 0.7s ease-in-out infinite;
+}
+
+@keyframes dark-bus-bubble-flash {
+  0%,
+  100% {
+    background: #fff;
+    box-shadow: inset 0 0 0 0 rgba(155, 44, 31, 0);
+  }
+  50% {
+    background: #ffd0c8;
+    box-shadow: inset 0 0 0 12px #9b2c1f;
+  }
+}
+
+@keyframes dark-bus-bubble-wash {
+  0%,
+  100% {
+    background: rgba(28, 24, 20, 0.45);
+  }
+  50% {
+    background: rgba(155, 44, 31, 0.58);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dark-bus-bubble.is-alarming,
+  .dark-bus-bubble.is-alarming::backdrop {
+    animation: none;
+  }
+
+  .dark-bus-bubble.is-alarming {
+    background: #ffd0c8;
+    box-shadow: inset 0 0 0 8px #9b2c1f;
+  }
 }

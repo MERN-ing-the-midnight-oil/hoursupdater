@@ -239,6 +239,7 @@ export async function assetPathXml(assetId, auth, start, end) {
     target: String(assetId),
     starttime: String(start),
     endtime: String(end),
+    include_loi: '1',
   });
 }
 

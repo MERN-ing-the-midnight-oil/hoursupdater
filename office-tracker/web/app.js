@@ -100,6 +100,7 @@ import { recentRouteChanges, recordedBy } from '../src/recentChanges.js';
 import { shouldDeferSharedUiRefresh } from '../src/sharedUiRefresh.js';
 import { ensureExampleRoutes, isSampleOffice } from './exampleRoutes.js';
 import { mountClockDesk } from './clockDesk.js';
+import { mountDarkBusBubble } from './darkBusBubble.js';
 import { mountTimesheetReader } from './timesheetReader.js';
 import {
   externalTimeclockScreens,
@@ -1251,6 +1252,15 @@ payrollTab?.addEventListener('click', showPayroll);
 clockingTab?.addEventListener('click', showClocking);
 document.querySelector('#the-board-tab')?.addEventListener('click', () => {
   location.href = '/the-board/admin';
+});
+document.querySelector('#driver-habits-tab')?.addEventListener('click', () => {
+  location.href = '/driver-habits';
+});
+document.querySelector('#late-routes-tab')?.addEventListener('click', () => {
+  location.href = '/late-routes';
+});
+document.querySelector('#field-trip-tab')?.addEventListener('click', () => {
+  location.href = '/field-trip';
 });
 timecardGenieTab?.addEventListener('click', showTimecardGenie);
 weeklyWorkTab?.addEventListener('click', showWeeklyWork);
@@ -7992,3 +8002,4 @@ startAccounts({
 });
 
 initCitations();
+mountDarkBusBubble();

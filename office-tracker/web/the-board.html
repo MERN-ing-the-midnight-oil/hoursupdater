@@ -263,7 +263,7 @@
             </span>
             <span class="board-tile-name">Dark Bus Alerts</span>
           </span>
-          <ul class="board-tile-preview" data-tile-preview><li class="is-empty">All powered on</li></ul>
+          <ul class="board-tile-preview" data-tile-preview><li class="is-empty">Checking Power On</li></ul>
           <span id="dark-bus-count" class="board-alert-count" hidden>0</span>
         </button>
         <button
@@ -744,6 +744,7 @@
             <div>
               <p id="absent-picked-name"></p>
               <p id="absent-picked-meta" class="board-cal-note" hidden></p>
+              <button type="button" class="board-stopfinder-link" id="absent-stopfinder" hidden>Stopfinder messages</button>
             </div>
             <button type="button" class="secondary" id="absent-picked-clear">Change</button>
           </div>
@@ -840,6 +841,16 @@
           <button type="button" class="secondary" id="absent-cancel">Close</button>
         </div>
       </form>
+    </dialog>
+
+    <dialog id="stopfinder-messages-dialog" class="board-dialog" aria-labelledby="stopfinder-messages-title">
+      <h2 id="stopfinder-messages-title">Stopfinder messages</h2>
+      <p id="stopfinder-messages-who" class="board-cal-note"></p>
+      <div id="stopfinder-messages-list" class="stopfinder-list"></div>
+      <p id="stopfinder-messages-status" class="status" role="status" hidden></p>
+      <div class="board-dialog-actions">
+        <button type="button" class="secondary" id="stopfinder-messages-close">Done</button>
+      </div>
     </dialog>
 
     <dialog id="admin-notes-dialog" class="board-dialog" aria-labelledby="admin-notes-title">
@@ -1252,6 +1263,6 @@
         reveal();
       })();
     </script>
-    <script type="module" src="./the-board.js?v=board-dash-52"></script>
+    <script type="module" src="./the-board.js?v=board-dash-54"></script>
   </body>
 </html>

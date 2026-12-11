@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Hallway posting example</title>
+    <style>
+      @font-face {
+        font-family: "Caveat";
+        font-style: normal;
+        font-weight: 500 700;
+        font-display: swap;
+        src: url("./fonts/Caveat-latin.woff2") format("woff2");
+      }
+      body {
+        margin: 0;
+        background: #f4f1ea;
+        color: #111;
+        font-family: Arial, "Helvetica Neue", Helvetica, sans-serif;
+      }
+      .sample-note {
+        max-width: 52rem;
+        margin: 0 auto;
+        padding: 1rem 1.25rem 0;
+        font-size: 0.95rem;
+      }
+      .sample-note a {
+        color: #3b0764;
+      }
+      .posting-sheet {
+        --ink: #111;
+        --pen: #1d4ed8;
+        --pen-font: "Caveat", "Bradley Hand", "Segoe Print", cursive;
+        max-width: 52rem;
+        margin: 1rem auto 2rem;
+        padding: 1.15rem 1.25rem 1.4rem;
+        border: 1px solid #222;
+        background: #fff;
+        color: var(--ink);
+        font-family: Arial, "Helvetica Neue", Helvetica, sans-serif;
+      }
+      .posting-kicker,
+      .posting-disclaimer {
+        margin: 0;
+        text-align: center;
+        font-weight: 700;
+      }
+      .posting-disclaimer {
+        margin: 0.15rem 0 0.85rem;
+        font-size: 0.82rem;
+        font-weight: 400;
+      }
+      .posting-line {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.35rem 0.85rem;
+        align-items: baseline;
+        margin: 0.42rem 0;
+        font-size: 1.05rem;
+      }
+      .posting-line .lbl,
+      .posting-time .lbl {
+        font-weight: 700;
+      }
+      .posting-date {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 0.35rem 1rem;
+      }
+      .posting-date-group,
+      .posting-passengers,
+      .posting-days,
+      .posting-time-value,
+      .posting-ampm {
+        display: inline-flex;
+        align-items: baseline;
+        gap: 0.35rem;
+      }
+      .posting-passengers {
+        margin-left: auto;
+        white-space: nowrap;
+      }
+      .posting-days,
+      .posting-ampm {
+        align-items: center;
+        gap: 0.2rem 0.35rem;
+      }
+      button.posting-day,
+      button.posting-mer,
+      button.posting-mark {
+        appearance: none;
+        border: 0;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        font-weight: 700;
+        padding: 0;
+        cursor: pointer;
+      }
+      button.posting-day,
+      button.posting-mer {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 2.2rem;
+        padding: 0.02rem 0.15rem;
+        font-size: 0.78rem;
+        letter-spacing: 0.03em;
+      }
+      .posting-day.is-on,
+      .posting-mer.is-on {
+        border: 2px solid #111;
+        border-radius: 999px;
+      }
+      .posting-ink {
+        border: 0;
+        border-bottom: 1px solid #222;
+        border-radius: 0;
+        background: transparent;
+        color: var(--pen);
+        font-family: var(--pen-font);
+        font-size: 1.85rem;
+        font-weight: 700;
+        line-height: 1.1;
+        padding: 0 0.1rem 0.05rem;
+      }
+      .posting-ink.is-wide {
+        flex: 1 1 12rem;
+        min-width: 8rem;
+      }
+      .posting-ink.is-short {
+        width: 5.4rem;
+        text-align: center;
+      }
+      .posting-ink.is-date {
+        width: 8.2rem;
+      }
+      .posting-ink.is-activity {
+        width: 14rem;
+      }
+      .posting-columns {
+        display: grid;
+        grid-template-columns: 1.15fr 0.85fr;
+        gap: 1rem 1.4rem;
+        margin-top: 0.7rem;
+      }
+      .posting-columns h2 {
+        margin: 0 0 0.35rem;
+        text-align: center;
+        font-size: 1rem;
+      }
+      .posting-time {
+        display: flex;
+        gap: 0.55rem;
+        align-items: baseline;
+        margin: 0.38rem 0;
+      }
+      .posting-time .lbl {
+        flex: 1 1 auto;
+      }
+      button.posting-mark {
+        display: inline-flex;
+        align-items: flex-end;
+        gap: 0.28rem;
+      }
+      .posting-tools {
+        display: flex;
+        gap: 0.6rem;
+        margin-top: 1rem;
+      }
+      .posting-tools button {
+        border: 1px solid #3b0764;
+        border-radius: 0.4rem;
+        background: #fff;
+        color: #3b0764;
+        padding: 0.45rem 0.75rem;
+        font: inherit;
+        font-weight: 650;
+        cursor: pointer;
+      }
+      .posting-box {
+        position: relative;
+        width: 1.45rem;
+        height: 0.85rem;
+        border-bottom: 1.5px solid #222;
+      }
+      .posting-x {
+        position: absolute;
+        left: 0.05rem;
+        top: -0.95rem;
+        color: var(--pen);
+        font-family: var(--pen-font);
+        font-size: 1.85rem;
+        font-weight: 700;
+        line-height: 1;
+      }
+      .posting-comments {
+        display: block;
+        width: 100%;
+        min-height: 2.8rem;
+        text-align: left;
+      }
+      @media (max-width: 720px) {
+        .posting-columns {
+          grid-template-columns: 1fr;
+        }
+      }
+      @media print {
+        body {
+          background: #fff;
+        }
+        .sample-note,
+        .posting-tools {
+          display: none;
+        }
+        .posting-sheet {
+          border: 0;
+          margin: 0;
+          max-width: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <p class="sample-note">
+      Click the blue writing to change it. Click a day, AM or PM, or an X.
+      This sample is a Return Only trip.
+      <a href="/field-trip-example-whole.html">Open the Whole trip example</a>
+      or <a href="/field-trip">the Field Trip page</a>.
+    </p>
+    <article class="posting-sheet">
+      <p class="posting-kicker">Roster trip information. Read carefully.</p>
+      <p class="posting-disclaimer">All trips are Subject to change based on driver availability.</p>
+
+      <div class="posting-line posting-date">
+        <span class="posting-date-group">
+          <span class="lbl">Trip date:</span>
+          <input class="posting-ink is-date" data-field="date" value="12/16/26" aria-label="Trip date" />
+        </span>
+        <span class="posting-days">
+          <span class="lbl">Day:</span>
+          <button type="button" class="posting-day" data-day="MON">MON</button>
+          <button type="button" class="posting-day" data-day="TUE">TUE</button>
+          <button type="button" class="posting-day is-on" data-day="WED" aria-pressed="true">WED</button>
+          <button type="button" class="posting-day" data-day="THU">THU</button>
+          <button type="button" class="posting-day" data-day="FRI">FRI</button>
+          <button type="button" class="posting-day" data-day="SAT">SAT</button>
+          <button type="button" class="posting-day" data-day="SUN">SUN</button>
+        </span>
+      </div>
+
+      <div class="posting-line">
+        <span class="lbl">School:</span>
+        <input class="posting-ink is-wide" data-field="school" value="SHS" aria-label="School" />
+      </div>
+      <div class="posting-line">
+        <span class="lbl">Pick up location:</span>
+        <input class="posting-ink is-wide" data-field="pickup" value="SQHS" aria-label="Pick up location" />
+      </div>
+      <div class="posting-line">
+        <button type="button" class="posting-mark" data-choice="leg" data-value="whole"><span class="posting-box"></span>Whole</button>
+        <button type="button" class="posting-mark" data-choice="leg" data-value="to_only"><span class="posting-box"></span>To Only</button>
+        <button type="button" class="posting-mark is-on" data-choice="leg" data-value="return_only" aria-pressed="true"><span class="posting-box"><span class="posting-x">X</span></span>Return Only</button>
+      </div>
+      <div class="posting-line">
+        <span class="lbl">Destination:</span>
+        <input class="posting-ink is-wide" data-field="destination" value="Civic Field" aria-label="Destination" />
+      </div>
+      <div class="posting-line">
+        <span class="lbl">Activity:</span>
+        <input class="posting-ink is-activity" data-field="activity" value="Boys Wrestling" aria-label="Activity" />
+        <span class="posting-passengers">
+          <span class="lbl">Passengers</span>
+          <input class="posting-ink is-short" data-field="passengers" value="22" aria-label="Passenger count" />
+          /
+          <input class="posting-ink is-short" data-field="capacity" value="44" aria-label="Passenger capacity" />
+        </span>
+      </div>
+
+      <div class="posting-columns">
+        <div>
+          <h2>Trip Times</h2>
+          <div class="posting-time">
+            <span class="lbl">Clock in Time:</span>
+            <span class="posting-time-value">
+              <input class="posting-ink is-short" data-time="clock_in" value="2:38" aria-label="Clock in Time" />
+              <span class="posting-ampm"><button type="button" class="posting-mer" data-time="clock_in" data-meridiem="AM">AM</button><button type="button" class="posting-mer is-on" data-time="clock_in" data-meridiem="PM" aria-pressed="true">PM</button></span>
+            </span>
+          </div>
+          <div class="posting-time">
+            <span class="lbl">Leave Bus Garage:</span>
+            <span class="posting-time-value">
+              <input class="posting-ink is-short" data-time="leave_garage" value="2:48" aria-label="Leave Bus Garage" />
+              <span class="posting-ampm"><button type="button" class="posting-mer" data-time="leave_garage" data-meridiem="AM">AM</button><button type="button" class="posting-mer is-on" data-time="leave_garage" data-meridiem="PM" aria-pressed="true">PM</button></span>
+            </span>
+          </div>
+          <div class="posting-time">
+            <span class="lbl">Arrive at Trip:</span>
+            <span class="posting-time-value">
+              <input class="posting-ink is-short" data-time="arrive_trip" value="2:57" aria-label="Arrive at Trip" />
+              <span class="posting-ampm"><button type="button" class="posting-mer" data-time="arrive_trip" data-meridiem="AM">AM</button><button type="button" class="posting-mer is-on" data-time="arrive_trip" data-meridiem="PM" aria-pressed="true">PM</button></span>
+            </span>
+          </div>
+          <div class="posting-time">
+            <span class="lbl">Depart School:</span>
+            <span class="posting-time-value">
+              <input class="posting-ink is-short" data-time="depart_school" value="3:00" aria-label="Depart School" />
+              <span class="posting-ampm"><button type="button" class="posting-mer" data-time="depart_school" data-meridiem="AM">AM</button><button type="button" class="posting-mer is-on" data-time="depart_school" data-meridiem="PM" aria-pressed="true">PM</button></span>
+            </span>
+          </div>
+          <div class="posting-time">
+            <span class="lbl">Leave destination:</span>
+            <span class="posting-time-value">
+              <input class="posting-ink is-short" data-time="leave_destination" value="7:30" aria-label="Leave destination" />
+              <span class="posting-ampm"><button type="button" class="posting-mer" data-time="leave_destination" data-meridiem="AM">AM</button><button type="button" class="posting-mer is-on" data-time="leave_destination" data-meridiem="PM" aria-pressed="true">PM</button></span>
+            </span>
+          </div>
+          <div class="posting-time">
+            <span class="lbl">Clock out:</span>
+            <span class="posting-time-value">
+              <input class="posting-ink is-short" data-time="clock_out" value="8:22" aria-label="Clock out" />
+              <span class="posting-ampm"><button type="button" class="posting-mer" data-time="clock_out" data-meridiem="AM">AM</button><button type="button" class="posting-mer is-on" data-time="clock_out" data-meridiem="PM" aria-pressed="true">PM</button></span>
+            </span>
+          </div>
+          <div class="posting-time">
+            <span class="lbl">Estimated Total Time:</span>
+            <span class="posting-time-value">
+              <span class="posting-ink">5.75 hr</span>
+            </span>
+          </div>
+          <div class="posting-line"><span class="lbl">Number of Buses:</span></div>
+          <div class="posting-line">
+            <button type="button" class="posting-mark is-on" data-choice="bus" data-value="big" aria-pressed="true"><span class="posting-box"><span class="posting-x">X</span></span>Big Bus</button>
+            <button type="button" class="posting-mark" data-choice="bus" data-value="small"><span class="posting-box"></span>Small bus</button>
+            <button type="button" class="posting-mark" data-choice="bus" data-value="wc"><span class="posting-box"></span>W/C Bus</button>
+          </div>
+          <div class="posting-line">
+            <span class="lbl">Storage:</span>
+            <button type="button" class="posting-mark" data-choice="storage" data-value="yes"><span class="posting-box"></span>Yes</button>
+            /
+            <button type="button" class="posting-mark is-on" data-choice="storage" data-value="no" aria-pressed="true"><span class="posting-box"><span class="posting-x">X</span></span>No</button>
+          </div>
+        </div>
+        <div>
+          <h2>Comments</h2>
+          <div class="posting-line">
+            <span class="lbl">Trip #</span>
+            <input class="posting-ink" data-field="tripNumber" value="70208" aria-label="Trip number" />
+          </div>
+          <textarea class="posting-ink posting-comments" data-field="comments" aria-label="Comments">* will do take it route allows</textarea>
+        </div>
+      </div>
+      <div class="posting-tools">
+        <button type="button" id="print-posting">Print</button>
+      </div>
+    </article>
+    <script>
+      const STORAGE_KEY = 'hallway-posting-example.v1';
+      const sheet = document.querySelector('.posting-sheet');
+
+      function paintMark(button, on) {
+        button.classList.toggle('is-on', on);
+        button.setAttribute('aria-pressed', on ? 'true' : 'false');
+        const box = button.querySelector('.posting-box');
+        box.replaceChildren();
+        if (!on) return;
+        const mark = document.createElement('span');
+        mark.className = 'posting-x';
+        mark.textContent = 'X';
+        box.append(mark);
+      }
+
+      function paintPressed(button, on) {
+        button.classList.toggle('is-on', on);
+        button.setAttribute('aria-pressed', on ? 'true' : 'false');
+      }
+
+      function collect() {
+        const fields = {};
+        sheet.querySelectorAll('[data-field]').forEach((field) => {
+          fields[field.dataset.field] = field.value;
+        });
+        const times = {};
+        sheet.querySelectorAll('input[data-time]').forEach((field) => {
+          const meridiem = sheet.querySelector(`button[data-time="${field.dataset.time}"].is-on`)?.dataset.meridiem || '';
+          times[field.dataset.time] = { text: field.value, meridiem };
+        });
+        const choices = {};
+        sheet.querySelectorAll('button[data-choice].is-on').forEach((button) => {
+          if (button.dataset.choice === 'bus') return;
+          choices[button.dataset.choice] = button.dataset.value;
+        });
+        const buses = {};
+        sheet.querySelectorAll('button[data-choice="bus"]').forEach((button) => {
+          buses[button.dataset.value] = button.classList.contains('is-on');
+        });
+        return {
+          fields,
+          day: sheet.querySelector('button[data-day].is-on')?.dataset.day || '',
+          times,
+          choices,
+          buses,
+        };
+      }
+
+      function save() {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(collect()));
+      }
+
+      function restore() {
+        let saved = null;
+        try {
+          saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+        } catch {
+          saved = null;
+        }
+        if (!saved?.fields) return;
+        sheet.querySelectorAll('[data-field]').forEach((field) => {
+          if (saved.fields[field.dataset.field] != null) field.value = saved.fields[field.dataset.field];
+        });
+        sheet.querySelectorAll('button[data-day]').forEach((button) => {
+          paintPressed(button, button.dataset.day === saved.day);
+        });
+        sheet.querySelectorAll('input[data-time]').forEach((field) => {
+          const clock = saved.times?.[field.dataset.time];
+          if (!clock) return;
+          field.value = clock.text || '';
+          sheet.querySelectorAll(`button[data-time="${field.dataset.time}"]`).forEach((button) => {
+            paintPressed(button, button.dataset.meridiem === clock.meridiem);
+          });
+        });
+        sheet.querySelectorAll('button[data-choice]').forEach((button) => {
+          const on = button.dataset.choice === 'bus'
+            ? Boolean(saved.buses?.[button.dataset.value])
+            : saved.choices?.[button.dataset.choice] === button.dataset.value;
+          paintMark(button, on);
+        });
+      }
+
+      sheet.addEventListener('input', (event) => {
+        if (event.target.matches('[data-field], [data-time]')) save();
+      });
+      sheet.addEventListener('click', (event) => {
+        const day = event.target.closest('button[data-day]');
+        if (day) {
+          const turnOff = day.classList.contains('is-on');
+          sheet.querySelectorAll('button[data-day]').forEach((button) => paintPressed(button, !turnOff && button === day));
+          save();
+          return;
+        }
+        const meridiem = event.target.closest('button[data-meridiem]');
+        if (meridiem) {
+          const turnOff = meridiem.classList.contains('is-on');
+          sheet.querySelectorAll(`button[data-time="${meridiem.dataset.time}"]`).forEach((button) => {
+            paintPressed(button, !turnOff && button === meridiem);
+          });
+          save();
+          return;
+        }
+        const choice = event.target.closest('button[data-choice]');
+        if (!choice) return;
+        if (choice.dataset.choice === 'bus') {
+          paintMark(choice, !choice.classList.contains('is-on'));
+        } else {
+          const turnOff = choice.classList.contains('is-on');
+          sheet.querySelectorAll(`button[data-choice="${choice.dataset.choice}"]`).forEach((button) => {
+            paintMark(button, !turnOff && button === choice);
+          });
+        }
+        save();
+      });
+      document.querySelector('#print-posting').addEventListener('click', () => {
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+        window.print();
+      });
+      restore();
+    </script>
+  </body>
+</html>

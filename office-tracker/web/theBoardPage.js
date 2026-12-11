@@ -4,13 +4,13 @@ import {
   absencePortions,
   absencesForDate,
   addOutOfService,
-  applyScheduleClocks,
   availableDrivers,
   availableMarkup,
   normalizeAvailableDrivers,
   boardDate,
   boardRuns,
   darkBusKey,
+  darkBusBubbleRoutes,
   darkBuses,
   startupDismissals,
   darkBusPageMarkup,
@@ -37,8 +37,6 @@ import {
   darkBusSkip,
   earlyReleaseScreenFromRuns,
   earlyReleaseWatch,
-  adoptScheduleClocks,
-  restoreRegularPmClocks,
   minutesNow,
   noteSchoolVisits,
   noteYardReturns,
@@ -110,6 +108,7 @@ import {
   noteWhenParts,
   hallwayExamples,
   sampleBoardPreview,
+  radioQueueSandbox,
   hallwayDisplaySettings,
   hallwayRoutePlacements,
   announcementBlocks,
@@ -138,10 +137,10 @@ import {
   routeWheelchairNeed,
   watchOutOfService,
 } from '../src/theBoard.js';
+import { publishDarkBusBubble } from './darkBusBubble.js';
 import { buildHallwaySnapshot } from '../src/hallwaySnapshot.js';
-import { expandRunsWithTrips } from '../src/routefinderStudents.js';
+import { assignedBusesFromTrips, expandRunsWithTrips, runsWithAssignedBuses } from '../src/routefinderStudents.js';
 import { WAYFINDER_SIGN_IN, needsWayfinderSignIn } from '../src/routefinderLoginStatus.js';
-import { POSTED_REG_ED_SPARES, POSTED_ROUTE_BUSES, POSTED_ROUTE_SHEET, POSTED_SPED_SPARES, seedPostedRouteBuses } from '../src/postedRouteBuses.js';
 import {
   DEFAULT_OOS_NOTICE_BODY,
   DEFAULT_OOS_NOTICE_SUBJECT,
@@ -173,10 +172,7 @@ import {
 } from '../src/routeTextAlerts.js';
 import { bindCalculatorStore, buildSnapshot, useSchoolYearCalendar } from '../../employee-tracker/web/engine.js';
 import { localDateString } from '../../employee-tracker/src/clockTimes.js';
-import {
-  EARLY_RELEASE_DEFAULT_CLOCK,
-  earlyReleaseClock,
-} from '../../src/logic/earlyRelease.js';
+import { earlyReleaseClock } from '../../src/logic/earlyRelease.js';
 import { isOfficeEarlyReleaseDate, savedSchoolYear } from '../../src/logic/schoolYear.js';
 import { driverPhotoSrc } from './driverPhotos.js';
 import {
@@ -198,6 +194,8 @@ import QRCode from 'qrcode';
 
 const boardSample =
   typeof location !== 'undefined' && new URLSearchParams(location.search).get('sample') === '1';
+const radioSandbox =
+  boardSample && typeof location !== 'undefined' && new URLSearchParams(location.search).get('sandbox') === 'radio';
 
 if (boardSample && typeof window !== 'undefined') {
   const nativeFetch = window.fetch.bind(window);
@@ -249,7 +247,6 @@ const OOS_KEY = 'the-board-out-of-service';
 const PAIRING_KEY = 'the-board-pairings';
 const ROUTE_BUS_KEY = 'the-board-route-buses';
 const ROUTE_WC_KEY = 'the-board-route-wheelchairs';
-const POSTED_SEED_KEY = 'the-board-posted-sheet';
 const HALLWAY_EXAMPLE_KEY = 'the-board-hallway-examples';
 const HALLWAY_EXAMPLE_VERSION = '5';
 const HALLWAY_DISPLAY_KEY = 'the-board-hallway-display';
@@ -319,10 +316,11 @@ let calendarYear = new Date().getFullYear();
 let calendarMonth = new Date().getMonth();
 
 const samplePreview = boardSample ? sampleBoardPreview(new Date()) : null;
+const radioPreview = radioSandbox ? radioQueueSandbox(new Date()) : null;
 const sampleMemory = samplePreview
   ? {
-      [ABSENCE_KEY]: samplePreview.absences,
-      [RUNS_KEY]: samplePreview.runs,
+      [ABSENCE_KEY]: radioPreview?.absences || samplePreview.absences,
+      [RUNS_KEY]: radioPreview ? [...samplePreview.runs, ...radioPreview.runs] : samplePreview.runs,
       [OOS_KEY]: samplePreview.outOfService,
       [ANNOUNCEMENTS_KEY]: samplePreview.announcements,
       [ANNOUNCEMENT_TYPES_KEY]: samplePreview.announcementTypes,
@@ -460,7 +458,7 @@ let substitutionStarts = [];
 function substitutionSegmentStarts(now = new Date()) {
   const key = `${boardDate(now)}:${minutesNow(now)}`;
   if (key === substitutionStartsKey) return substitutionStarts;
-  const runs = releaseWatch(watchedRuns().filter((run) => String(run?.route || '').trim()));
+  const runs = releaseWatch(watchedRuns(now).filter((run) => String(run?.route || '').trim()));
   substitutionStartsKey = key;
   substitutionStarts = routeSegmentStartMinutes(runs);
   return substitutionStarts;
@@ -599,10 +597,9 @@ let studentInspections = null;
 
 function withPostedDrivers(runs) {
   if (boardSample) return runs || [];
-  const drivers = new Map(POSTED_ROUTE_BUSES.map((row) => [String(row.route).toLowerCase(), row.driver || '']));
   return (runs || []).map((run) => ({
     ...run,
-    driver: drivers.get(String(run?.route || '').trim().toLowerCase()) || run?.driver || '',
+    driver: regularDriverName(run.route) || run?.driver || '',
   }));
 }
 
@@ -613,15 +610,7 @@ function regularDriverName(route) {
     return String(match?.driver || '').trim();
   }
   const profile = routeProfile(route);
-  const full = String(profile?.driver_name || '').trim();
-  if (full) return full;
-  const posted = POSTED_ROUTE_BUSES.find(
-    (row) => String(row.route).toLowerCase() === String(route || '').trim().toLowerCase()
-  );
-  const short = String(posted?.driver || '').trim();
-  if (!short) return '';
-  const match = listProfiles().find((item) => sameDriver(short, item?.driver_name));
-  return String(match?.driver_name || short).trim();
+  return String(profile?.driver_name || '').trim();
 }
 
 async function loadBusZones(watch = false) {
@@ -642,7 +631,7 @@ async function loadBusZones(watch = false) {
 const POWER_BUS_GROUP = 20;
 
 function powerWatchRuns() {
-  return releaseWatch(watchedRuns());
+  return releaseWatch(watchedRuns(new Date()));
 }
 
 async function loadPowerEvents() {
@@ -702,10 +691,45 @@ async function loadInspections() {
   }
 }
 
-function watchedRuns() {
-  const assigned = boardRuns(routeBuses(), usualStarts(), liveStatus(runs()));
-  if (!assigned.length) return runs();
-  return assigned;
+let boardTripsLoaded = false;
+
+function wayfinderBusRows(date = new Date()) {
+  if (!boardTripsLoaded) return [];
+  return assignedBusesFromTrips(boardTrips, {
+    date: boardDate(date),
+    earlyRelease: Boolean(officeEarlyRelease()),
+  });
+}
+
+// Clock-in still comes from Time Changes. The bus is the vehicle Wayfinder
+// assigned to that route and part of the day. A usual start has no route
+// and keeps the bus someone typed.
+function clockedRouteRuns() {
+  const rows = [];
+  for (const route of routeCatalog()) {
+    const detail = clocksForRoute(route);
+    if (detail.skip) continue;
+    for (const run of detail.runs || []) {
+      if (!run?.clockIn || !run?.run) continue;
+      rows.push({ route, bus: '', run: run.run, clockIn: run.clockIn, clockOut: run.clockOut || '' });
+    }
+  }
+  return rows;
+}
+
+function plannedRouteRuns(date = new Date()) {
+  if (boardSample) return runs();
+  return runsWithAssignedBuses(clockedRouteRuns(), wayfinderBusRows(date), { known: boardTripsLoaded });
+}
+
+function watchedRuns(date = new Date()) {
+  if (boardSample) {
+    const assigned = boardRuns(routeBuses(), usualStarts(), liveStatus(runs()));
+    return assigned.length ? assigned : runs();
+  }
+  const routed = plannedRouteRuns(date);
+  const merged = boardRuns(routed, usualStarts(), liveStatus(runs()));
+  return runsWithAssignedBuses(merged, wayfinderBusRows(date), { known: boardTripsLoaded });
 }
 
 let clocksBound = false;
@@ -718,35 +742,9 @@ function bindOfficeClocks() {
   clocksBound = true;
 }
 
-function cachedClocks() {
-  const cache = new Map();
-  return (route) => {
-    const key = String(route || '').trim().toLowerCase();
-    if (!cache.has(key)) cache.set(key, clocksForRoute(route).runs);
-    return cache.get(key);
-  };
-}
-
-function refreshScheduleClocks() {
-  const clocksFor = cachedClocks();
-  const current = routeBuses();
-  const names = new Set(current.map((row) => String(row?.route || '').trim()).filter(Boolean));
-  for (const row of POSTED_ROUTE_BUSES) names.add(row.route);
-  const schedules = [...names].map((route) => {
-    const detail = clocksForRoute(route);
-    return { route, runs: detail.runs, skip: detail.skip };
-  });
-  let next = applyScheduleClocks(current, clocksFor);
-  next = adoptScheduleClocks(next, schedules);
-  next = restoreRegularPmClocks(next, clocksFor, earlyPmClock, EARLY_RELEASE_DEFAULT_CLOCK);
-  if (next !== current) writeJson(ROUTE_BUS_KEY, next);
-}
-
 function skippedRoutes() {
   if (boardSample) return [];
-  const names = new Set(routeBuses().map((row) => String(row?.route || '').trim()).filter(Boolean));
-  for (const row of POSTED_ROUTE_BUSES) names.add(row.route);
-  return [...names].flatMap((route) => {
+  return routeCatalog().flatMap((route) => {
     const reason = clocksForRoute(route).skip;
     return reason ? [{ route, reason }] : [];
   });
@@ -776,24 +774,14 @@ function sameDriver(posted, full) {
   return name[name.length - 1].startsWith(short[1].replace(/\./g, ''));
 }
 
-function utilitySkipForPosted(route) {
-  const posted = POSTED_ROUTE_BUSES.find((row) => String(row.route).toLowerCase() === String(route || '').trim().toLowerCase());
-  if (!posted?.driver) return '';
-  const utility = listProfiles().find(
-    (profile) => darkBusSkip(profile).startsWith('Utility') && sameDriver(posted.driver, profile.driver_name)
-  );
-  return utility ? darkBusSkip(utility) : '';
-}
-
 function clocksForRoute(name) {
   if (boardSample) {
     const want = String(name || '').trim().toLowerCase();
     return { known: true, runs: runs().filter((run) => String(run?.route || '').trim().toLowerCase() === want), skip: '' };
   }
   const profile = routeProfile(name);
-  const postedSkip = utilitySkipForPosted(name);
-  if (!profile) return { known: false, runs: [], skip: postedSkip };
-  const skip = darkBusSkip(profile) || postedSkip;
+  if (!profile) return { known: false, runs: [], skip: '' };
+  const skip = darkBusSkip(profile);
   if (skip) return { known: true, runs: [], skip };
   try {
     bindOfficeClocks();
@@ -1020,6 +1008,7 @@ function tileTabHref(id) {
   if (!href || !boardSample) return href;
   const url = new URL(href, 'http://local');
   url.searchParams.set('sample', '1');
+  if (radioSandbox) url.searchParams.set('sandbox', 'radio');
   return `${url.pathname}${url.search}`;
 }
 
@@ -1170,8 +1159,11 @@ function paintAlert(alerts, settings, now = minutesNow()) {
     clearDriverAlarms();
     return;
   }
-  const reds = darkBusPills(darkWatch, now, settings.graceMinutes, ackedSet).filter((pill) => pill.tone === 'dark');
+  const pills = darkBusPills(darkWatch, now, settings.graceMinutes, ackedSet);
+  const reds = pills.filter((pill) => pill.tone === 'dark');
   latestDarkRoutes = reds.map(routeLabelOf).filter(Boolean);
+  latestDarkChecking = pills.some((pill) => pill.tone === 'pending');
+  if (!boardSample) publishDarkBusBubble(darkBusBubbleRoutes(pills));
 
   if (countEl) {
     countEl.hidden = reds.length === 0;
@@ -1243,7 +1235,7 @@ function syncRouteAlarms(pending, settings) {
 }
 
 function rememberDarkWatch(date = new Date()) {
-  const watched = releaseWatch(withPostedDrivers(watchedRuns()));
+  const watched = releaseWatch(withPostedDrivers(watchedRuns(date)));
   const baseLive = liveStatus(runs());
   const now = minutesNow(date);
   const today = boardDate(date);
@@ -1270,7 +1262,7 @@ function rememberDarkWatch(date = new Date()) {
         ...run,
         driver,
         photo: driverPhotoSrc(driver),
-        powerPending: !knownOn && isPowerPending(run.bus),
+        powerPending: !knownOn && (Boolean(run.vehiclePending) || isPowerPending(run.bus)),
       };
     });
   return date;
@@ -1513,7 +1505,7 @@ function paintStudentAlert(alerts, settings, context, now) {
 }
 
 function rememberStudentWatch(date = new Date()) {
-  const watched = releaseWatch(withRouteNotes(withPostedDrivers(watchedRuns())));
+  const watched = releaseWatch(withRouteNotes(withPostedDrivers(watchedRuns(date))));
   const covered = studentCheckRuns(watched, outOfService(), boardDate(date));
   studentWatch = covered.map((run) => {
     const driver = regularDriverName(run.route) || String(run.driver || '').trim();
@@ -1775,7 +1767,7 @@ function clockMinutes(value) {
 
 function runsForAbsenceWatch(date = new Date()) {
   const today = boardDate(date);
-  const watched = withRouteNotes(withPostedDrivers(watchedRuns()));
+  const watched = withRouteNotes(withPostedDrivers(watchedRuns(date)));
   const covered = watchOutOfService(watched, outOfService(), liveStatus(runs()), today);
   return expandRunsWithTrips(covered, boardTrips, {
     date: today,
@@ -1921,7 +1913,7 @@ function paintBoard(date = new Date()) {
     const box = driverNoteBoxSize();
     driverNoteBox = box;
     const service = outOfService();
-    const assignments = routeBuses();
+    const assignments = plannedRouteRuns(date);
     absentList.innerHTML = absenceMarkup(todaysNotes, {
       routes: routeCatalog(),
       date: today,
@@ -1943,7 +1935,7 @@ function paintBoard(date = new Date()) {
   }
   paintAnnouncements();
   paintAbsenceEditor();
-  const watched = withRouteNotes(withPostedDrivers(watchedRuns()));
+  const watched = withRouteNotes(withPostedDrivers(watchedRuns(date)));
   // Out of Service names the bus that is actually on the route.
   const covered = watchOutOfService(watched, outOfService(), liveStatus(runs()), today);
   const timed = expandRunsWithTrips(covered, boardTrips, {
@@ -1967,6 +1959,7 @@ function paintBoard(date = new Date()) {
 
 let latestAvailable = [];
 let latestDarkRoutes = [];
+let latestDarkChecking = true;
 let latestStudentRoutes = [];
 
 function routeLabelOf(pill) {
@@ -1984,6 +1977,7 @@ function paintDashTiles() {
     drivers: latestAvailable,
     buses: outOfServiceBusesOn(outOfService(), today),
     darkRoutes: latestDarkRoutes,
+    darkChecking: latestDarkChecking,
     studentRoutes: latestStudentRoutes,
   });
   for (const [id, fact] of Object.entries(copy)) {
@@ -2040,7 +2034,7 @@ function paintStudentMatches(matches) {
       const via = match.contact
         ? `<span class="board-student-via">${escapeText(match.contactRole || 'Contact')} ${escapeText(match.contact)}</span>`
         : '';
-      return `<li><button type="button" class="board-student-match" data-student-id="${escapeAttr(match.id)}" data-student-name="${escapeAttr(match.name)}" data-student-school="${escapeAttr(match.school || '')}" data-contact-id="${escapeAttr(match.contactId || '')}" data-contact-phone="${escapeAttr(match.phone || '')}" data-contact-name="${escapeAttr(match.contact || '')}" data-contact-role="${escapeAttr(match.contactRole || '')}"><span class="board-student-id"><span>${escapeText(match.name)}</span>${via}</span>${phone}${school}</button></li>`;
+      return `<li class="board-student-match-row"><button type="button" class="board-student-match" data-student-id="${escapeAttr(match.id)}" data-student-name="${escapeAttr(match.name)}" data-student-school="${escapeAttr(match.school || '')}" data-contact-id="${escapeAttr(match.contactId || '')}" data-contact-phone="${escapeAttr(match.phone || '')}" data-contact-name="${escapeAttr(match.contact || '')}" data-contact-role="${escapeAttr(match.contactRole || '')}"><span class="board-student-id"><span>${escapeText(match.name)}</span>${via}</span>${phone}${school}</button><button type="button" class="board-stopfinder-link" data-stopfinder-student="${escapeAttr(match.id)}" data-stopfinder-name="${escapeAttr(match.name)}">Stopfinder messages</button></li>`;
     })
     .join('');
 }
@@ -2124,7 +2118,7 @@ function applyStudentRoutes(routes) {
     if (!routeInput || !busInput) continue;
     const route = String(routes?.[portion] || '').trim();
     routeInput.value = route;
-    const bus = route ? pairedAbsenceBus(routeCatalog(), routeBuses(), route) : '';
+    const bus = route ? pairedAbsenceBus(routeCatalog(), plannedRouteRuns(), route) : '';
     busInput.value = bus;
     absenceAuto[portion] = { bus: Boolean(bus), route: false };
     if (route) filled += 1;
@@ -2194,6 +2188,12 @@ function paintPickedStudent(name, extra = '') {
     meta.textContent = extra || '';
   }
   if (card) card.hidden = !name;
+  const stopfinder = document.querySelector('#absent-stopfinder');
+  if (stopfinder) {
+    stopfinder.hidden = !studentPickId;
+    stopfinder.dataset.stopfinderStudent = studentPickId ? String(studentPickId) : '';
+    stopfinder.dataset.stopfinderName = name || '';
+  }
   applyAbsenceFind();
   paintWayfinderNote();
 }
@@ -2887,7 +2887,7 @@ function fillPortionRows(schedule, { onlyEmpty = false } = {}) {
     }
     const route = picked[portion] || '';
     routeInput.value = route;
-    const bus = route ? pairedAbsenceBus(routeCatalog(), routeBuses(), route) : '';
+    const bus = route ? pairedAbsenceBus(routeCatalog(), plannedRouteRuns(), route) : '';
     busInput.value = bus;
     absenceAuto[portion] = { bus: Boolean(bus), route: false };
     const box = portionField(portion, 'absent');
@@ -3140,8 +3140,7 @@ function allNoteRoutes() {
     seen.add(key);
     names.push(label);
   };
-  for (const row of POSTED_ROUTE_BUSES) add(row.route);
-  for (const row of routeBuses()) add(row.route);
+  for (const row of plannedRouteRuns()) add(row.route);
   for (const name of routeCatalog()) add(name);
   for (const name of noteRoutes) add(name);
   names.sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
@@ -4186,6 +4185,112 @@ document.querySelector('#parent-phone')?.addEventListener('keydown', (event) => 
   saveParentPhone();
 });
 document.querySelector('#parent-phone-save')?.addEventListener('click', saveParentPhone);
+let stopfinderStudentId = 0;
+
+function stopfinderWhen(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+
+function stopfinderThreadMarkup(thread) {
+  const messages = (thread?.messages || [])
+    .map((message) => {
+      const when = stopfinderWhen(message.sentOn);
+      return `<article class="stopfinder-message${message.mine ? ' is-office' : ''}"><time>${escapeText(when)}</time><p><strong>${escapeText(message.from || 'Parent')}</strong></p><p>${escapeText(message.body || '')}</p></article>`;
+    })
+    .join('');
+  const status = thread?.status ? ` · ${thread.status}` : '';
+  return `<section class="stopfinder-thread" data-stopfinder-thread="${escapeAttr(thread?.id)}"><h3>${escapeText(thread?.with || 'Parent')}${escapeText(status)}</h3><div class="stopfinder-log">${messages || '<p class="board-cal-note">No messages in this conversation yet.</p>'}</div><form class="stopfinder-reply"><label>Reply in Stopfinder<textarea name="body" rows="3" maxlength="2000" placeholder="Write a reply to this parent"></textarea></label><button type="submit">Send reply</button></form></section>`;
+}
+
+function paintStopfinderMessages(threads) {
+  const list = document.querySelector('#stopfinder-messages-list');
+  if (!list) return;
+  list.innerHTML = (threads || []).map(stopfinderThreadMarkup).join('');
+}
+
+async function openStopfinderMessages(studentId, name) {
+  const dialog = document.querySelector('#stopfinder-messages-dialog');
+  const who = document.querySelector('#stopfinder-messages-who');
+  const status = document.querySelector('#stopfinder-messages-status');
+  const id = Number(studentId);
+  if (!dialog || !id) return;
+  stopfinderStudentId = id;
+  if (who) {
+    who.textContent = name
+      ? `${name}. A reply here is sent to that parent in Stopfinder.`
+      : 'A reply here is sent to that parent in Stopfinder.';
+  }
+  paintStopfinderMessages([]);
+  setNamedStatus(status, 'Opening Stopfinder messages…');
+  if (!dialog.open) dialog.showModal();
+  try {
+    const response = await fetch(`/api/the-board/stopfinder-messages?studentId=${encodeURIComponent(id)}`);
+    const data = await response.json().catch(() => ({}));
+    if (stopfinderStudentId !== id) return;
+    if (!response.ok) throw new Error(data.error || 'Stopfinder messages are not available right now.');
+    const threads = Array.isArray(data.threads) ? data.threads : [];
+    paintStopfinderMessages(threads);
+    setNamedStatus(status, threads.length ? '' : 'No Stopfinder messages for this student.');
+  } catch (error) {
+    if (stopfinderStudentId !== id) return;
+    if (needsWayfinderSignIn(error.message)) {
+      askForWayfinderLogin('', absentForm);
+      setNamedStatus(status, '');
+      return;
+    }
+    setNamedStatus(status, error.message || 'Stopfinder messages are not available right now.');
+  }
+}
+
+document.querySelector('#absent-matches')?.addEventListener('click', (event) => {
+  const link = event.target.closest?.('[data-stopfinder-student]');
+  if (!link) return;
+  openStopfinderMessages(link.dataset.stopfinderStudent, link.dataset.stopfinderName);
+});
+document.querySelector('#absent-stopfinder')?.addEventListener('click', () => {
+  openStopfinderMessages(
+    document.querySelector('#absent-stopfinder')?.dataset.stopfinderStudent,
+    document.querySelector('#absent-stopfinder')?.dataset.stopfinderName
+  );
+});
+document.querySelector('#stopfinder-messages-close')?.addEventListener('click', () => {
+  document.querySelector('#stopfinder-messages-dialog')?.close();
+});
+document.querySelector('#stopfinder-messages-list')?.addEventListener('submit', async (event) => {
+  const form = event.target;
+  if (!form?.classList?.contains('stopfinder-reply')) return;
+  event.preventDefault();
+  const section = form.closest('[data-stopfinder-thread]');
+  const status = document.querySelector('#stopfinder-messages-status');
+  const button = form.querySelector('button');
+  if (button) button.disabled = true;
+  setNamedStatus(status, 'Sending reply…');
+  try {
+    const response = await fetch('/api/the-board/stopfinder-messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        studentId: stopfinderStudentId,
+        threadId: section?.dataset.stopfinderThread,
+        body: form.querySelector('textarea')?.value || '',
+      }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || 'Stopfinder did not accept that reply.');
+    if (data.thread && section) section.outerHTML = stopfinderThreadMarkup(data.thread);
+    setNamedStatus(status, 'Reply sent.');
+  } catch (error) {
+    if (button) button.disabled = false;
+    if (needsWayfinderSignIn(error.message)) {
+      askForWayfinderLogin('', absentForm);
+      setNamedStatus(status, '');
+      return;
+    }
+    setNamedStatus(status, error.message || 'Stopfinder did not accept that reply.');
+  }
+});
 document.querySelector('#absent-matches')?.addEventListener('click', (event) => {
   const button = event.target.closest?.('.board-student-match');
   if (!button) return;
@@ -4215,8 +4320,7 @@ absentDialog?.addEventListener('close', () => {
 });
 
 function textAssignments() {
-  const saved = routeBuses();
-  const source = saved.length ? saved : POSTED_ROUTE_BUSES;
+  const source = plannedRouteRuns();
   return source
     .map((row) => ({
       route: String(row?.route || '').trim(),
@@ -4691,7 +4795,7 @@ absentForm?.addEventListener('submit', async (event) => {
     }
     const grouped = new Map();
     for (const item of plan) {
-      const posts = absencePortionPosts(routeCatalog(), routeBuses(), rows, item.when);
+      const posts = absencePortionPosts(routeCatalog(), plannedRouteRuns(), rows, item.when);
       for (const post of posts) {
         const days = grouped.get(post.route) || [];
         days.push({ date: item.date, when: post.when });
@@ -4759,7 +4863,7 @@ function routesForUsualBus(bus) {
   const key = busToken(bus);
   const names = [];
   if (!key) return names;
-  for (const row of routeBuses()) {
+  for (const row of plannedRouteRuns()) {
     if (busToken(row?.bus) !== key) continue;
     const route = String(row?.route || '').trim();
     if (route && !names.some((name) => name.toLowerCase() === route.toLowerCase())) names.push(route);
@@ -4768,10 +4872,7 @@ function routesForUsualBus(bus) {
 }
 
 function postedSparePools() {
-  return {
-    sped: POSTED_SPED_SPARES.map((row) => ({ bus: row.route, kind: row.spare })),
-    reg: POSTED_REG_ED_SPARES.map((row) => ({ bus: row.bus, kind: row.kind })),
-  };
+  return { sped: [], reg: [] };
 }
 
 function sparePools() {
@@ -5165,7 +5266,7 @@ let mainFleetCache = null;
 
 function currentMainFleet() {
   if (mainFleetCache) return mainFleetCache;
-  const saved = routeBuses();
+  const saved = plannedRouteRuns();
   const names = [];
   const seen = new Set();
   const addName = (route) => {
@@ -5175,7 +5276,7 @@ function currentMainFleet() {
     seen.add(key);
     names.push(label);
   };
-  for (const row of POSTED_ROUTE_BUSES) addName(row.route);
+  for (const name of routeCatalog()) addName(name);
   for (const row of saved) addName(row.route);
   const portionsByRoute = {};
   for (const route of names) {
@@ -5280,7 +5381,7 @@ function refreshSpareWarning() {
     const lines = spareAssignmentWarnings({
       route: match.route,
       spare,
-      assignments: routeBuses(),
+      assignments: plannedRouteRuns(),
       outOfService: [],
       sped: match.sped,
       spedSpares: pools.sped,
@@ -5310,20 +5411,17 @@ function refreshSpareWarning() {
 
 let paintedOosManager = '';
 
-function busRoutesByPortion() {
-  const posted = POSTED_ROUTE_BUSES;
-  const saved = routeBuses();
+function busRoutesByPortion(date = new Date()) {
+  const saved = plannedRouteRuns(date);
   const map = {};
-  for (const run of ['AM', 'MID', 'PM']) {
-    map[run] = { ...routesByBus(posted, run), ...routesByBus(saved, run) };
-  }
+  for (const run of ['AM', 'MID', 'PM']) map[run] = routesByBus(saved, run);
   return map;
 }
 
 function oosManagerOptions(date = new Date()) {
   const pools = sparePools();
   const portion = darkBusScreen(minutesNow(date), darkScreenSettings());
-  const byPortion = busRoutesByPortion();
+  const byPortion = busRoutesByPortion(date);
   const today = boardDate(date);
   return {
     sped: pools.sped,
@@ -5333,7 +5431,7 @@ function oosManagerOptions(date = new Date()) {
     date: today,
     portion,
     screen: darkScreenSettings(),
-    busRoutes: byPortion[portion] || {},
+    busRoutes: busRoutesByPortion(date)[portion] || {},
     busRoutesByPortion: byPortion,
   };
 }
@@ -5866,16 +5964,7 @@ function routesForBusNotice(usualBus, route) {
     return names;
   }
   if (route) return [route];
-  const saved = routesForUsualBus(usualBus);
-  if (saved.length) return saved;
-  const key = busToken(usualBus);
-  const names = [];
-  for (const row of POSTED_ROUTE_BUSES) {
-    if (busToken(row.bus) !== key) continue;
-    const name = String(row.route || '').trim();
-    if (name && !names.some((item) => item.toLowerCase() === name.toLowerCase())) names.push(name);
-  }
-  return names;
+  return routesForUsualBus(usualBus);
 }
 
 function directoryEmailFor(driverName) {
@@ -6406,7 +6495,6 @@ document.querySelector('#absent-editor')?.addEventListener('click', async (event
 });
 
 window.addEventListener('storage', (event) => {
-  if (event.key === STORAGE_KEY) refreshScheduleClocks();
   if (event.key === ALERT_KEY && document.activeElement?.closest('#dark-bus-config-form') == null) fillSettingsForm();
   if (event.key === STUDENT_ALERT_KEY && document.activeElement?.closest('#student-check-config-form') == null) fillStudentForm();
   if (event.key === AVAILABLE_KEY && document.activeElement?.closest('#available-settings-form') == null) fillAvailableSettings();
@@ -6423,13 +6511,6 @@ document.addEventListener('pointerdown', () => {
   const ctx = playAlertSound.ctx;
   if (ctx?.state === 'suspended') ctx.resume().catch(() => {});
 });
-
-function seedPostedAssignments() {
-  if (localStorage.getItem(POSTED_SEED_KEY) === POSTED_ROUTE_SHEET) return;
-  const seeded = seedPostedRouteBuses(routeBuses(), (route) => clocksForRoute(route).runs);
-  if (seeded.length) writeJson(ROUTE_BUS_KEY, seeded);
-  localStorage.setItem(POSTED_SEED_KEY, POSTED_ROUTE_SHEET);
-}
 
 const HALLWAY_EXAMPLE_NAMES = new Set([
   'Owen Price',
@@ -6625,9 +6706,7 @@ if (!isBoardBack()) {
 
 if (!boardSample) {
   migratePairings();
-  seedPostedAssignments();
   seedHallwayExamples();
-  refreshScheduleClocks();
 }
 fillSettingsForm();
 fillStudentForm();
@@ -6651,7 +6730,9 @@ async function loadBoardTrips() {
       return;
     }
     noteWayfinderReady();
+    boardTripsLoaded = true;
     boardTrips = data.trips;
+    mainFleetCache = null;
     paintBoard();
   } catch {
     // The Time Changes windows stay in place until Routefinder answers.
@@ -6915,7 +6996,7 @@ function mountOfficeWindows() {
 
 function installSamplePreview() {
   if (!samplePreview) return;
-  busZones = samplePreview.zones;
+  busZones = radioPreview ? [...samplePreview.zones, ...radioPreview.zones] : samplePreview.zones;
   studentInspections = samplePreview.inspections;
   for (const run of samplePreview.runs) {
     const key = powerBusKey(run.bus);
@@ -6924,7 +7005,9 @@ function installSamplePreview() {
   for (const bus of ['29', '38', '40']) powerKnownBuses.add(bus);
   const banner = document.createElement('p');
   banner.className = 'board-sample-banner';
-  banner.textContent = 'Example data. Wayfinder is not signed in.';
+  banner.textContent = radioSandbox
+    ? 'Radio queue sandbox. These students are made up. A row names the last school before this student\'s segment, and moves up when the bus arrives there.'
+    : 'Example data. Wayfinder is not signed in.';
   document.querySelector('.the-board-brand div')?.append(banner);
   const opener = document.querySelector('#routefinder-open');
   if (opener) {
@@ -7029,7 +7112,7 @@ async function publishHallwaySnapshot() {
       date: today,
       absences: absencesForDate(absences(), today),
       outOfService: outOfService(),
-      assignments: routeBuses(),
+      assignments: plannedRouteRuns(),
       announcements: announcementRows(),
       announcementTypes: announcementTypeRows(),
       sparePools: sparePools(),

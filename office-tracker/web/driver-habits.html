@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Driver Habits</title>
+    <meta name="theme-color" content="#6428f0" />
+    <link rel="icon" href="./favicon.ico" sizes="48x48" />
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./styles.css" />
+    <style>
+      .habit-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-end;
+        gap: 1rem;
+        margin-bottom: 1.25rem;
+        padding-bottom: 0.7rem;
+        border-bottom: 2px solid var(--purple);
+      }
+      .habit-top h1 {
+        margin: 0.15rem 0 0;
+        font-size: 1.7rem;
+      }
+      .habit-back {
+        color: var(--purple-deep);
+        font-weight: 650;
+      }
+      .habit-lead {
+        margin: 0 0 1rem;
+        color: var(--muted);
+        max-width: 42rem;
+      }
+      .habit-settings {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-end;
+        gap: 0.7rem 0.9rem;
+        margin-bottom: 1rem;
+      }
+      .habit-settings label {
+        display: grid;
+        gap: 0.3rem;
+      }
+      .habit-settings input {
+        width: 5.5rem;
+      }
+      .habit-card {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        padding: 1rem 1.1rem 0.4rem;
+        margin: 0 0 1rem;
+      }
+      .habit-card h2 {
+        margin: 0 0 0.35rem;
+        font-size: 1.25rem;
+      }
+      .habit-card h3 {
+        margin: 0 0 0.45rem;
+        font-size: 1rem;
+      }
+      .habit-section {
+        margin: 0.9rem 0 1rem;
+      }
+      .habit-rule,
+      .habit-clear {
+        color: var(--muted);
+      }
+      .habit-warn {
+        border: 1px solid #e4d2a4;
+        background: #fff8ea;
+        border-radius: var(--radius-sm);
+        padding: 0.7rem 0.85rem;
+      }
+      .habit-flags {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: grid;
+        gap: 0.5rem;
+      }
+      .habit-flag {
+        border-left: 4px solid var(--danger);
+        background: #fdf6f4;
+        border-radius: var(--radius-sm);
+        padding: 0.7rem 0.85rem;
+      }
+      .habit-flag strong {
+        display: block;
+        margin-bottom: 0.15rem;
+      }
+      .habit-next {
+        background: #f7f6fb;
+      }
+      .habit-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.6rem;
+        align-items: center;
+        margin: 0 0 0.5rem;
+      }
+      .habit-mail {
+        display: grid;
+        gap: 0.75rem;
+        margin: 0 0 1rem;
+        padding: 0.9rem 1rem 1rem;
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        background: var(--card);
+      }
+      .habit-mail h2 {
+        margin: 0;
+        font-size: 1.15rem;
+      }
+      .habit-checks {
+        display: grid;
+        gap: 0.35rem;
+        margin: 0.35rem 0 0;
+      }
+      .habit-check {
+        display: flex;
+        gap: 0.45rem;
+        align-items: center;
+      }
+      .habit-mail select,
+      .habit-mail input[type='text'] {
+        width: min(100%, 22rem);
+      }
+      .habit-driver {
+        display: grid;
+        gap: 0.7rem;
+      }
+      .habit-rank {
+        width: 100%;
+        border-collapse: collapse;
+        margin: 0.2rem 0 1rem;
+      }
+      .habit-rank caption {
+        text-align: left;
+        font-weight: 650;
+        margin-bottom: 0.4rem;
+      }
+      .habit-rank th,
+      .habit-rank td {
+        text-align: left;
+        padding: 0.45rem 0.4rem;
+        border-bottom: 1px solid var(--line);
+        vertical-align: top;
+      }
+      .habit-rank th:nth-child(4),
+      .habit-rank td:nth-child(4),
+      .habit-rank th:nth-child(5),
+      .habit-rank td:nth-child(5) {
+        text-align: right;
+        white-space: nowrap;
+      }
+      .habit-categories {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.4rem;
+        margin: 0.2rem 0 0.8rem;
+      }
+      .habit-category {
+        background: #fff;
+        color: var(--ink);
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        padding: 0.35rem 0.7rem;
+        font-size: 0.86rem;
+      }
+      .habit-category:hover,
+      .habit-category.is-selected {
+        background: var(--purple);
+        border-color: var(--purple);
+        color: #fff;
+      }
+      .habit-rank tr.is-flagged {
+        background: #fdf6f4;
+      }
+      .habit-rank tr.is-flagged td:last-child {
+        color: var(--danger, #9b2c1f);
+        font-weight: 750;
+        white-space: nowrap;
+      }
+      .habit-zoom-pick {
+        display: grid;
+        gap: 0.3rem;
+        margin: 0 0 0.8rem;
+        max-width: 22rem;
+        font-weight: 650;
+      }
+      .habit-zoom-pick select {
+        width: 100%;
+        font-weight: 500;
+      }
+      button.habit-driver-link {
+        background: none;
+        border: 0;
+        padding: 0;
+        color: var(--purple-deep);
+        font: inherit;
+        font-weight: 650;
+        text-align: left;
+        text-decoration: underline;
+        box-shadow: none;
+      }
+      button.habit-driver-link:hover {
+        background: none;
+        color: var(--purple);
+      }
+      .habit-category-panel,
+      .habit-zoom {
+        overflow-x: auto;
+      }
+      .habit-zoom {
+        margin: 1rem 0;
+        border: 2px solid var(--purple);
+        border-radius: var(--radius);
+        padding: 0.9rem 1rem 0.2rem;
+        background: #fff;
+      }
+      .habit-zoom-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 0.8rem;
+      }
+      .habit-zoom-head h3 {
+        margin: 0;
+      }
+      .habit-zoom-flag {
+        color: var(--danger, #9b2c1f);
+        font-weight: 700;
+      }
+      .habit-zoom tr.is-late td {
+        background: #fdf6f4;
+      }
+    </style>
+  </head>
+  <body class="habit-page">
+    <main class="shell">
+      <header class="habit-top">
+        <div>
+          <p class="app-name">Teamster Tracker</p>
+          <h1>Driver Habits</h1>
+        </div>
+        <a class="habit-back" href="/">Back</a>
+      </header>
+      <section id="app" class="panel">
+        <p class="habit-lead">
+          Pick a category to rank each route over the last 30 school days.
+          Late means more than 5 minutes. A route is flagged when that lateness is statistically significant.
+          Choose a driver, or click a name, to see that driver’s day-by-day history.
+        </p>
+        <div class="habit-actions">
+          <button type="button" id="habit-update">Update from the buses</button>
+        </div>
+        <p id="habit-status" class="status" role="status"></p>
+        <div id="habit-report"></div>
+        <form id="habit-mail" class="habit-mail">
+          <div>
+            <h2>Email a driver</h2>
+            <p class="habit-clear">Opens a draft in Mail for the school year summary. Nothing is sent until you send it.</p>
+          </div>
+          <fieldset>
+            <legend>What the email includes</legend>
+            <div id="mail-includes" class="habit-checks"></div>
+          </fieldset>
+          <div class="habit-driver">
+            <label>
+              Driver
+              <select id="habit-driver"></select>
+            </label>
+            <label id="habit-driver-name-label" hidden>
+              Driver name
+              <input id="habit-driver-name" type="text" autocomplete="name" />
+            </label>
+            <label id="habit-routes-label" hidden>
+              Routes, separated by commas
+              <input id="habit-routes" type="text" autocomplete="off" />
+            </label>
+            <p id="habit-driver-routes" class="habit-clear"></p>
+          </div>
+          <button type="submit">Email this driver</button>
+        </form>
+      </section>
+    </main>
+    <script type="module" src="./driver-habits.js"></script>
+  </body>
+</html>

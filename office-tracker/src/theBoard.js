@@ -494,6 +494,39 @@ export function darkBusAlarmStatement(alert, graceMinutes = 0) {
   return `${who}, ${clock ? `clock-in ${clock}` : 'no clock-in'}, wait ${wait}.`;
 }
 
+// Routes whose alarm is flashing. Teamster Tracker reads this list for the red notice.
+export function darkBusBubbleRoutes(pills) {
+  const seen = new Set();
+  const routes = [];
+  for (const pill of pills || []) {
+    if (pill?.tone !== 'dark') continue;
+    const key = darkBusKey(pill);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    routes.push({
+      key,
+      route: clean(pill.route),
+      bus: clean(pill.bus),
+      driver: clean(pill.driver),
+      run: clean(pill.run).toUpperCase(),
+    });
+  }
+  return routes;
+}
+
+export function darkBusBubbleLines(routes) {
+  return (routes || []).map((item) => {
+    const route = clean(item?.route);
+    const bus = clean(item?.bus);
+    const run = clean(item?.run).toUpperCase();
+    const piece = route && run ? ` ${run}` : '';
+    if (route && bus) return `Route ${route}${piece}, bus ${bus}, has a dark bus.`;
+    if (route) return `Route ${route}${piece} has a dark bus.`;
+    if (bus) return `Bus ${bus} has a dark bus.`;
+    return 'A route has a dark bus.';
+  });
+}
+
 // Two lines for a route with no Power On for this run: minutes since clock-in, and that status.
 // Grey, still inside the wait, says "Not yet powered on". After the wait, the words are
 // "Never powered on". A later key-off does not turn a counted Power On red again.
@@ -2642,6 +2675,124 @@ export function sampleBoardPreview(date = new Date()) {
   };
 }
 
+// A short radio queue for the sample board. The label is the last school on the
+// segment before the student's. A bus at that school is already a call.
+export function radioQueueSandbox(date = new Date()) {
+  const now = minutesNow(date);
+  const day = boardDate(date);
+  const at = (offset) => Math.min(23 * 60 + 59, Math.max(0, now + offset));
+  const people = [
+    {
+      name: 'Imani Brooks',
+      route: '31',
+      when: 'MID',
+      driver: 'Ada Lovelace',
+      bus: '71',
+      speed: 0,
+      zone: 'Lowell',
+      note: 'AW, LOW/MD KMS/BHS',
+      pieces: [
+        { run: 'AM', clockIn: -80, clockOut: -5, stop: -40 },
+        { run: 'MID', clockIn: -12, clockOut: 48, stop: 4 },
+      ],
+    },
+    {
+      name: 'Nora Diaz',
+      route: '33',
+      when: 'PM',
+      driver: 'Katherine Johnson',
+      bus: '73',
+      speed: 22,
+      zone: 'Alabama St',
+      note: 'SL, SHS/BHS',
+      pieces: [
+        { run: 'AM', clockIn: -120, clockOut: -30, stop: -70 },
+        { run: 'PM', clockIn: -8, clockOut: 55, stop: 16 },
+      ],
+    },
+    {
+      name: 'Leo Park',
+      route: '32',
+      when: 'MID',
+      driver: 'Grace Hopper',
+      bus: '72',
+      speed: 0,
+      zone: 'Alderwood',
+      note: 'AW, LOW/BHS',
+      pieces: [
+        { run: 'AM', clockIn: -40, clockOut: 25, stop: -10 },
+        { run: 'MID', clockIn: 20, clockOut: 70, stop: 40 },
+      ],
+    },
+    {
+      name: 'Samir Cole',
+      route: '34',
+      when: 'PM',
+      driver: 'Alan Turing',
+      bus: '74',
+      speed: 0,
+      zone: 'Transportation',
+      note: 'GEN, KMS/BHS',
+      pieces: [
+        { run: 'AM', clockIn: -20, clockOut: 15, stop: 5 },
+        { run: 'PM', clockIn: 40, clockOut: 100, stop: 55 },
+      ],
+    },
+    {
+      name: 'June Alvarez',
+      route: '35',
+      when: 'PM',
+      driver: 'Margaret Hamilton',
+      bus: '75',
+      speed: 0,
+      zone: 'Sunnyland',
+      note: 'SL, SHS/BHS',
+      pieces: [
+        { run: 'AM', clockIn: -15, clockOut: 30, stop: 10 },
+        { run: 'PM', clockIn: 70, clockOut: 140, stop: 90 },
+      ],
+    },
+    {
+      name: 'Owen Price',
+      route: '36',
+      when: 'AM',
+      driver: 'Edsger Dijkstra',
+      bus: '76',
+      speed: 0,
+      zone: 'Transportation',
+      note: 'AW, LOW/BHS',
+      pieces: [{ run: 'AM', clockIn: -100, clockOut: -25, stop: -80 }],
+    },
+  ];
+  let absences = [];
+  const runs = [];
+  const zones = [];
+  for (const person of people) {
+    absences = postAbsence(absences, {
+      name: person.name,
+      route: person.route,
+      date: day,
+      when: person.when,
+      now: date,
+    });
+    for (const piece of person.pieces) {
+      runs.push({
+        route: person.route,
+        bus: person.bus,
+        driver: person.driver,
+        run: piece.run,
+        clockIn: at(piece.clockIn),
+        clockOut: at(piece.clockOut),
+        note: person.note || '',
+        poweredOnAt: '',
+        stops: [{ school: 'LOW', depart: at(piece.stop) }],
+      });
+    }
+    zones.push({ fleet: person.bus, zone: person.zone || '', speed: person.speed });
+  }
+  return { absences, runs, zones };
+}
+
 export function removeAbsence(absences, id) {
   return (absences || []).filter((item) => item.id !== id);
 }
@@ -3109,6 +3260,7 @@ export function dispatchTileCopy({
   drivers = [],
   buses = [],
   darkRoutes = [],
+  darkChecking = false,
   studentRoutes = [],
 } = {}) {
   const studentRows = (students || []).filter((row) => clean(row?.name) || clean(row?.route));
@@ -3137,7 +3289,8 @@ export function dispatchTileCopy({
     },
     dark: {
       lines: tileLines(darkRoutes),
-      empty: 'All powered on',
+      // A route still waiting on Zonar is "Checking Power On", not powered on.
+      empty: darkChecking ? 'Checking Power On' : 'All powered on',
     },
     student: {
       lines: tileLines(studentRoutes),

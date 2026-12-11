@@ -6,8 +6,11 @@ import {
   mergeStudentMatches,
   phoneDigits,
   phoneStored,
+  assignedBusesFromTrips,
   expandRunsWithTrips,
+  disabledTripPieces,
   operatingTripPieces,
+  runsWithAssignedBuses,
   schoolDepartures,
   portionsFromTrips,
   rankStudentMatches,
@@ -187,6 +190,12 @@ describe('Routefinder trip routes', () => {
       { date: '2026-12-07', earlyRelease: false }
     );
     assert.deepEqual(monday, []);
+    const lowell = { name: 'S 10 PM Lowell (WC)', session: 1, start: '14:37:00', end: '15:17:00', disabled: true, ...notThursday };
+    assert.equal(operatingTripPieces([lowell], { date: '2026-12-09', earlyRelease: false }).length, 0);
+    assert.deepEqual(
+      disabledTripPieces([lowell], { date: '2026-12-09', earlyRelease: false }).map((piece) => piece.name),
+      ['S 10 PM Lowell (WC)']
+    );
   });
 
   it('fills morning and afternoon and skips the early-release copy', () => {
@@ -198,5 +207,47 @@ describe('Routefinder trip routes', () => {
       ]),
       { AM: 'S 04', MID: '', PM: 'S 04' }
     );
+  });
+});
+
+describe('Wayfinder route vehicles', () => {
+  const trips = [
+    { name: '10 AM Whatcom', session: 0, start: '06:20:00', end: '08:40:00', bus: '61' },
+    { name: '10 PM Whatcom', session: 1, start: '14:10:00', end: '16:20:00', bus: '49' },
+    { name: 'S 04 AM Columbia', session: 0, start: '07:15:00', end: '09:00:00', bus: '12' },
+  ];
+
+  it('reads the vehicle on each route and part of the day', () => {
+    const rows = assignedBusesFromTrips(trips, { date: '2026-12-09' });
+    const bus = (route, portion) => rows.find((row) => row.route === route && row.portion === portion)?.bus;
+    assert.equal(bus('10', 'AM'), '61');
+    assert.equal(bus('10', 'PM'), '49');
+    assert.equal(bus('S 04', 'AM'), '12');
+  });
+
+  it('replaces a stored bus with the Wayfinder vehicle and leaves a route-less start alone', () => {
+    const runs = runsWithAssignedBuses(
+      [
+        { route: '10', run: 'AM', bus: '99', clockIn: '06:20' },
+        { route: '4', run: 'PM', bus: '99', clockIn: '14:00' },
+        { bus: '7', run: 'AM', clockIn: '06:00' },
+      ],
+      assignedBusesFromTrips(trips, { date: '2026-12-09' })
+    );
+    assert.equal(runs[0].bus, '61');
+    assert.equal(runs[1].bus, '');
+    assert.equal(runs[2].bus, '7');
+    const waiting = runsWithAssignedBuses([{ route: '10', run: 'AM', bus: '99' }], [], { known: false });
+    assert.equal(waiting[0].bus, '');
+    assert.equal(waiting[0].vehiclePending, true);
+  });
+
+  it('puts the trip vehicle on the run it splits', () => {
+    const split = expandRunsWithTrips(
+      [{ route: '10', run: 'AM', bus: '99', clockIn: '06:00', clockOut: '09:00', driver: 'Rhys' }],
+      [{ name: '10 AM Whatcom', session: 0, start: '06:20:00', end: '08:40:00', bus: '61' }]
+    );
+    assert.equal(split[0].bus, '61');
+    assert.equal(split[0].driver, 'Rhys');
   });
 });

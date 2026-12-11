@@ -12,7 +12,7 @@
       <h2>Route alerts</h2>
       <p class="lede">Optional texts for drivers at Bellingham Transportation.</p>
       <form id="signup" action="./signed-up.html">
-        <label class="field" for="driver">Your name, as it is on the route sheet</label>
+        <label class="field" for="driver">Your name, as it is on the transportation staff list</label>
         <input id="driver" type="text" autocomplete="name" required />
 
         <label class="field" for="phone">Mobile number</label>
@@ -28,7 +28,7 @@
           <span>I have read the <a href="./privacy.html">privacy policy</a> and the <a href="./terms.html">terms</a>.</span>
         </label>
 
-        <p id="error" class="error" hidden>Enter your name as it is on the route sheet, check both boxes, and enter a 10-digit mobile number.</p>
+        <p id="error" class="error" hidden>Enter your name as it is on the transportation staff list, check both boxes, and enter a 10-digit mobile number.</p>
         <button type="submit">Yes, sign me up</button>
       </form>
     </main>
@@ -38,7 +38,7 @@
       form.addEventListener('submit', async (event) => {
         const digits = form.phone.value.replace(/\D/g, '');
         const ready = form.driver.value.trim() && digits.length === 10 && form.alerts.checked && form.policies.checked;
-        error.textContent = 'Enter your name as it is on the route sheet, check both boxes, and enter a 10-digit mobile number.';
+        error.textContent = 'Enter your name as it is on the transportation staff list, check both boxes, and enter a 10-digit mobile number.';
         error.hidden = ready;
         event.preventDefault();
         if (!ready) return;

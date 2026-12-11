@@ -2,8 +2,12 @@ import dotenv from 'dotenv';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const projectRoot = path.resolve(__dirname, '..');
+// Pages bundles this module without a file URL. The office process still has one.
+const moduleUrl = import.meta.url;
+const projectRoot =
+  typeof moduleUrl === 'string' && moduleUrl
+    ? path.resolve(path.dirname(fileURLToPath(moduleUrl)), '..')
+    : process.cwd();
 
 /** Optional absolute/relative path to .env (portable Start.bat sets this). */
 const envFile = process.env.ENV_FILE

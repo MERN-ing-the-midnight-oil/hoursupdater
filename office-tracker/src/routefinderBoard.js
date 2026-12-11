@@ -26,6 +26,8 @@ import {
   substitutionBody,
 } from './routefinderSubstitutions.js';
 import { WAYFINDER_SIGN_IN } from './routefinderLoginStatus.js';
+import { getAppDataDir } from '../../src/config.js';
+import { habitTripsFromCache, readHabitTripCache, writeHabitTripCache } from './wayfinderTripCache.js';
 
 // Wayfinder's own sign-in sends confirmLogged=true first. false is the
 // "log out the other browser" answer, and it signs this person out of
@@ -64,6 +66,8 @@ const SKIP_CONTACT_TYPES = new Set([9, 10]);
 
 let session = null;
 let tripCache = { at: 0, trips: null };
+let habitTripCache = { day: '', trips: null };
+let habitTripsNeedFetch = false;
 
 function settings(auth = {}) {
   const typed = String(auth.user || '').trim() && String(auth.password || '');
@@ -91,6 +95,8 @@ function hold(next) {
 
 export function clearTripCache() {
   tripCache = { at: 0, trips: null };
+  habitTripCache = { day: '', trips: null };
+  habitTripsNeedFetch = true;
 }
 
 export async function checkLogin(auth) {
@@ -167,7 +173,7 @@ async function routeFinder(path, { token, client }, { method = 'GET', body, maxB
   return json;
 }
 
-async function tokenFor(auth) {
+export async function tokenFor(auth) {
   const config = settings(auth);
   if (!config.user || !config.password) throw new Error(WAYFINDER_SIGN_IN);
   if (session?.token && session.user === config.user && session.client === config.client) {
@@ -453,18 +459,141 @@ function briefTrip(item) {
   };
 }
 
+function busByVehicleId(vehicles) {
+  const busById = new Map();
+  const ranked = [...(vehicles || [])].sort((a, b) => Number(a.inactive) - Number(b.inactive));
+  for (const vehicle of ranked) {
+    if (!vehicle?.id || !vehicle?.bus || busById.has(vehicle.id)) continue;
+    busById.set(vehicle.id, vehicle.bus);
+  }
+  return busById;
+}
+
 export async function boardTrips(auth) {
   if (tripCache.trips && Date.now() - tripCache.at < TRIP_CACHE_MS) return tripCache.trips;
   const current = await tokenFor(auth);
-  const json = await routeFinder(`/trips?DBID=${encodeURIComponent(current.dbid)}&$expand=`, current, {
-    maxBytes: TRIP_BYTES,
-  });
-  const trips = (json?.Items || []).map(briefTrip).filter(Boolean);
+  const vehiclesQuery = new URLSearchParams({ '@fields': 'Id,BusNum,Inactive' });
+  const [json, vehicleJson] = await Promise.all([
+    routeFinder(`/trips?DBID=${encodeURIComponent(current.dbid)}&$expand=`, current, {
+      maxBytes: TRIP_BYTES,
+    }),
+    routeFinder(`/${encodeURIComponent(current.dbid)}/vehicles?${vehiclesQuery}`, current, {
+      maxBytes: CATALOG_BYTES,
+    }).catch(() => null),
+  ]);
+  const buses = busByVehicleId((vehicleJson?.Items || []).map(normalizeVehicle).filter(Boolean));
+  const trips = (json?.Items || [])
+    .map((item) => {
+      const trip = briefTrip(item);
+      if (!trip) return null;
+      const bus = buses.get(trip.vehicleId) || '';
+      return bus ? { ...trip, bus } : trip;
+    })
+    .filter(Boolean);
   tripCache = { at: Date.now(), trips };
   return trips;
 }
 
+const HABIT_TRIP_BYTES = 20_000_000;
 const TRIP_WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+function slimHabitStop(stop) {
+  if (!stop || typeof stop !== 'object') return null;
+  return {
+    sequence: stop.Sequence ?? stop.SequenceNumber ?? stop.sequence,
+    label: stop.StopName ?? stop.Name ?? stop.Street ?? stop.Comment ?? stop.label ?? '',
+    school: stop.SchoolCode ?? stop.SchlCode ?? stop.school ?? '',
+    scheduled: stop.StopTime ?? stop.Time ?? stop.DepartTime ?? stop.scheduled ?? '',
+    lat: stop.Ycoord ?? stop.YCoord ?? stop.Latitude ?? stop.Lat ?? stop.lat,
+    lon: stop.Xcoord ?? stop.XCoord ?? stop.Longitude ?? stop.Long ?? stop.lon,
+  };
+}
+
+function habitTripFromItem(item, buses) {
+  const name = String(item?.Name || '').trim();
+  const start = String(item?.StartTime || '').trim();
+  const end = String(item?.FinishTime || item?.EndTime || '').trim();
+  if (!name || !start || !end) return null;
+  const vehicleId = Number(item?.VehicleId) || 0;
+  const trip = {
+    name,
+    session: item?.Session,
+    type: item?.TripTypeName || '',
+    start,
+    end,
+    disabled: Boolean(item?.Disabled),
+    bus: buses.get(vehicleId) || '',
+    tripStops: (item?.TripStops || item?.TripStop || []).map(slimHabitStop).filter(Boolean),
+  };
+  for (const day of TRIP_WEEKDAYS) {
+    if (typeof item?.[day] === 'boolean') trip[day] = item[day];
+  }
+  return trip;
+}
+
+function tripsIncludeStops(json) {
+  return (json?.Items || []).some((item) => {
+    const stops = item?.TripStops || item?.TripStop;
+    return Array.isArray(stops) && stops.length > 0;
+  });
+}
+
+function habitTripDir() {
+  try {
+    return getAppDataDir();
+  } catch {
+    return '';
+  }
+}
+
+// Planned trips with the stop list still attached. Dispatch Dash uses a shorter trip.
+// This one stays on the server so stop coordinates are not sent to the browser.
+// The catalog is saved for the rest of the Pacific day, so a later visit does not ask again.
+export async function tripsForHabits(auth) {
+  const today = pacificDate();
+  if (!habitTripsNeedFetch && habitTripCache.day === today && habitTripCache.trips) return habitTripCache.trips;
+  const dir = habitTripDir();
+  if (!habitTripsNeedFetch && dir) {
+    const saved = habitTripsFromCache(await readHabitTripCache(dir), today);
+    if (saved) {
+      habitTripCache = { day: today, trips: saved };
+      return saved;
+    }
+  }
+  const trips = await fetchHabitTrips(auth);
+  habitTripsNeedFetch = false;
+  habitTripCache = { day: today, trips };
+  if (dir && trips.length) await writeHabitTripCache(dir, today, trips).catch(() => {});
+  return trips;
+}
+
+async function fetchHabitTrips(auth) {
+  const current = await tokenFor(auth);
+  const vehiclesQuery = new URLSearchParams({ '@fields': 'Id,BusNum,Inactive' });
+  const vehiclePromise = routeFinder(`/${encodeURIComponent(current.dbid)}/vehicles?${vehiclesQuery}`, current, {
+    maxBytes: CATALOG_BYTES,
+  }).catch(() => null);
+  const queries = [
+    `/trips?DBID=${encodeURIComponent(current.dbid)}&@relationships=TripStop`,
+    `/trips?DBID=${encodeURIComponent(current.dbid)}&@relationships=TripStops`,
+    `/trips?DBID=${encodeURIComponent(current.dbid)}&$expand=TripStops`,
+  ];
+  let json = null;
+  let lastError = null;
+  for (const path of queries) {
+    try {
+      const next = await routeFinder(path, current, { maxBytes: HABIT_TRIP_BYTES });
+      json = next;
+      if (tripsIncludeStops(next)) break;
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  if (!json) throw lastError || new Error('Routefinder did not return trips.');
+  const vehicleJson = await vehiclePromise;
+  const buses = busByVehicleId((vehicleJson?.Items || []).map(normalizeVehicle).filter(Boolean));
+  return (json?.Items || []).map((item) => habitTripFromItem(item, buses)).filter(Boolean);
+}
 
 function scheduledTrip(item) {
   const id = Number(item?.Id);

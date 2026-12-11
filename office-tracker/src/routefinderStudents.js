@@ -185,10 +185,12 @@ export function tripPieces(trips) {
       name: String(trip?.name || ''),
       clockIn,
       clockOut,
+      bus: String(trip?.bus || '').trim(),
       early: /early release/i.test(trip?.name || ''),
       disabled: Boolean(trip?.disabled),
       days: tripWeekdays(trip),
       stops: schoolStopsOnTrip(trip),
+      ...(Array.isArray(trip?.places) ? { places: trip.places } : {}),
     });
   }
   return pieces;
@@ -234,8 +236,10 @@ export function schoolDepartures(trips, options = {}) {
 }
 
 // Replace an AM, midday, or PM window with the Routefinder trips inside it.
-// The board keeps the driver, the bus, and the school note. School departures
-// stay on every piece so the next school is still visible during an earlier one.
+// The board keeps the driver and the school note. A bus on the trip is the
+// vehicle Wayfinder assigned, and it replaces whatever bus the run had.
+// School departures stay on every piece so the next school is still visible
+// during an earlier one.
 export function expandRunsWithTrips(runs, trips, options = {}) {
   const selected = options.date ? operatingTripPieces(trips, options) : null;
   const groups = new Map();
@@ -262,7 +266,14 @@ export function expandRunsWithTrips(runs, trips, options = {}) {
       continue;
     }
     for (const piece of pieces) {
-      next.push({ ...run, clockIn: piece.clockIn, clockOut: piece.clockOut, ...(stops ? { stops } : {}) });
+      const bus = String(piece.bus || '').trim();
+      next.push({
+        ...run,
+        clockIn: piece.clockIn,
+        clockOut: piece.clockOut,
+        ...(bus ? { bus } : {}),
+        ...(stops ? { stops } : {}),
+      });
     }
   }
   return next;
@@ -286,6 +297,52 @@ function namedMidday(name) {
   return /(?:^|[^A-Za-z])mid-?day(?:[^A-Za-z]|$)/i.test(text);
 }
 
+// The planned bus for each route and part of the day. Trip names name the
+// route. VehicleId on the trip is already the bus number. Several trips in
+// one part of the day share that bus. When they do not, the earliest trip
+// is the one that has to power on at clock-in.
+export function assignedBusesFromTrips(trips, options = {}) {
+  const pieces = options.date ? operatingTripPieces(trips, options) : tripPieces(trips);
+  const grouped = new Map();
+  for (const piece of pieces) {
+    const bus = String(piece?.bus || '').trim();
+    if (!piece?.route || !piece?.portion || !bus) continue;
+    const key = `${routeIdentity(piece.route)}|${piece.portion}`;
+    const list = grouped.get(key) || [];
+    list.push(piece);
+    grouped.set(key, list);
+  }
+  const rows = [];
+  for (const list of grouped.values()) {
+    const sorted = list.slice().sort((a, b) => a.clockIn.localeCompare(b.clockIn));
+    const buses = [...new Set(sorted.map((piece) => piece.bus))];
+    rows.push({ route: sorted[0].route, portion: sorted[0].portion, bus: buses.length === 1 ? buses[0] : sorted[0].bus });
+  }
+  return rows;
+}
+
+// Route runs take the Wayfinder bus. A run with no route keeps the bus it
+// was given. Before Wayfinder has answered, a route run waits and does not
+// keep a bus from anywhere else.
+export function runsWithAssignedBuses(runs, assignments, { known = true } = {}) {
+  const byKey = new Map();
+  for (const row of assignments || []) {
+    const portion = String(row?.portion || row?.run || '').toUpperCase();
+    const route = routeIdentity(row?.route);
+    if (!route || !portion) continue;
+    byKey.set(`${route}|${portion}`, String(row?.bus || '').trim());
+  }
+  return (runs || []).map((run) => {
+    const route = String(run?.route || '').trim();
+    if (!route) return run;
+    if (!known) return { ...run, bus: '', vehiclePending: true };
+    const portion = String(run?.run || '').toUpperCase();
+    const bus = byKey.get(`${routeIdentity(route)}|${portion}`);
+    if (!bus) return { ...run, bus: '', vehiclePending: false };
+    return { ...run, bus, vehiclePending: false };
+  });
+}
+
 export function portionOfTrip(trip) {
   const name = String(trip?.name || '');
   if (namedMidday(name)) return 'MID';
@@ -305,7 +362,7 @@ export function portionOfTrip(trip) {
 // Trips that go out on this date. A weekday flag leaves the others off.
 // On an early release day the afternoon is the early-release copy, including
 // a Wednesday or Friday early release whose copy is marked Thursday.
-export function operatingTripPieces(trips, { date, earlyRelease = false } = {}) {
+function tripPools(trips, { date, earlyRelease = false } = {}) {
   const weekday = weekdayName(date);
   const groups = new Map();
   for (const piece of tripPieces(trips)) {
@@ -314,7 +371,7 @@ export function operatingTripPieces(trips, { date, earlyRelease = false } = {}) 
     list.push(piece);
     groups.set(key, list);
   }
-  const chosen = [];
+  const pools = [];
   for (const list of groups.values()) {
     const today = weekday ? list.filter((piece) => runsOnWeekday(piece, weekday)) : list.slice();
     let pool = today;
@@ -328,7 +385,28 @@ export function operatingTripPieces(trips, { date, earlyRelease = false } = {}) 
       const regular = today.filter((piece) => !piece.early);
       if (regular.length) pool = regular;
     }
-    chosen.push(...usablePieces(pool).sort((a, b) => a.clockIn.localeCompare(b.clockIn)));
+    pools.push(pool);
+  }
+  return pools;
+}
+
+function byClockIn(a, b) {
+  return a.clockIn.localeCompare(b.clockIn);
+}
+
+export function operatingTripPieces(trips, options = {}) {
+  const chosen = [];
+  for (const pool of tripPools(trips, options)) chosen.push(...usablePieces(pool).sort(byClockIn));
+  return chosen;
+}
+
+// Disabled trips the operating list leaves out. A disabled trip with no weekdays
+// stays in the operating list, as an older copy.
+export function disabledTripPieces(trips, options = {}) {
+  const chosen = [];
+  for (const pool of tripPools(trips, options)) {
+    const operating = new Set(usablePieces(pool));
+    chosen.push(...pool.filter((piece) => piece.disabled && !operating.has(piece)).sort(byClockIn));
   }
   return chosen;
 }
