@@ -17,44 +17,61 @@
         font-display: swap;
         src: url("./fonts/Caveat-latin.woff2") format("woff2");
       }
-      body.is-clipboard {
-        background-color: #c9aa78;
-        background-image:
-          radial-gradient(circle at 18% 12%, rgba(255, 248, 230, 0.45), transparent 26%),
-          radial-gradient(circle at 88% 80%, rgba(120, 72, 28, 0.12), transparent 32%),
-          linear-gradient(165deg, #edd9b4 0%, #d2b07c 48%, #c29a62 100%);
+      html,
+      body {
+        height: 100%;
+      }
+      body {
+        overflow: hidden;
+      }
+      body:has(#trip-posting-sheet:not([hidden])) {
+        height: auto;
+        overflow: auto;
+      }
+      .shell {
+        width: min(1600px, calc(100% - 1.25rem));
+        height: 100dvh;
+        max-height: 100dvh;
+        display: flex;
+        flex-direction: column;
+        padding: 0.4rem 0 0.35rem;
+        overflow: hidden;
+      }
+      body:has(#trip-posting-sheet:not([hidden])) .shell {
+        height: auto;
+        max-height: none;
+        overflow: visible;
       }
       .trip-top {
         display: flex;
+        flex: none;
         justify-content: space-between;
         align-items: flex-end;
         gap: 1rem;
-        margin-bottom: 1.35rem;
-        padding: 0.75rem 1rem 0.8rem;
-        border: 0;
-        border-radius: 0.85rem 1.6rem 0.7rem 0.7rem;
-        background: #f6ead0;
-        box-shadow: 0 8px 18px rgba(80, 48, 16, 0.14);
+        margin-bottom: 0.35rem;
+        padding: 0 0 0.35rem;
+        border-bottom: 2px solid var(--purple);
+        background: transparent;
       }
       .trip-top .app-name {
-        color: #8a5a2b;
+        color: var(--purple);
       }
       .trip-top h1 {
-        margin: 0.15rem 0 0;
-        font-size: 1.7rem;
-        color: #3b2914;
+        margin: 0.05rem 0 0;
+        font-size: 1.25rem;
+        color: var(--ink);
       }
       .trip-back {
-        color: #3b2914;
+        color: var(--ink);
         font-weight: 650;
         text-decoration: none;
         padding: 0.35rem 0.75rem;
         border-radius: 999px;
-        background: #fffdf8;
-        box-shadow: inset 0 0 0 1.5px #c4a46a;
+        background: #fff;
+        box-shadow: inset 0 0 0 1.5px var(--line);
       }
       .trip-back:hover {
-        background: #fff;
+        background: var(--accent-wash);
       }
       .clipboard {
         position: relative;
@@ -161,11 +178,6 @@
           #fffdf8;
         box-shadow: 0 1px 0 rgba(90, 55, 20, 0.18);
       }
-      .trip-lead {
-        margin: 0 0 1rem;
-        color: var(--muted);
-        max-width: 42rem;
-      }
       .trip-form {
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
@@ -200,10 +212,282 @@
         font-weight: 650;
       }
       .trip-form[hidden],
-      .trip-lead[hidden],
       .trip-form label[hidden],
-      .trip-hint[hidden] {
+      .trip-hint[hidden],
+      .flow-stop[hidden],
+      .flow-entry[hidden] {
         display: none;
+      }
+      .trip-form.flow-form {
+        display: flex;
+        flex: 1 1 auto;
+        flex-direction: column;
+        gap: 0.35rem;
+        min-height: 0;
+        max-width: none;
+        margin: 0;
+        overflow: hidden;
+      }
+      .flow-facts {
+        display: flex;
+        flex: none;
+        flex-wrap: wrap;
+        align-items: flex-end;
+        gap: 0.3rem 1.25rem;
+      }
+      .trip-choice-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.55rem 0.9rem;
+      }
+      #trip-leg-hint {
+        flex: 1 0 100%;
+        margin: 0;
+      }
+      #trip-date-slot {
+        flex: 0 1 12rem;
+      }
+      #trip-date-slot[hidden] {
+        display: none;
+      }
+      #trip-posting-open[hidden] {
+        display: none;
+      }
+      .flow {
+        display: flex;
+        flex: 1 1 auto;
+        flex-direction: column;
+        width: 100%;
+        min-width: 0;
+        min-height: 0;
+        padding: 0;
+      }
+      .flow-board {
+        display: flex;
+        flex: 1 1 auto;
+        flex-direction: column;
+        align-items: stretch;
+        width: 100%;
+        min-width: 0;
+        min-height: 0;
+        gap: 0.35rem;
+      }
+      .flow-row {
+        display: flex;
+        flex: 1 1 auto;
+        flex-direction: row;
+        align-items: stretch;
+        width: 100%;
+        min-width: 0;
+        min-height: 0;
+      }
+      .flow-series {
+        display: flex;
+        flex: 1 1 auto;
+        flex-direction: column;
+        gap: 0.15rem;
+        min-width: 0;
+        min-height: 0;
+      }
+      .flow-series-title {
+        margin: 0;
+        flex: none;
+        color: #3b2914;
+        font-size: 0.95rem;
+        font-weight: 750;
+      }
+      .flow-stop {
+        position: relative;
+        flex: 1 1 0;
+        width: auto;
+        min-width: 0;
+        min-height: 0;
+        overflow: hidden;
+        padding: 0.4rem 0.45rem 0.45rem;
+        border: 2px solid #8a5a2b;
+        border-radius: 0.9rem;
+        background: #fff;
+        box-shadow: 0 8px 16px rgba(28, 30, 34, 0.06);
+      }
+      .flow-stop.is-entry {
+        border-style: solid;
+        background: #fffdf8;
+      }
+      .flow-stop.is-calculated {
+        border-style: solid;
+        border-color: #7f93bf;
+        background: linear-gradient(180deg, #f8fafc 0%, #e8eef7 100%);
+      }
+      .flow-link {
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        align-self: center;
+        flex: none;
+        gap: 0;
+        margin: 0 0.35rem;
+      }
+      .flow-link[hidden] {
+        display: none;
+      }
+      .flow-link-shaft {
+        width: 1.6rem;
+        height: 3px;
+        flex: none;
+        background: #6d431c;
+      }
+      .flow-link-head {
+        width: 0;
+        height: 0;
+        flex: none;
+        border-top: 7px solid transparent;
+        border-bottom: 7px solid transparent;
+        border-left: 10px solid #6d431c;
+      }
+      .flow-result {
+        display: flex;
+        align-items: center;
+        gap: 0.45rem;
+        min-height: 2.6rem;
+        margin-top: 0.45rem;
+      }
+      .flow-spin {
+        width: 2.2rem;
+        height: 2.2rem;
+        flex: none;
+        display: grid;
+        place-items: center;
+      }
+      .flow-spin[hidden] {
+        display: none;
+      }
+      .flow-spin-icon {
+        width: 1.15rem;
+        height: 1.15rem;
+        border: 2px solid #d9e3f5;
+        border-top-color: #243e75;
+        border-radius: 50%;
+        animation: flow-spin 0.7s linear infinite;
+      }
+      @keyframes flow-spin {
+        to { transform: rotate(360deg); }
+      }
+      .flow-result:not(:has(.flow-time.is-pending)):not(:has(.flow-time:not(:empty))):not(:has(.flow-spin:not([hidden]))) {
+        display: none;
+      }
+      .flow-head {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 0.35rem 0.5rem;
+        min-width: 0;
+      }
+      .flow-kicker {
+        margin: 0;
+        color: #8a5a2b;
+        font-size: 0.75rem;
+        font-weight: 750;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+      }
+      .flow-stop h2 {
+        margin: 0.12rem 0 0;
+        color: #3b2914;
+        font-size: clamp(0.95rem, 1.2vw, 1.15rem);
+        overflow-wrap: anywhere;
+      }
+      .flow-stop.is-entry input[type="time"] {
+        border: 0;
+        border-bottom: 2px solid #c4a46a;
+        border-radius: 0;
+        background: transparent;
+        color: #1d4ed8;
+        font-size: clamp(1rem, 1.6vw, 1.55rem);
+        font-weight: 750;
+        min-width: 0;
+        padding: 0.05rem 0 0.1rem;
+      }
+      .needs-input {
+        background: #fff4d6;
+        box-shadow: 0 0 0 2px #e6a317;
+        border-radius: 0.4rem;
+      }
+      .flow-stop.is-entry input.needs-input[type="time"] {
+        border-bottom-color: #c47b12;
+        background: #fff4d6;
+        box-shadow: 0 0 0 2px #e6a317;
+        border-radius: 0.35rem;
+      }
+      .flow-stop input[type="number"] {
+        max-width: 6rem;
+      }
+      .flow-time {
+        margin: 0;
+        min-width: 0;
+        color: #1d4ed8;
+        font-family: "Caveat", "Bradley Hand", "Segoe Print", cursive;
+        font-size: clamp(1.35rem, 2vw, 2.15rem);
+        font-weight: 700;
+        line-height: 0.95;
+        overflow-wrap: anywhere;
+      }
+      .flow-time:empty {
+        display: none;
+      }
+      .flow-time.is-pending {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex: 1 1 auto;
+        box-sizing: border-box;
+        width: 100%;
+        min-height: 2.6rem;
+        border: 2px dotted #8aa0c4;
+        border-radius: 0.55rem;
+        background: rgba(255, 255, 255, 0.55);
+        color: #243e75;
+        font-family: inherit;
+        font-size: 0.75rem;
+        font-weight: 700;
+        line-height: 1.2;
+        letter-spacing: 0;
+      }
+      .flow-detail:empty {
+        display: none;
+      }
+      .flow-detail {
+        margin: 0.25rem 0 0;
+        color: #5c4630;
+        font-size: 0.75rem;
+        line-height: 1.25;
+      }
+      .flow-stop label {
+        margin-top: 0.3rem;
+        min-width: 0;
+      }
+      .flow-stop input,
+      .flow-stop select {
+        min-width: 0;
+        max-width: 100%;
+      }
+      .flow-extra {
+        flex: none;
+        margin-top: 0;
+        padding-top: 0.35rem;
+        border-top: 1px dashed #c4a46a;
+      }
+      .flow-extra summary {
+        cursor: pointer;
+        font-weight: 700;
+        color: #3b2914;
+      }
+      .flow-extra-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+        gap: 0.75rem 1rem;
+        margin-top: 0.75rem;
       }
       .trip-form input,
       .trip-form select {
@@ -488,7 +772,8 @@
       .posting-time.is-total {
         flex-wrap: wrap;
       }
-      .posting-time.is-total .posting-ink {
+      .posting-time.is-total .posting-ink,
+      .posting-time.is-total .posting-ink-field {
         font-size: 1.55rem;
       }
       .posting-ampm {
@@ -525,6 +810,25 @@
         display: flex;
         gap: 0.6rem;
         margin-top: 1rem;
+        align-items: center;
+      }
+      .posting-saved {
+        color: #2f4a36;
+        font-weight: 700;
+      }
+      html.is-hallway-sheet,
+      html.is-hallway-sheet body {
+        height: auto;
+        overflow: auto;
+      }
+      html.is-hallway-sheet .shell {
+        height: auto;
+        max-height: none;
+        overflow: visible;
+      }
+      html.is-hallway-sheet .trip-top,
+      html.is-hallway-sheet .trip-form {
+        display: none;
       }
       @media (max-width: 720px) {
         .posting-columns {
@@ -720,7 +1024,6 @@
       }
       @media print {
         .trip-top,
-        .trip-lead,
         .trip-form,
         .trip-actions,
         .trip-ticket,
@@ -775,7 +1078,10 @@
       }
     </style>
   </head>
-  <body class="is-clipboard">
+  <body>
+    <script>
+      if (location.search.includes('hallway-sheet')) document.documentElement.classList.add('is-hallway-sheet');
+    </script>
     <main class="shell">
       <header class="trip-top">
         <div>
@@ -784,131 +1090,266 @@
         </div>
         <a class="trip-back" href="/">Back</a>
       </header>
-      <div class="clipboard">
-        <div class="clipboard-clip" aria-hidden="true"></div>
-        <div class="clipboard-paper">
-      <p class="trip-lead">
-        Clock in Time, Leave Bus Garage, Arrive at Trip, and Clock out are calculated.
-        Depart School and Leave Destination are the times you enter.
-        Whole takes the students from the school to the destination and back to that school.
-        To Only drops them off, then five minutes after Arrive at Trip the bus goes straight back to the yard.
-        Return Only pre-trips, goes straight to the destination, brings the students to the school, and then returns to the yard.
-      </p>
-      <form id="trip-form" class="trip-form">
-        <label>
-          Trip date
-          <input id="trip-date" name="date" type="date" required />
-        </label>
-        <label>
-          School
-          <select id="trip-school" name="schoolCode" required>
-            <option value="">Choose a school</option>
-          </select>
-        </label>
-        <label id="trip-school-location-label" class="trip-wide" hidden>
-          School location
-          <input id="trip-school-location" name="schoolLocation" type="text" maxlength="300" autocomplete="off" placeholder="Street address or place name" />
-        </label>
-        <p id="trip-school-address" class="trip-hint trip-wide" hidden></p>
-        <label>
-          Pick up location
-          <input id="trip-pickup" name="pickup" type="text" maxlength="80" autocomplete="off" placeholder="SQHS" />
-        </label>
-        <fieldset class="trip-choice trip-wide">
-          <legend>Trip</legend>
-          <label class="trip-check"><input type="radio" name="leg" value="whole" required /> Whole</label>
-          <label class="trip-check"><input type="radio" name="leg" value="to_only" /> To Only</label>
-          <label class="trip-check"><input type="radio" name="leg" value="return_only" /> Return Only</label>
-        </fieldset>
-        <p id="trip-leg-hint" class="trip-hint trip-wide">Mark Whole, To Only, or Return Only.</p>
-        <label class="trip-wide">
-          Destination
-          <input id="trip-site" name="site" type="text" required maxlength="300" autocomplete="off" placeholder="Place name or street address" />
-        </label>
-        <label>
-          Activity
-          <input id="trip-activity" name="activity" type="text" maxlength="80" autocomplete="off" placeholder="Boys Wrestling" />
-        </label>
-        <label>
-          Passengers
-          <span class="trip-pair">
-            <input id="trip-passengers" name="passengers" type="text" maxlength="8" inputmode="numeric" aria-label="Passenger count" />
-            <span aria-hidden="true">/</span>
-            <input id="trip-passenger-capacity" name="passengerCapacity" type="text" maxlength="8" inputmode="numeric" aria-label="Passenger capacity" />
-          </span>
-        </label>
-        <label id="trip-depart-label">
-          Depart School
-          <input id="trip-school-departure" name="schoolDeparture" type="time" required />
-        </label>
-        <label id="trip-leave-label">
-          Leave Destination
-          <input id="trip-site-departure" name="siteDeparture" type="time" required />
-        </label>
-        <label>
-          Pre-trip (minutes)
-          <input id="trip-lead" name="clockInLeadMinutes" type="number" min="0" max="180" step="1" value="10" required />
-        </label>
-        <label id="trip-unload-label">
-          School unload (minutes)
-          <input id="trip-unload" name="unloadMinutes" type="number" min="0" max="180" step="1" value="10" required />
-        </label>
-        <label>
-          Post-trip (minutes)
-          <input id="trip-post" name="postTripMinutes" type="number" min="0" max="180" step="1" value="10" required />
-        </label>
-        <fieldset class="trip-choice trip-wide">
-          <legend>Round to the nearest 5 minutes</legend>
-          <label class="trip-check"><input id="trip-round-in" type="checkbox" checked /> Clock in Time</label>
-          <label class="trip-check"><input id="trip-round-out" type="checkbox" checked /> Clock out</label>
-        </fieldset>
-        <p class="trip-hint trip-wide">Clock in Time and Clock out move to the closest time that divides by 5. Leave Bus Garage and the other times stay exact. Estimated Total Time is Clock out minus Clock in Time, rounded to the nearest quarter hour (.0, .25, .5, or .75) and printed under Clock out.</p>
-        <fieldset class="trip-choice trip-wide">
-          <legend>Number of buses</legend>
-          <label class="trip-check"><input id="trip-bus-big" type="checkbox" /> Big Bus</label>
-          <label class="trip-check"><input id="trip-bus-small" type="checkbox" /> Small bus</label>
-          <label class="trip-check"><input id="trip-bus-wc" type="checkbox" /> W/C Bus</label>
-        </fieldset>
-        <fieldset class="trip-choice trip-wide">
-          <legend>Storage</legend>
-          <label class="trip-check"><input type="radio" name="storage" value="yes" /> Yes</label>
-          <label class="trip-check"><input type="radio" name="storage" value="no" /> No</label>
-        </fieldset>
-        <label>
-          Trip #
-          <input id="trip-number" name="tripNumber" type="text" maxlength="20" autocomplete="off" placeholder="70208" />
-        </label>
-        <label class="trip-wide">
-          Comments
-          <textarea id="trip-comments" name="comments" maxlength="400" placeholder="will do take it route allows"></textarea>
-        </label>
-        <div class="trip-actions trip-wide">
-          <button type="submit" id="trip-calculate">
-            <svg class="calc-icon" viewBox="0 0 24 24" aria-hidden="true">
-              <rect x="4" y="2.5" width="16" height="19" rx="2" fill="none" stroke="currentColor" stroke-width="2"></rect>
-              <rect x="7" y="5.5" width="10" height="3.2" rx="0.6" fill="currentColor"></rect>
-              <circle cx="8.2" cy="12.2" r="1" fill="currentColor"></circle>
-              <circle cx="12" cy="12.2" r="1" fill="currentColor"></circle>
-              <circle cx="15.8" cy="12.2" r="1" fill="currentColor"></circle>
-              <circle cx="8.2" cy="16" r="1" fill="currentColor"></circle>
-              <circle cx="12" cy="16" r="1" fill="currentColor"></circle>
-              <circle cx="15.8" cy="16" r="1" fill="currentColor"></circle>
-            </svg>
-            Calculate ticket
-          </button>
+      <form id="trip-form" class="trip-form flow-form">
+        <div class="flow-facts">
+          <div id="trip-date-slot" hidden></div>
+          <div class="trip-choice-bar">
+            <fieldset class="trip-choice">
+              <legend>Trip</legend>
+              <label class="trip-check"><input type="radio" name="leg" value="whole" checked /> Whole</label>
+              <label class="trip-check"><input type="radio" name="leg" value="to_only" /> To Only</label>
+              <label class="trip-check"><input type="radio" name="leg" value="return_only" /> Return Only</label>
+            </fieldset>
+            <span class="flow-spin" id="trip-posting-spin" hidden aria-label="Preparing the hallway trip sheet"><span class="flow-spin-icon" aria-hidden="true"></span></span>
+            <button type="button" id="trip-posting-open" class="trip-quiet" hidden>Create Paper Hallway Trip Sheet</button>
+          </div>
+          <p id="trip-leg-hint" class="trip-hint">Whole leaves the school full, spends the time at the destination, and brings the students back to that school.</p>
         </div>
+        <div class="flow is-round">
+          <div class="flow-board">
+          <div class="flow-series">
+          <p class="flow-series-title">Take</p>
+          <div class="flow-row flow-row-out">
+          <article class="flow-stop is-calculated" data-stop="pretrip">
+            <div class="flow-head">
+              <div>
+                <p class="flow-kicker">Bus yard</p>
+                <h2>Begin pre-trip</h2>
+              </div>
+            </div>
+            <label>
+              Pre-trip (minutes)
+              <input id="trip-lead" name="clockInLeadMinutes" type="number" min="0" max="180" step="1" value="10" />
+            </label>
+            <label class="trip-check"><input id="trip-round-in" type="checkbox" checked /> Round clock in to the nearest 5 minutes</label>
+            <p class="flow-time" data-time="pretrip"></p>
+            <p class="flow-detail" data-detail="pretrip">Clock in appears once the yard departure is known.</p>
+          </article>
+          <div class="flow-link" data-link="pretrip">
+            <span class="flow-link-shaft"></span>
+            <span class="flow-link-head"></span>
+          </div>
+          <article class="flow-stop is-calculated" data-stop="yardDepart">
+            <div class="flow-head">
+              <div>
+                <p class="flow-kicker">Bus yard</p>
+                <h2>Depart bus yard</h2>
+              </div>
+            </div>
+            <p class="flow-time" data-time="yardDepart"></p>
+            <p class="flow-detail" data-detail="yardDepart">The yard departure appears once the next stop has a time.</p>
+          </article>
+          <div class="flow-link" data-link="yardDepart">
+            <span class="flow-link-shaft"></span>
+            <span class="flow-link-head"></span>
+          </div>
+          <article class="flow-stop is-calculated" data-stop="schoolArrive" data-legs="whole to_only">
+            <div class="flow-head">
+              <div>
+                <p class="flow-kicker">School</p>
+                <h2>Load Bus &amp; Safety Talk</h2>
+              </div>
+            </div>
+            <div id="school-slot-out">
+              <div id="trip-school-label">
+                <label>
+                  School
+                  <select id="trip-school" name="schoolCode">
+                    <option value="">Choose a school</option>
+                  </select>
+                </label>
+                <label id="trip-school-location-label" hidden>
+                  School location
+                  <input id="trip-school-location" name="schoolLocation" type="text" maxlength="300" autocomplete="off" placeholder="Street address or place name" />
+                </label>
+                <p id="trip-school-address" class="trip-hint" hidden></p>
+              </div>
+            </div>
+            <label>
+              Minutes
+              <input id="trip-load" name="loadMinutes" type="number" min="0" max="180" step="1" value="5" />
+            </label>
+            <p class="flow-time" data-time="schoolArrive"></p>
+            <p class="flow-detail" data-detail="schoolArrive">Choose the school.</p>
+          </article>
+          <div class="flow-link" data-link="schoolArrive">
+            <span class="flow-link-shaft"></span>
+            <span class="flow-link-head"></span>
+          </div>
+          <article class="flow-stop is-entry" data-stop="schoolDepartFull" data-legs="whole to_only">
+            <div class="flow-head">
+              <div>
+                <p class="flow-kicker">School</p>
+                <h2>Depart School Loaded</h2>
+              </div>
+            </div>
+            <label id="trip-date-label">
+              Trip date
+              <input id="trip-date" name="date" type="date" required />
+            </label>
+            <label id="trip-depart-label">
+              Depart School Loaded
+              <input id="trip-school-departure" name="schoolDeparture" type="time" />
+            </label>
+            <p class="flow-time" data-time="schoolDepartFull"></p>
+            <p class="flow-detail" data-detail="schoolDepartFull">Enter the time the bus leaves the school loaded.</p>
+          </article>
+          <div class="flow-link" data-link="schoolDepartFull">
+            <span class="flow-link-shaft"></span>
+            <span class="flow-link-head"></span>
+          </div>
+          <article class="flow-stop is-calculated" data-stop="destinationArrive">
+            <div class="flow-head">
+              <div>
+                <p class="flow-kicker">Destination</p>
+                <h2>Arrive destination</h2>
+              </div>
+            </div>
+            <label>
+              Destination
+              <input id="trip-site" name="site" type="text" maxlength="300" autocomplete="off" placeholder="Place name or street address" />
+            </label>
+            <p class="flow-time" data-time="destinationArrive"></p>
+            <p class="flow-detail" data-detail="destinationArrive">Enter the destination. The drive fills in once the school is chosen too.</p>
+          </article>
+          </div>
+          </div>
+          <div class="flow-series">
+          <p class="flow-series-title">return</p>
+          <div class="flow-row flow-row-back">
+          <article class="flow-stop is-entry" data-stop="destinationDepart">
+            <div class="flow-head">
+              <div>
+                <p class="flow-kicker">Destination</p>
+                <h2>Depart destination</h2>
+              </div>
+            </div>
+            <div class="flow-entry" id="destination-depart-entry">
+              <label id="trip-leave-date-label">
+                Leave date
+                <input id="trip-site-date" name="siteDepartureDate" type="date" />
+              </label>
+              <label id="trip-leave-label">
+                Leave destination
+                <input id="trip-site-departure" name="siteDeparture" type="time" />
+              </label>
+            </div>
+            <p class="flow-time" data-time="destinationDepart"></p>
+            <p class="flow-detail" data-detail="destinationDepart">Enter the time the bus leaves the destination.</p>
+          </article>
+          <div class="flow-link" data-link="destinationDepart">
+            <span class="flow-link-shaft"></span>
+            <span class="flow-link-head"></span>
+          </div>
+          <article class="flow-stop is-calculated" data-stop="schoolReturn" data-legs="whole return_only">
+            <div class="flow-head">
+              <div>
+                <p class="flow-kicker">School</p>
+                <h2>Arrive school</h2>
+              </div>
+            </div>
+            <div id="school-slot-return"></div>
+            <p class="flow-time" data-time="schoolReturn"></p>
+            <p class="flow-detail" data-detail="schoolReturn">The ride back to the school appears once the destination departure is known.</p>
+          </article>
+          <div class="flow-link" data-link="schoolReturn">
+            <span class="flow-link-shaft"></span>
+            <span class="flow-link-head"></span>
+          </div>
+          <article class="flow-stop is-calculated" data-stop="schoolDepartEmpty" data-legs="whole return_only">
+            <div class="flow-head">
+              <div>
+                <p class="flow-kicker">School</p>
+                <h2>Depart school empty</h2>
+              </div>
+            </div>
+            <label id="trip-unload-label">
+              School unload (minutes)
+              <input id="trip-unload" name="unloadMinutes" type="number" min="0" max="180" step="1" value="10" />
+            </label>
+            <p class="flow-time" data-time="schoolDepartEmpty"></p>
+            <p class="flow-detail" data-detail="schoolDepartEmpty">Unload, then head for the yard.</p>
+          </article>
+          <div class="flow-link" data-link="schoolDepartEmpty">
+            <span class="flow-link-shaft"></span>
+            <span class="flow-link-head"></span>
+          </div>
+          <article class="flow-stop is-calculated" data-stop="yardArrive">
+            <div class="flow-head">
+              <div>
+                <p class="flow-kicker">Bus yard</p>
+                <h2>Arrive bus yard</h2>
+              </div>
+            </div>
+            <p class="flow-detail" style="margin-top:0.35rem">Begin post-trip</p>
+            <label>
+              Post-trip (minutes)
+              <input id="trip-post" name="postTripMinutes" type="number" min="0" max="180" step="1" value="10" />
+            </label>
+            <p class="flow-time" data-time="yardArrive"></p>
+            <p class="flow-detail" data-detail="yardArrive">The yard arrival appears once the last drive is known. Post-trip starts then.</p>
+          </article>
+          <div class="flow-link" data-link="yardArrive">
+            <span class="flow-link-shaft"></span>
+            <span class="flow-link-head"></span>
+          </div>
+          <article class="flow-stop is-calculated" data-stop="clockOut">
+            <div class="flow-head">
+              <div>
+                <p class="flow-kicker">Bus yard</p>
+                <h2>Clock out</h2>
+              </div>
+            </div>
+            <label class="trip-check"><input id="trip-round-out" type="checkbox" checked /> Round clock out to the nearest 5 minutes</label>
+            <p class="flow-time" data-time="clockOut"></p>
+            <p class="flow-detail" data-detail="clockOut">Clock out is the yard arrival plus post-trip.</p>
+          </article>
+          </div>
+          </div>
+          </div>
+        </div>
+        <details class="flow-extra">
+          <summary>Activity, buses, and comments for the hallway posting</summary>
+          <div class="flow-extra-grid">
+            <label>
+              Pick up location
+              <input id="trip-pickup" name="pickup" type="text" maxlength="80" autocomplete="off" placeholder="SQHS" />
+            </label>
+            <label>
+              Activity
+              <input id="trip-activity" name="activity" type="text" maxlength="80" autocomplete="off" placeholder="Boys Wrestling" />
+            </label>
+            <label>
+              Passengers
+              <span class="trip-pair">
+                <input id="trip-passengers" name="passengers" type="text" maxlength="8" inputmode="numeric" aria-label="Passenger count" />
+                <span aria-hidden="true">/</span>
+                <input id="trip-passenger-capacity" name="passengerCapacity" type="text" maxlength="8" inputmode="numeric" aria-label="Passenger capacity" />
+              </span>
+            </label>
+            <fieldset class="trip-choice">
+              <legend>Number of buses</legend>
+              <label class="trip-check"><input id="trip-bus-big" type="checkbox" /> Big Bus</label>
+              <label class="trip-check"><input id="trip-bus-small" type="checkbox" /> Small bus</label>
+              <label class="trip-check"><input id="trip-bus-wc" type="checkbox" /> W/C Bus</label>
+            </fieldset>
+            <fieldset class="trip-choice">
+              <legend>Storage</legend>
+              <label class="trip-check"><input type="radio" name="storage" value="yes" /> Yes</label>
+              <label class="trip-check"><input type="radio" name="storage" value="no" /> No</label>
+            </fieldset>
+            <label>
+              Trip #
+              <input id="trip-number" name="tripNumber" type="text" maxlength="20" autocomplete="off" placeholder="70208" />
+            </label>
+            <label>
+              Comments
+              <textarea id="trip-comments" name="comments" maxlength="400" placeholder="will do take it route allows"></textarea>
+            </label>
+          </div>
+        </details>
       </form>
       <p id="trip-status" class="status" role="status" hidden></p>
-        </div>
-      </div>
-      <dialog id="trip-calc-modal" class="trip-modal" aria-labelledby="trip-calc-title">
-        <div class="clipboard-clip" aria-hidden="true"></div>
-        <div class="trip-modal-bar">
-          <h2 id="trip-calc-title">Check the math</h2>
-          <button type="button" id="trip-calc-close" class="trip-quiet">The math looks good!</button>
-        </div>
-        <div id="trip-calc-body"></div>
-      </dialog>
       <section id="trip-ticket" class="trip-ticket" hidden></section>
       <section id="trip-posting-sheet" class="clipboard clipboard-hall" hidden></section>
     </main>

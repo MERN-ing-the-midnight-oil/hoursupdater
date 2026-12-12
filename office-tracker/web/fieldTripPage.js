@@ -1,18 +1,13 @@
 import { SHEET_DAYS, formatSheetDate, sheetWeekday, splitClock } from '../../public/board/sheetFormat.js';
-import { estimatedTotalLabel, pacificDateKey, pacificHourMinute } from '../src/fieldTripTicket.js';
+import { estimatedTotalLabel, flowSnapshot, pacificDateKey, pacificHourMinute, readFlowInput } from '../src/fieldTripTicket.js';
 
 const form = document.querySelector('#trip-form');
 const statusNode = document.querySelector('#trip-status');
-const ticketNode = document.querySelector('#trip-ticket');
-const calcModal = document.querySelector('#trip-calc-modal');
-const calcBody = document.querySelector('#trip-calc-body');
 const schoolNode = document.querySelector('#trip-school');
 const schoolLocationLabel = document.querySelector('#trip-school-location-label');
 const schoolLocationNode = document.querySelector('#trip-school-location');
 const schoolAddressNode = document.querySelector('#trip-school-address');
-const calculateNode = document.querySelector('#trip-calculate');
 const postingNode = document.querySelector('#trip-posting-sheet');
-const leadNode = document.querySelector('.trip-lead');
 
 const schools = new Map();
 const TIME_ROWS = [
@@ -24,10 +19,17 @@ const TIME_ROWS = [
   ['clock_out', 'Clock out'],
 ];
 const DRAFT_KEY = 'field-trip-hallway-posting.v1';
+const SHEET_DOC_KEY = 'field-trip-hallway-sheet.v1';
+const hallwaySheetWindow = new URLSearchParams(location.search).has('hallway-sheet');
 
 let latestTicket = null;
 let sheetState = null;
-let revealPostingOnClose = false;
+const spinStarted = new Map();
+let lastDrives = {};
+let lastDriveKey = '';
+let previewTimer = 0;
+let previewAbort = null;
+let previewSerial = 0;
 
 function fieldValue(id) {
   return document.querySelector(id)?.value?.trim() || '';
@@ -71,11 +73,9 @@ function postingTimes(tripDate) {
   };
 }
 
-function timeIsLocked(key, leg) {
-  if (key === 'clock_in' || key === 'leave_garage' || key === 'arrive_trip' || key === 'clock_out') return true;
-  if (key === 'leave_destination' && leg === 'to_only') return true;
-  if (key === 'depart_school' && leg === 'return_only') return true;
-  return false;
+function clockParts(clock) {
+  const split = splitClock(clock?.time || '');
+  return { text: split.display, meridiem: split.meridiem, extra: clock?.extra || '' };
 }
 
 function el(tag, className, text) {
@@ -87,7 +87,9 @@ function el(tag, className, text) {
 
 function saveDraft() {
   if (!sheetState) return;
-  sessionStorage.setItem(DRAFT_KEY, JSON.stringify(sheetState));
+  const json = JSON.stringify(sheetState);
+  sessionStorage.setItem(DRAFT_KEY, json);
+  if (hallwaySheetWindow) localStorage.setItem(SHEET_DOC_KEY, json);
 }
 
 function parseWrittenDate(text) {
@@ -101,11 +103,6 @@ function parseWrittenDate(text) {
   const check = new Date(Date.UTC(year, month - 1, day));
   if (check.getUTCFullYear() !== year || check.getUTCMonth() !== month - 1 || check.getUTCDate() !== day) return '';
   return iso;
-}
-
-function clockParts(clock, locked = false) {
-  const split = splitClock(clock?.time || '');
-  return { text: split.display, meridiem: split.meridiem, extra: clock?.extra || '', locked };
 }
 
 function ticketSpan() {
@@ -130,7 +127,7 @@ function stateFromForm() {
     activity: fieldValue('#trip-activity'),
     passengers: fieldValue('#trip-passengers'),
     capacity: fieldValue('#trip-passenger-capacity'),
-    times: Object.fromEntries(TIME_ROWS.map(([key]) => [key, clockParts(times[key], timeIsLocked(key, checkedValue('leg')))])),
+    times: Object.fromEntries(TIME_ROWS.map(([key]) => [key, clockParts(times[key])])),
     clockInAt: span.clockInAt,
     clockOutAt: span.clockOutAt,
     estimatedTotal: estimatedTotalLabel(span.clockInAt, span.clockOutAt),
@@ -183,14 +180,12 @@ function mark(label, on, onClick) {
 function showEntry() {
   postingNode.hidden = true;
   form.hidden = false;
-  leadNode.hidden = false;
   form.scrollIntoView({ block: 'start' });
   document.querySelector('#trip-date')?.focus();
 }
 
 function revealPosting() {
   form.hidden = true;
-  leadNode.hidden = true;
   postingNode.hidden = false;
   postingNode.querySelector('.posting-sheet')?.scrollIntoView({ block: 'start' });
 }
@@ -294,54 +289,45 @@ function renderPosting(state, { scroll = true, visible = true } = {}) {
   const timesCol = el('div');
   timesCol.append(el('h2', '', 'Trip Times'));
   for (const [key, label] of TIME_ROWS) {
-    if (!state.times[key]) state.times[key] = { text: '', meridiem: '', extra: '', locked: timeIsLocked(key, state.leg) };
+    if (!state.times[key]) state.times[key] = { text: '', meridiem: '', extra: '' };
     const clock = state.times[key];
     const row = el('div', 'posting-time');
     const value = el('span', 'posting-time-value');
-    if (clock.locked) {
-      if (clock.extra) value.append(el('span', 'posting-ink', clock.extra));
-      value.append(clock.text ? el('span', 'posting-ink', clock.text) : el('span', 'posting-blank short'));
-      const ampm = el('span', 'posting-ampm');
-      for (const mer of ['AM', 'PM']) {
-        ampm.append(el('span', `posting-mer${clock.meridiem === mer ? ' is-on' : ''}`, mer));
-      }
-      value.append(ampm);
-    } else {
-      value.append(inkInput(clock.extra, `${label} date`, 'posting-ink-field is-extra', (text) => {
-        clock.extra = text;
+    value.append(inkInput(clock.extra, `${label} date`, 'posting-ink-field is-extra', (text) => {
+      clock.extra = text;
+      saveDraft();
+    }));
+    value.append(inkInput(clock.text, label, 'posting-ink-field is-short', (text) => {
+      clock.text = text;
+      saveDraft();
+    }));
+    const ampm = el('span', 'posting-ampm');
+    const paintMeridiem = () => {
+      ampm.querySelectorAll('[data-meridiem]').forEach((button) => {
+        const on = button.dataset.meridiem === clock.meridiem;
+        button.classList.toggle('is-on', on);
+        button.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+    };
+    for (const mer of ['AM', 'PM']) {
+      const button = hitButton(`posting-mer${clock.meridiem === mer ? ' is-on' : ''}`, mer, clock.meridiem === mer, () => {
+        clock.meridiem = clock.meridiem === mer ? '' : mer;
+        paintMeridiem();
         saveDraft();
-      }));
-      value.append(inkInput(clock.text, label, 'posting-ink-field is-short', (text) => {
-        clock.text = text;
-        saveDraft();
-      }));
-      const ampm = el('span', 'posting-ampm');
-      const paintMeridiem = () => {
-        ampm.querySelectorAll('[data-meridiem]').forEach((button) => {
-          const on = button.dataset.meridiem === clock.meridiem;
-          button.classList.toggle('is-on', on);
-          button.setAttribute('aria-pressed', on ? 'true' : 'false');
-        });
-      };
-      for (const mer of ['AM', 'PM']) {
-        const button = hitButton(`posting-mer${clock.meridiem === mer ? ' is-on' : ''}`, mer, clock.meridiem === mer, () => {
-          clock.meridiem = clock.meridiem === mer ? '' : mer;
-          paintMeridiem();
-          saveDraft();
-        });
-        button.dataset.meridiem = mer;
-        ampm.append(button);
-      }
-      value.append(ampm);
+      });
+      button.dataset.meridiem = mer;
+      ampm.append(button);
     }
+    value.append(ampm);
     row.append(el('span', 'lbl', `${label}:`), value);
     timesCol.append(row);
   }
   const total = el('div', 'posting-time is-total');
   const totalValue = el('span', 'posting-time-value');
-  totalValue.append(state.estimatedTotal
-    ? el('span', 'posting-ink', state.estimatedTotal)
-    : el('span', 'posting-blank'));
+  totalValue.append(inkInput(state.estimatedTotal, 'Estimated Total Time', 'posting-ink-field', (text) => {
+    state.estimatedTotal = text;
+    saveDraft();
+  }));
   total.append(el('span', 'lbl', 'Estimated Total Time:'), totalValue);
   timesCol.append(total);
 
@@ -405,21 +391,42 @@ function renderPosting(state, { scroll = true, visible = true } = {}) {
   sheet.append(columns);
 
   const tools = el('div', 'posting-tools');
-  const backButton = el('button', 'trip-quiet', 'Back to the form');
-  backButton.type = 'button';
-  backButton.addEventListener('click', showEntry);
   const printButton = el('button', 'trip-quiet', 'Print');
   printButton.type = 'button';
   printButton.addEventListener('click', () => {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     window.print();
   });
-  tools.append(backButton, printButton);
+  if (hallwaySheetWindow) {
+    const saveButton = el('button', 'trip-quiet', 'Save');
+    saveButton.type = 'button';
+    const savedNote = el('span', 'posting-saved', '');
+    saveButton.addEventListener('click', () => {
+      saveDraft();
+      savedNote.textContent = 'Saved.';
+    });
+    tools.append(saveButton, printButton, savedNote);
+  } else {
+    const backButton = el('button', 'trip-quiet', 'Back to the form');
+    backButton.type = 'button';
+    backButton.addEventListener('click', showEntry);
+    tools.append(backButton, printButton);
+  }
   sheet.append(tools);
 
   postingNode.replaceChildren(sheet);
   postingNode.hidden = !visible;
   if (scroll && visible) sheet.scrollIntoView({ block: 'start' });
+}
+
+let syncedTripDate = '';
+
+function syncLeaveDate() {
+  const tripDate = fieldValue('#trip-date');
+  const leave = document.querySelector('#trip-site-date');
+  if (!leave || !tripDate) return;
+  if (!leave.value || leave.value === syncedTripDate) leave.value = tripDate;
+  syncedTripDate = tripDate;
 }
 
 function todayKey() {
@@ -442,33 +449,41 @@ function selectedSchool() {
 }
 
 function showLeg() {
-  const leg = checkedValue('leg');
-  const departLabel = document.querySelector('#trip-depart-label');
-  const leaveLabel = document.querySelector('#trip-leave-label');
-  const unloadLabel = document.querySelector('#trip-unload-label');
-  const depart = document.querySelector('#trip-school-departure');
-  const leave = document.querySelector('#trip-site-departure');
-  const unload = document.querySelector('#trip-unload');
-  const hint = document.querySelector('#trip-leg-hint');
-  const returnOnly = leg === 'return_only';
+  const leg = checkedValue('leg') || 'whole';
+  document.querySelectorAll('[data-legs]').forEach((node) => {
+    node.hidden = !node.dataset.legs.split(/\s+/).includes(leg);
+  });
   const toOnly = leg === 'to_only';
-  departLabel.hidden = returnOnly;
-  depart.required = !returnOnly;
-  depart.disabled = returnOnly;
-  leaveLabel.hidden = toOnly;
-  leave.required = !toOnly;
-  leave.disabled = toOnly;
-  unloadLabel.hidden = toOnly;
-  unload.required = !toOnly;
-  unload.disabled = toOnly;
-  if (toOnly) {
-    hint.textContent = 'To Only ignores Leave Destination. Five minutes after Arrive at Trip, the bus goes straight back to the yard and post-trips. Another ticket brings the students home.';
-  } else if (returnOnly) {
-    hint.textContent = 'Return Only does not pick the students up at the school. The bus pre-trips, goes straight to the destination, leaves at Leave Destination, drops them at the school, and returns to the yard.';
-  } else if (leg === 'whole') {
-    hint.textContent = 'Whole leaves the school at Depart School and leaves the destination at Leave Destination, then brings the students back to the school before the yard.';
+  const returnOnly = leg === 'return_only';
+  document.querySelector('#trip-school-departure').disabled = returnOnly;
+  document.querySelector('#trip-site-departure').disabled = toOnly;
+  document.querySelector('#trip-site-date').disabled = toOnly;
+  document.querySelector('#trip-unload').disabled = toOnly;
+  document.querySelector('#destination-depart-entry').hidden = toOnly;
+  const departBox = document.querySelector('[data-stop="destinationDepart"]');
+  departBox.classList.toggle('is-calculated', toOnly);
+  departBox.classList.toggle('is-entry', !toOnly);
+  const slot = returnOnly ? '#school-slot-return' : '#school-slot-out';
+  document.querySelector(slot).append(document.querySelector('#trip-school-label'));
+  const dateLabel = document.querySelector('#trip-date-label');
+  const dateSlot = document.querySelector('#trip-date-slot');
+  if (returnOnly) {
+    dateSlot.hidden = false;
+    dateSlot.append(dateLabel);
   } else {
-    hint.textContent = 'Mark Whole, To Only, or Return Only.';
+    document.querySelector('#trip-depart-label').before(dateLabel);
+    dateSlot.hidden = true;
+  }
+  document.querySelector('.flow').classList.toggle('is-round', leg === 'whole');
+  syncLinks();
+  markNeededInputs();
+  const hint = document.querySelector('#trip-leg-hint');
+  if (toOnly) {
+    hint.textContent = 'To Only drops the students off, waits five minutes, and goes straight back to the yard. Another ticket brings them home.';
+  } else if (returnOnly) {
+    hint.textContent = 'Return Only pre-trips, goes straight to the destination, brings the students to the school, and then returns to the yard.';
+  } else {
+    hint.textContent = 'Whole leaves the school full, spends the time at the destination, and brings the students back to that school.';
   }
 }
 
@@ -479,105 +494,272 @@ function showSchool() {
   const school = selectedSchool();
   schoolAddressNode.hidden = !school;
   schoolAddressNode.textContent = school ? school.address : '';
+  markNeededInputs();
 }
 
-function appendCell(row, tag, className, text) {
-  const cell = document.createElement(tag);
-  if (className) cell.className = className;
-  cell.textContent = text;
-  row.append(cell);
-  return cell;
-}
-
-function renderTicket(ticket) {
-  const schoolLabel = ticket.school.code ? `${ticket.school.name} (${ticket.school.code})` : ticket.school.name;
-  const body = document.createElement('div');
-  body.className = 'trip-modal-body';
-  const where = document.createElement('p');
-  where.className = 'trip-modal-where';
-  where.textContent = `${ticket.legLabel || 'Whole'} · ${ticket.dateLabel} · ${schoolLabel} to ${ticket.site}`;
-  body.append(where);
-
-  for (const warning of ticket.warnings || []) {
-    const note = document.createElement('p');
-    note.className = 'trip-warning';
-    note.textContent = warning;
-    body.append(note);
-  }
-
-  const list = document.createElement('ol');
-  list.className = 'trip-steps';
-  (ticket.steps || []).forEach((item, index) => {
-    const li = document.createElement('li');
-    const number = document.createElement('span');
-    number.className = 'trip-step-num';
-    number.textContent = String(index + 1);
-    const copy = document.createElement('div');
-    const title = document.createElement('h3');
-    title.append(document.createTextNode(`${item.title}: `));
-    const time = document.createElement('span');
-    time.textContent = item.time || '—';
-    title.append(time);
-    const text = document.createElement('p');
-    text.textContent = item.text;
-    copy.append(title, text);
-    li.append(number, copy);
-    list.append(li);
-  });
-  body.append(list);
-
-  const table = document.createElement('table');
-  table.className = 'trip-modal-times';
-  const caption = document.createElement('caption');
-  caption.className = 'visually-hidden';
-  caption.textContent = 'Finished ticket times';
-  const tableBody = document.createElement('tbody');
-  table.append(caption, tableBody);
-  for (const row of ticket.rows) {
-    const tr = document.createElement('tr');
-    const label = appendCell(tr, 'th', '', row.label);
-    label.scope = 'row';
-    appendCell(tr, 'td', '', row.time || '—');
-    tableBody.append(tr);
-  }
-  body.append(table);
-
-  const traffic = document.createElement('p');
-  traffic.className = 'trip-note';
-  traffic.textContent = `${ticket.trafficNote} The yard is ${ticket.yard.name}, ${ticket.yard.address}.`;
-  body.append(traffic);
-
-  calcBody.replaceChildren(body);
-  if (calcModal.open) calcModal.close();
-  calcModal.showModal();
-  ticketNode.hidden = true;
-}
-
-function ticketText(ticket) {
-  const schoolLabel = ticket.school.code ? `${ticket.school.name} (${ticket.school.code})` : ticket.school.name;
-  const lines = [
-    `Field trip ticket — ${ticket.dateLabel}`,
-    `${schoolLabel} to ${ticket.site}`,
-    '',
-    ...ticket.rows.map((row) => `${row.label}: ${row.time}`),
+function markNeededInputs() {
+  const leg = checkedValue('leg') || 'whole';
+  const other = schoolNode.value === 'OTHER';
+  const needed = [
+    ['#trip-date', !fieldValue('#trip-date')],
+    ['#trip-school', !schoolNode.value],
+    ['#trip-school-location', other && !fieldValue('#trip-school-location')],
+    ['#trip-school-departure', leg !== 'return_only' && !fieldValue('#trip-school-departure')],
+    ['#trip-site', !fieldValue('#trip-site')],
+    ['#trip-site-departure', leg !== 'to_only' && !fieldValue('#trip-site-departure')],
   ];
-  if (ticket.warnings?.length) lines.push('', ...ticket.warnings);
-  lines.push('', ticket.trafficNote);
-  return lines.join('\n');
+  for (const [selector, missing] of needed) {
+    const node = document.querySelector(selector);
+    if (!node) continue;
+    const hidden = Boolean(node.closest('[hidden]'));
+    node.classList.toggle('needs-input', missing && !node.disabled && !hidden);
+  }
 }
 
-async function copyTicket(ticket, button) {
-  const text = ticketText(ticket);
-  try {
-    await navigator.clipboard.writeText(text);
-    button.textContent = 'Copied';
-  } catch {
-    setStatus('The times could not be copied from this browser.', 'error');
+function requestBody() {
+  return {
+    date: fieldValue('#trip-date'),
+    schoolCode: schoolNode.value,
+    schoolLocation: schoolLocationNode.value,
+    leg: checkedValue('leg') || 'whole',
+    schoolDeparture: document.querySelector('#trip-school-departure').disabled ? '' : fieldValue('#trip-school-departure'),
+    site: fieldValue('#trip-site'),
+    siteDeparture: document.querySelector('#trip-site-departure').disabled ? '' : fieldValue('#trip-site-departure'),
+    siteDepartureDate: document.querySelector('#trip-site-date').disabled ? '' : fieldValue('#trip-site-date'),
+    clockInLeadMinutes: fieldValue('#trip-lead'),
+    loadMinutes: fieldValue('#trip-load'),
+    unloadMinutes: document.querySelector('#trip-unload').disabled ? '' : fieldValue('#trip-unload'),
+    postTripMinutes: fieldValue('#trip-post'),
+    roundClockIn: document.querySelector('#trip-round-in').checked,
+    roundClockOut: document.querySelector('#trip-round-out').checked,
+  };
+}
+
+function driveKey(body) {
+  return [
+    body.date,
+    body.leg,
+    body.schoolCode,
+    body.schoolLocation,
+    body.site,
+    body.schoolDeparture,
+    body.loadMinutes,
+    body.siteDeparture,
+    body.siteDepartureDate,
+    body.unloadMinutes,
+  ].join('|');
+}
+
+function syncSpin(id, key, active) {
+  const current = spinStarted.get(id);
+  if (!active) {
+    if (current) window.clearTimeout(current.timer);
+    spinStarted.delete(id);
     return;
   }
-  window.setTimeout(() => {
-    button.textContent = 'Copy times';
-  }, 1600);
+  if (current && current.key === key) return;
+  if (current) window.clearTimeout(current.timer);
+  const state = { key, due: false, timer: 0 };
+  state.timer = window.setTimeout(() => {
+    if (spinStarted.get(id) !== state) return;
+    state.due = true;
+    paintFromDrives(lastDrives);
+  }, 1000);
+  spinStarted.set(id, state);
+}
+
+function installSpinners() {
+  document.querySelectorAll('[data-time]').forEach((time) => {
+    const id = time.dataset.time;
+    if (id === 'schoolDepartFull' || time.closest('.flow-result')) return;
+    const wrap = document.createElement('div');
+    wrap.className = 'flow-result';
+    time.replaceWith(wrap);
+    wrap.append(time);
+    const spinner = document.createElement('span');
+    spinner.className = 'flow-spin';
+    spinner.dataset.spin = id;
+    spinner.hidden = true;
+    const title = time.closest('article')?.querySelector('h2')?.textContent || 'this time';
+    spinner.setAttribute('aria-label', `Calculating ${title}`);
+    spinner.innerHTML = '<span class="flow-spin-icon" aria-hidden="true"></span>';
+    wrap.append(spinner);
+  });
+}
+
+function dependencyKey(id, body) {
+  const leg = body.leg || 'whole';
+  const head = `${leg}|${body.date}|${body.schoolCode}|${body.schoolLocation}|${body.site}`;
+  const leave = `${body.siteDeparture}|${body.siteDepartureDate}`;
+  if (id === 'pretrip') {
+    const clock = `|${body.clockInLeadMinutes}|${body.roundClockIn}`;
+    const load = leg === 'return_only' ? '' : `|${body.loadMinutes}`;
+    return leg === 'return_only' ? `${head}|${leave}${clock}` : `${head}|${body.schoolDeparture}${load}${clock}`;
+  }
+  if (id === 'yardDepart' || id === 'schoolArrive') {
+    return leg === 'return_only' ? `${head}|${leave}` : `${head}|${body.schoolDeparture}|${body.loadMinutes}`;
+  }
+  if (id === 'destinationArrive' || id === 'destinationDepart') {
+    return leg === 'return_only' ? `${head}|${leave}` : `${head}|${body.schoolDeparture}`;
+  }
+  if (id === 'schoolReturn' || id === 'schoolDepartEmpty') {
+    return leg === 'return_only'
+      ? `${head}|${leave}|${body.unloadMinutes}`
+      : `${head}|${body.schoolDeparture}|${leave}|${body.unloadMinutes}`;
+  }
+  const post = id === 'clockOut' ? `|${body.postTripMinutes}|${body.roundClockOut}` : '';
+  if (leg === 'to_only') return `${head}|${body.schoolDeparture}${post}`;
+  if (leg === 'return_only') return `${head}|${leave}|${body.unloadMinutes}${post}`;
+  return `${head}|${body.schoolDeparture}|${leave}|${body.unloadMinutes}${post}`;
+}
+
+function isCalculated(id, leg) {
+  return id !== 'schoolDepartFull' && (id !== 'destinationDepart' || leg === 'to_only');
+}
+
+// A clock that is derived from another clock waits until that clock is on the page.
+function calculatedUpstream(id, leg) {
+  if (id === 'pretrip') return 'yardDepart';
+  if (id === 'yardDepart' && leg !== 'return_only') return 'schoolArrive';
+  if (id === 'destinationDepart' && leg === 'to_only') return 'destinationArrive';
+  if (id === 'schoolDepartEmpty') return 'schoolReturn';
+  if (id === 'yardArrive') return leg === 'to_only' ? 'destinationDepart' : 'schoolDepartEmpty';
+  if (id === 'clockOut') return 'yardArrive';
+  return null;
+}
+
+function syncLinks() {
+  document.querySelectorAll('.flow-stop').forEach((stop) => {
+    const link = document.querySelector(`[data-link="${stop.dataset.stop}"]`);
+    if (link) link.hidden = stop.hidden;
+  });
+  const visible = [...document.querySelectorAll('.flow-stop')].filter((stop) => !stop.hidden);
+  const last = visible.at(-1);
+  if (!last) return;
+  const link = document.querySelector(`[data-link="${last.dataset.stop}"]`);
+  if (link) link.hidden = true;
+}
+
+function paintSnapshot(snapshot, body) {
+  const leg = body.leg || 'whole';
+  const reveal = new Map();
+  function revealStop(id) {
+    if (reveal.has(id)) return reveal.get(id);
+    const stop = snapshot.stops[id];
+    const calculated = isCalculated(id, leg);
+    const key = dependencyKey(id, body);
+    const parent = calculated ? calculatedUpstream(id, leg) : null;
+    const parentShown = !parent || revealStop(parent).showValue;
+    const active = calculated && Boolean(stop?.ready) && parentShown;
+    syncSpin(id, key, active);
+    const spin = spinStarted.get(id);
+    const elapsed = Boolean(spin && spin.key === key && spin.due);
+    const showValue = active && elapsed && Boolean(stop?.time);
+    const state = { calculated, showValue, spinning: active && !showValue };
+    reveal.set(id, state);
+    return state;
+  }
+  for (const [id, stop] of Object.entries(snapshot.stops)) {
+    const state = revealStop(id);
+    const time = document.querySelector(`[data-time="${id}"]`);
+    const detail = document.querySelector(`[data-detail="${id}"]`);
+    const spinner = document.querySelector(`[data-spin="${id}"]`);
+    if (!state.calculated) {
+      if (time) {
+        time.textContent = stop.time || '';
+        time.classList.remove('is-pending');
+      }
+      if (detail) detail.textContent = stop.detail || stop.prompt || '';
+    } else {
+      if (time) {
+        time.textContent = state.showValue ? stop.time : 'Calculated';
+        time.classList.toggle('is-pending', !state.showValue);
+      }
+      if (detail) detail.textContent = state.showValue ? (stop.detail || '') : '';
+    }
+    if (spinner) spinner.hidden = !state.spinning;
+  }
+  syncLinks();
+  const postingButton = document.querySelector('#trip-posting-open');
+  const postingSpin = document.querySelector('#trip-posting-spin');
+  if (postingButton && postingSpin) {
+    const calculatedIds = Object.keys(snapshot.stops).filter((id) => {
+      const card = document.querySelector(`[data-stop="${id}"]`);
+      return isCalculated(id, leg) && card && !card.hidden;
+    });
+    const pending = calculatedIds.some((id) => !reveal.get(id)?.showValue);
+    const postingReady = Boolean(snapshot.ticket) && !pending;
+    const postingKey = calculatedIds.map((id) => dependencyKey(id, body)).join('||');
+    syncSpin('posting', postingKey, postingReady);
+    const posting = spinStarted.get('posting');
+    const postingDue = Boolean(posting && posting.key === postingKey && posting.due);
+    postingSpin.hidden = !postingReady || postingDue;
+    postingButton.hidden = !postingReady || !postingDue;
+  }
+  latestTicket = snapshot.ticket;
+  return snapshot;
+}
+
+function paintFromDrives(drives) {
+  let input;
+  try {
+    input = readFlowInput(requestBody());
+  } catch (error) {
+    setStatus(error.message || 'Check the minutes you entered.', 'error');
+    return null;
+  }
+  const snapshot = paintSnapshot(flowSnapshot(input, drives), requestBody());
+  if (snapshot.warnings?.[0]) setStatus(snapshot.warnings[0], 'error');
+  else setStatus('');
+  return snapshot;
+}
+
+function schedulePreview() {
+  window.clearTimeout(previewTimer);
+  syncLeaveDate();
+  markNeededInputs();
+  paintFromDrives(lastDrives);
+  previewTimer = window.setTimeout(runPreview, 350);
+}
+
+async function runPreview() {
+  const body = requestBody();
+  const key = driveKey(body);
+  if (key === lastDriveKey) {
+    paintFromDrives(lastDrives);
+    return;
+  }
+  const schoolReady = Boolean(body.schoolCode && (body.schoolCode !== 'OTHER' || body.schoolLocation.length >= 3));
+  const siteReady = body.site.length >= 3;
+  if (!schoolReady && !siteReady) {
+    lastDriveKey = key;
+    lastDrives = {};
+    paintFromDrives(lastDrives);
+    return;
+  }
+  const serial = ++previewSerial;
+  previewAbort?.abort();
+  previewAbort = new AbortController();
+  setStatus('Checking the drive…', 'wait');
+  try {
+    const response = await fetch('/api/field-trip-preview', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: previewAbort.signal,
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (serial !== previewSerial) return;
+    if (!response.ok) throw new Error(payload.error || 'Could not check that drive.');
+    lastDriveKey = key;
+    lastDrives = payload.drives || {};
+    const snapshot = paintFromDrives(lastDrives);
+    if (payload.errors?.[0]) setStatus(payload.errors[0], 'error');
+    else if (snapshot?.warnings?.[0]) setStatus(snapshot.warnings[0], 'error');
+  } catch (error) {
+    if (error.name === 'AbortError' || serial !== previewSerial) return;
+    setStatus(error.message || 'Could not check that drive.', 'error');
+  }
 }
 
 async function loadSchools() {
@@ -597,68 +779,85 @@ async function loadSchools() {
   schoolNode.append(other);
   const defaults = payload.defaults || {};
   if (defaults.clockInLeadMinutes != null) document.querySelector('#trip-lead').value = defaults.clockInLeadMinutes;
+  if (defaults.loadMinutes != null) document.querySelector('#trip-load').value = defaults.loadMinutes;
   if (defaults.unloadMinutes != null) document.querySelector('#trip-unload').value = defaults.unloadMinutes;
   if (defaults.postTripMinutes != null) document.querySelector('#trip-post').value = defaults.postTripMinutes;
   if (defaults.roundClockIn != null) document.querySelector('#trip-round-in').checked = Boolean(defaults.roundClockIn);
   if (defaults.roundClockOut != null) document.querySelector('#trip-round-out').checked = Boolean(defaults.roundClockOut);
 }
 
-document.querySelector('#trip-calc-close').addEventListener('click', () => calcModal.close());
-calcModal.addEventListener('click', (event) => {
-  if (event.target === calcModal) calcModal.close();
-});
-calcModal.addEventListener('close', () => {
-  if (!revealPostingOnClose) return;
-  revealPostingOnClose = false;
-  revealPosting();
-});
-
-form.addEventListener('submit', async (event) => {
-  event.preventDefault();
-  setStatus('Checking drive times…');
-  ticketNode.hidden = true;
-  calculateNode.disabled = true;
-  const body = {
-    date: document.querySelector('#trip-date').value,
-    schoolCode: schoolNode.value,
-    schoolLocation: schoolLocationNode.value,
-    leg: checkedValue('leg'),
-    schoolDeparture: document.querySelector('#trip-school-departure').value,
-    site: document.querySelector('#trip-site').value,
-    siteDeparture: document.querySelector('#trip-site-departure').value,
-    clockInLeadMinutes: Number(document.querySelector('#trip-lead').value),
-    unloadMinutes: Number(document.querySelector('#trip-unload').value),
-    postTripMinutes: Number(document.querySelector('#trip-post').value),
-    roundClockIn: document.querySelector('#trip-round-in').checked,
-    roundClockOut: document.querySelector('#trip-round-out').checked,
-  };
-  try {
-    const response = await fetch('/api/field-trip-ticket', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-    const payload = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(payload.error || 'Could not build that field trip ticket.');
-    setStatus('');
-    latestTicket = payload;
-    renderPosting(stateFromForm(), { scroll: false, visible: false });
-    renderTicket(payload);
-    revealPostingOnClose = true;
-  } catch (error) {
-    revealPostingOnClose = false;
-    setStatus(error.message || 'Could not build that field trip ticket.', 'error');
-  } finally {
-    calculateNode.disabled = false;
-  }
-});
-
+form.addEventListener('submit', (event) => event.preventDefault());
+form.addEventListener('input', schedulePreview);
+form.addEventListener('change', schedulePreview);
 schoolNode.addEventListener('change', showSchool);
 form.querySelectorAll('input[name="leg"]').forEach((radio) => {
-  radio.addEventListener('change', showLeg);
+  radio.addEventListener('change', () => {
+    showLeg();
+    schedulePreview();
+  });
 });
-showLeg();
-document.querySelector('#trip-date').value = todayKey();
+document.querySelector('#trip-posting-open').addEventListener('click', () => {
+  if (!latestTicket) {
+    setStatus('Fill in the school, the destination, and the times the bus leaves. The hallway posting opens once those clocks are in.', 'error');
+    return;
+  }
+  localStorage.setItem(SHEET_DOC_KEY, JSON.stringify(stateFromForm()));
+  const url = `/field-trip?hallway-sheet=${Date.now()}`;
+  const features = 'popup=yes,width=1100,height=900,resizable=yes,scrollbars=yes';
+  const opened = window.open(url, 'hallway-trip-sheet', features);
+  const finish = (sheetWindow) => {
+    if (!sheetWindow || sheetWindow.closed) return false;
+    let href = '';
+    try {
+      href = sheetWindow.location.href;
+    } catch {
+      href = '';
+    }
+    if (!href.includes('hallway-sheet')) return false;
+    sheetWindow.focus();
+    setStatus('');
+    return true;
+  };
+  if (finish(opened)) return;
+  window.setTimeout(() => {
+    const existing = window.open('', 'hallway-trip-sheet');
+    if (finish(existing)) return;
+    if (existing && !existing.closed) {
+      try {
+        if (existing.location.href === 'about:blank') existing.close();
+      } catch {
+        existing.close();
+      }
+    }
+    setStatus('Allow pop-up windows to open the hallway trip sheet.', 'error');
+  }, 300);
+});
+
+function bootHallwaySheet() {
+  document.title = 'Hallway Trip Sheet';
+  let state = null;
+  try {
+    state = JSON.parse(localStorage.getItem(SHEET_DOC_KEY) || 'null');
+  } catch {
+    state = null;
+  }
+  if (!state) {
+    setStatus('Create the hallway trip sheet from the field trip form.', 'error');
+    return;
+  }
+  renderPosting(state, { scroll: false });
+  revealPosting();
+}
+
+if (hallwaySheetWindow) {
+  bootHallwaySheet();
+} else {
+  installSpinners();
+  showLeg();
+  document.querySelector('#trip-date').value = todayKey();
+  paintFromDrives({});
+  schedulePreview();
+}
 
 function fillExample() {
   document.querySelector('#trip-date').value = '2026-12-16';
@@ -682,11 +881,13 @@ function fillExample() {
   document.querySelector('#trip-comments').value = 'will do take it route allows';
   showSchool();
   showLeg();
-  setStatus('Sample trip is filled in. Calculate ticket when you are ready.', 'ok');
+  setStatus('Sample trip is filled in.', 'ok');
+  schedulePreview();
 }
 
 loadSchools()
   .then(() => {
+    if (hallwaySheetWindow) return;
     if (new URLSearchParams(location.search).has('example')) fillExample();
   })
   .catch((error) => {

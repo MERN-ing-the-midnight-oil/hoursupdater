@@ -1,6 +1,7 @@
 import {
   BUS_YARD,
   DEFAULT_CLOCK_IN_LEAD_MINUTES,
+  DEFAULT_LOAD_MINUTES,
   DEFAULT_POST_TRIP_MINUTES,
   DEFAULT_ROUND_CLOCK_IN,
   DEFAULT_ROUND_CLOCK_OUT,
@@ -15,6 +16,7 @@ export async function onRequestGet() {
       schools: fieldTripSchools(),
       defaults: {
         clockInLeadMinutes: DEFAULT_CLOCK_IN_LEAD_MINUTES,
+        loadMinutes: DEFAULT_LOAD_MINUTES,
         unloadMinutes: DEFAULT_UNLOAD_MINUTES,
         postTripMinutes: DEFAULT_POST_TRIP_MINUTES,
         roundClockIn: DEFAULT_ROUND_CLOCK_IN,

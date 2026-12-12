@@ -1,14 +1,16 @@
 import express from 'express';
-import { quoteFieldTrip } from './fieldTripRoutes.js';
+import { cachingFetch, previewFieldTrip, quoteFieldTrip } from './fieldTripRoutes.js';
 import {
   BUS_YARD,
   DEFAULT_CLOCK_IN_LEAD_MINUTES,
+  DEFAULT_LOAD_MINUTES,
   DEFAULT_POST_TRIP_MINUTES,
   DEFAULT_ROUND_CLOCK_IN,
   DEFAULT_ROUND_CLOCK_OUT,
   DEFAULT_UNLOAD_MINUTES,
   fieldTripSchools,
   readFieldTripInput,
+  readFlowInput,
 } from './fieldTripTicket.js';
 
 export function registerFieldTrip(app, { pagePath }) {
@@ -23,12 +25,27 @@ export function registerFieldTrip(app, { pagePath }) {
       schools: fieldTripSchools(),
       defaults: {
         clockInLeadMinutes: DEFAULT_CLOCK_IN_LEAD_MINUTES,
+        loadMinutes: DEFAULT_LOAD_MINUTES,
         unloadMinutes: DEFAULT_UNLOAD_MINUTES,
         postTripMinutes: DEFAULT_POST_TRIP_MINUTES,
         roundClockIn: DEFAULT_ROUND_CLOCK_IN,
         roundClockOut: DEFAULT_ROUND_CLOCK_OUT,
       },
     });
+  });
+
+  app.post('/api/field-trip-preview', express.json({ limit: '32kb' }), async (req, res) => {
+    try {
+      const input = readFlowInput(req.body);
+      const preview = await previewFieldTrip(input, {
+        apiKey: process.env.GOOGLE_MAPS_API_KEY || '',
+        fetchImpl: cachingFetch(fetch),
+      });
+      res.json(preview);
+    } catch (error) {
+      const status = Number(error.status) || 500;
+      res.status(status).json({ error: error.message || 'Could not check that drive.' });
+    }
   });
 
   app.post('/api/field-trip-ticket', express.json({ limit: '32kb' }), async (req, res) => {

@@ -6,18 +6,21 @@ import {
   assembleFieldTripTicket,
   busYardQuery,
   fieldTripSchool,
+  flowSnapshot,
   estimatedTotalLabel,
   formatClock,
   nearestFiveMinutes,
   pacificHourMinute,
   pacificInstant,
   readFieldTripInput,
+  readFlowInput,
 } from '../office-tracker/src/fieldTripTicket.js';
 import {
   FIELD_MASK,
   ROUTES_ENDPOINT,
   drivingRequest,
   durationToMinutes,
+  previewFieldTrip,
   quoteFieldTrip,
 } from '../office-tracker/src/fieldTripRoutes.js';
 
@@ -106,17 +109,18 @@ describe('field trip ticket times', () => {
     const { fetchImpl, calls } = mockFetch((call) => {
       const pair = `${call.body.origin.address} -> ${call.body.destination.address}`;
       const yardToSchool = `${yard} -> ${school}`;
-      const minutes = pair === yardToSchool && call.body.departureTime !== pacificInstant(2026, 12, 15, 9 * 60).toISOString()
-        ? 12 * 60
-        : 10 * 60;
+    const loadStart = pacificInstant(2026, 12, 15, 9 * 60 - 5).toISOString();
+    const minutes = pair === yardToSchool && call.body.departureTime !== loadStart
+      ? 12 * 60
+      : 10 * 60;
       return jsonResponse({ routes: [{ duration: `${minutes}s`, distanceMeters: 8046.72 }] });
     });
 
     const ticket = await quoteFieldTrip(trip, { fetchImpl, apiKey: 'test-key', now: NOW });
     const byId = Object.fromEntries(ticket.rows.map((row) => [row.id, row.time]));
     assert.equal(ticket.rows[0].label, 'Clock in Time');
-    assert.equal(byId.yardClockIn, '8:40 a.m.');
-    assert.equal(byId.yardDeparture, '8:48 a.m.');
+    assert.equal(byId.yardClockIn, '8:35 a.m.');
+    assert.equal(byId.yardDeparture, '8:43 a.m.');
     assert.equal(byId.siteArrival, '9:10 a.m.');
     assert.equal(byId.schoolDeparture, '9:00 a.m.');
     assert.equal(byId.siteDeparture, '1:00 p.m.');
@@ -129,7 +133,7 @@ describe('field trip ticket times', () => {
     const yardCalls = calls.filter((call) => call.body.origin.address === yard && call.body.destination.address === school);
     assert.equal(yardCalls.length, 2);
     assert.equal(yardCalls[0].body.routingPreference, 'TRAFFIC_AWARE');
-    assert.equal(yardCalls[1].body.departureTime, pacificInstant(2026, 12, 15, 9 * 60 - 10).toISOString());
+    assert.equal(yardCalls[1].body.departureTime, pacificInstant(2026, 12, 15, 9 * 60 - 5 - 10).toISOString());
     assert.equal(calls[0].fieldMask, FIELD_MASK);
     assert.equal(calls[0].url, ROUTES_ENDPOINT);
     assert.equal(calls[0].apiKey, 'test-key');
@@ -152,6 +156,28 @@ describe('field trip ticket times', () => {
     assert.match(ticket.trafficNote, /still ahead/);
   });
 
+  it('keeps Leave Destination on the chosen date', () => {
+    const legs = {
+      yardToSchool: { minutes: 15, distanceMeters: 5000, traffic: 'live' },
+      schoolToSite: { minutes: 40, distanceMeters: 20000, traffic: 'live' },
+      siteToSchool: { minutes: 40, distanceMeters: 20000, traffic: 'typical' },
+      schoolToYard: { minutes: 15, distanceMeters: 5000, traffic: 'typical' },
+    };
+    const sameDay = assembleFieldTripTicket(input({
+      schoolDeparture: '15:00',
+      siteDeparture: '08:00',
+      siteDepartureDate: '2026-12-15',
+    }), legs);
+    const nextDay = assembleFieldTripTicket(input({
+      schoolDeparture: '15:00',
+      siteDeparture: '08:00',
+      siteDepartureDate: '2026-12-16',
+    }), legs);
+    const time = (ticket) => ticket.rows.find((row) => row.id === 'siteDeparture').time;
+    assert.equal(time(sameDay), '8:00 a.m.');
+    assert.equal(time(nextDay), 'Wed, Dec 16, 8:00 a.m.');
+  });
+
   it('puts clock in on the previous evening when the yard departure is just after midnight', () => {
     const ticket = assembleFieldTripTicket(input({ schoolDeparture: '00:10', siteDeparture: '09:00' }), {
       yardToSchool: { minutes: 20, distanceMeters: null, traffic: 'typical' },
@@ -160,8 +186,8 @@ describe('field trip ticket times', () => {
       schoolToYard: { minutes: 20, distanceMeters: null, traffic: 'typical' },
     });
     const byId = Object.fromEntries(ticket.rows.map((row) => [row.id, row.time]));
-    assert.equal(byId.yardClockIn, 'Mon, Dec 14, 11:40 p.m.');
-    assert.equal(byId.yardDeparture, 'Mon, Dec 14, 11:50 p.m.');
+    assert.equal(byId.yardClockIn, 'Mon, Dec 14, 11:35 p.m.');
+    assert.equal(byId.yardDeparture, 'Mon, Dec 14, 11:45 p.m.');
     assert.equal(byId.siteArrival, '12:40 a.m.');
   });
 
@@ -220,6 +246,7 @@ describe('field trip ticket times', () => {
     assert.equal(other.school.address, 'Civic Field, Bellingham, WA');
     const defaults = input({ clockInLeadMinutes: '', unloadMinutes: '', postTripMinutes: '' });
     assert.equal(defaults.clockInLeadMinutes, 10);
+    assert.equal(defaults.loadMinutes, 5);
     assert.equal(defaults.unloadMinutes, 10);
     assert.equal(defaults.postTripMinutes, 10);
     assert.equal(defaults.roundClockIn, true);
@@ -242,21 +269,21 @@ describe('field trip ticket times', () => {
     };
     const rounded = assembleFieldTripTicket(input(), legs);
     const byId = Object.fromEntries(rounded.rows.map((row) => [row.id, row.time]));
-    assert.equal(byId.yardClockIn, '8:40 a.m.');
-    assert.equal(byId.yardDeparture, '8:48 a.m.');
+    assert.equal(byId.yardClockIn, '8:35 a.m.');
+    assert.equal(byId.yardDeparture, '8:43 a.m.');
     assert.equal(byId.clockOut, '1:40 p.m.');
     const clockInStep = rounded.steps.find((item) => item.title === 'Clock in Time');
-    assert.match(clockInStep.text, /8:38 a\.m\./);
-    assert.match(clockInStep.text, /Rounded to 8:40 a\.m\./);
+    assert.match(clockInStep.text, /8:33 a\.m\./);
+    assert.match(clockInStep.text, /Rounded to 8:35 a\.m\./);
     assert.match(rounded.steps.find((item) => item.title === 'Clock out').text, /Rounded to 1:40 p\.m\./);
     const exact = assembleFieldTripTicket(input({ roundClockIn: false, roundClockOut: false }), legs);
     const exactTimes = Object.fromEntries(exact.rows.map((row) => [row.id, row.time]));
-    assert.equal(exactTimes.yardClockIn, '8:38 a.m.');
+    assert.equal(exactTimes.yardClockIn, '8:33 a.m.');
     assert.equal(exactTimes.clockOut, '1:42 p.m.');
     assert.equal(exact.steps.some((item) => /Rounded to /.test(item.text)), false);
     const clockOutOnly = assembleFieldTripTicket(input({ roundClockIn: false }), legs);
     const clockOutOnlyTimes = Object.fromEntries(clockOutOnly.rows.map((row) => [row.id, row.time]));
-    assert.equal(clockOutOnlyTimes.yardClockIn, '8:38 a.m.');
+    assert.equal(clockOutOnlyTimes.yardClockIn, '8:33 a.m.');
     assert.equal(clockOutOnlyTimes.clockOut, '1:40 p.m.');
   });
 
@@ -280,8 +307,8 @@ describe('field trip ticket times', () => {
       siteToYard: { minutes: 20, distanceMeters: 12000, traffic: 'live' },
     });
     const byId = Object.fromEntries(ticket.rows.map((row) => [row.id, row.time]));
-    assert.equal(byId.yardClockIn, '8:40 a.m.');
-    assert.equal(byId.yardDeparture, '8:48 a.m.');
+    assert.equal(byId.yardClockIn, '8:35 a.m.');
+    assert.equal(byId.yardDeparture, '8:43 a.m.');
     assert.equal(byId.siteArrival, '9:10 a.m.');
     assert.equal(byId.schoolDeparture, '9:00 a.m.');
     assert.equal(byId.siteDeparture, '9:15 a.m.');
@@ -306,6 +333,55 @@ describe('field trip ticket times', () => {
     assert.equal(byId.siteDeparture, '1:00 p.m.');
     assert.equal(byId.clockOut, '1:40 p.m.');
     assert.match(ticket.rows.find((row) => row.id === 'schoolDeparture').detail, /does not pick the students up/);
+  });
+
+  it('estimates the destination drive as soon as the school and destination are known', async () => {
+    const partial = readFlowInput({
+      date: '2026-12-16',
+      schoolCode: 'SHS',
+      leg: 'whole',
+      site: 'Civic Field, Bellingham, WA',
+    });
+    const { fetchImpl, calls } = mockFetch(() => jsonResponse({
+      routes: [{ duration: '960s', distanceMeters: 5000 }],
+    }));
+    const preview = await previewFieldTrip(partial, { fetchImpl, apiKey: 'test-key', now: NOW });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].body.routingPreference, 'TRAFFIC_UNAWARE');
+    assert.equal(calls[0].body.departureTime, undefined);
+    assert.equal(preview.drives.schoolToSite.minutes, 16);
+    const snap = flowSnapshot(partial, preview.drives);
+    assert.equal(snap.stops.destinationArrive.time, '16 min');
+    assert.equal(snap.stops.destinationArrive.ready, false);
+    assert.match(snap.stops.destinationArrive.detail, /Depart School Loaded/);
+    assert.equal(snap.stops.schoolDepartFull.link, '16 min · 3.1 mi');
+    assert.equal(snap.ticket, null);
+  });
+
+  it('fills the flowchart clocks from the drives that are already known', () => {
+    const trip = input();
+    const snap = flowSnapshot(trip, {
+      yardToSchool: { minutes: 12, distanceMeters: 8000, traffic: 'live' },
+      schoolToSite: { minutes: 10, distanceMeters: 6000, traffic: 'live' },
+    });
+    assert.equal(snap.stops.pretrip.time, '8:35 a.m.');
+    assert.match(snap.stops.pretrip.detail, /Rounded to 8:35 a\.m\.$/);
+    assert.equal(snap.stops.pretrip.detail.includes('m..'), false);
+    assert.equal(snap.stops.yardDepart.time, '8:43 a.m.');
+    assert.equal(snap.stops.schoolArrive.time, '8:55 a.m.');
+    assert.equal(snap.stops.destinationArrive.time, '9:10 a.m.');
+    assert.equal(snap.stops.schoolReturn.time, '');
+    assert.equal(snap.stops.pretrip.link, '10 min pre-trip');
+    assert.equal(snap.stops.yardDepart.link, '12 min · 5.0 mi');
+    assert.equal(snap.stops.schoolDepartFull.link, '10 min · 3.7 mi');
+    assert.equal(snap.stops.pretrip.ready, true);
+    assert.equal(snap.stops.destinationArrive.ready, true);
+    assert.equal(snap.stops.schoolDepartFull.ready, false);
+    assert.equal(snap.stops.clockOut.ready, true);
+    assert.equal(snap.ticket, null);
+    const toOnly = flowSnapshot(input({ leg: 'to_only', siteDeparture: '' }), {});
+    assert.equal(toOnly.stops.destinationDepart.ready, true);
+    assert.equal(toOnly.stops.schoolReturn.ready, false);
   });
 
   it('refuses to call Maps without a key', async () => {
