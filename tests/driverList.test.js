@@ -170,6 +170,19 @@ test('a shared-office clash keeps a driver removed on this browser', () => {
   assert.equal(merged.profiles['route-12'].driver_name, 'Alex Driver');
 });
 
+test('a hire date stays on the driver until it is cleared', () => {
+  const storage = memoryStorage();
+  const saved = saveDriver(
+    { firstName: 'Alex', lastName: 'Driver', hire_date: '2014-03-02' },
+    storage
+  );
+  assert.equal(listDrivers(storage).find((driver) => driver.id === saved.id).hire_date, '2014-03-02');
+  saveDriver({ id: saved.id, firstName: 'Alex', lastName: 'Driver', phone: '3605550100' }, storage);
+  assert.equal(listDrivers(storage).find((driver) => driver.id === saved.id).hire_date, '2014-03-02');
+  saveDriver({ id: saved.id, firstName: 'Alex', lastName: 'Driver', hire_date: '' }, storage);
+  assert.equal(listDrivers(storage).find((driver) => driver.id === saved.id).hire_date, undefined);
+});
+
 test('the route workbook leaves a removed driver off the driver sheet', async () => {
   const storage = memoryStorage();
   saveProfile(route('12', 'Alex Driver'), storage);

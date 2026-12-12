@@ -82,6 +82,7 @@ describe('current route data workbook', () => {
     assert.equal(drivers.getRow(2).getCell(1).value, 'Alex');
     assert.equal(drivers.getRow(2).getCell(2).value, 'Driver');
     assert.equal(drivers.getRow(2).getCell(3).value, 'alex.driver@example.com');
+    assert.equal(drivers.getRow(1).getCell(4).value, 'Hire date');
 
     const restored = await stateFromRouteWorkbook(buffer, { currentRoute: 'P32' });
     assert.equal(restored.profiles[restored.currentProfileId].name, 'P32');
@@ -94,6 +95,12 @@ describe('current route data workbook', () => {
     assert.equal(jordan.firstName, 'Jordan');
     assert.equal(jordan.lastName, 'Lee');
     assert.equal(jordan.email, 'jordan.lee@example.com');
+    jordan.hire_date = '2014-03-02';
+    const withHire = await stateFromRouteWorkbook(await buildRouteWorkbook(restored));
+    assert.equal(
+      withHire.drivers.find((driver) => driver.name === 'Jordan Lee').hire_date,
+      '2014-03-02'
+    );
 
     const again = stateFromRoutesCsv(buildRoutesCsv(restored));
     const routeAgain = Object.values(again.profiles).find((profile) => profile.name === '12');

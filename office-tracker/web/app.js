@@ -51,6 +51,7 @@ import {
   beginSessionRouteTracking,
 } from './store.js';
 import { createId } from '../../src/logic/createId.js';
+import { normalizeHireDate } from '../../src/logic/seniority.js';
 import { computeDeltaMinutes } from '../../src/logic/timeUtils.js';
 import {
   compareSuggestions,
@@ -5197,7 +5198,11 @@ function renderDrivers(highlightName = '') {
     .map((driver) => {
       const justAdded = highlightName && sameDriver(driver.name, highlightName) ? ' class="is-just-added"' : '';
       const label = [driver.firstName, driver.lastName].filter(Boolean).join(' ') || driver.name;
-      return `<li${justAdded}><button type="button" class="driver-name-button" data-driver-id="${escapeHtml(driver.id)}">${escapeHtml(label)}</button></li>`;
+      const hired = hireDateLabel(driver.hire_date);
+      const hire = hired
+        ? `<span class="driver-hire-date">Hired ${escapeHtml(hired)}</span>`
+        : '<span class="driver-hire-date is-missing">No hire date</span>';
+      return `<li${justAdded}><button type="button" class="driver-name-button" data-driver-id="${escapeHtml(driver.id)}"><span>${escapeHtml(label)}</span>${hire}</button></li>`;
     })
     .join('');
   if (highlightName) driverSheet.querySelector('.is-just-added')?.scrollIntoView({ block: 'nearest' });
@@ -5232,6 +5237,26 @@ function driverDetailRecord() {
     };
   }
   return infoDriver(driverDetailId);
+}
+
+function hireDateLabel(value) {
+  const text = String(value || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return '';
+  const [year, month, day] = text.split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, day)).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
+function readHireDate(value) {
+  try {
+    return normalizeHireDate(value) || '';
+  } catch {
+    return null;
+  }
 }
 
 function detailField(id, label, value, type, extra = '') {
@@ -5283,6 +5308,7 @@ function renderDriverDetail() {
     driverDetailFields.innerHTML = [
       detailField('driver-detail-first', 'First name', driver?.firstName || '', 'text', 'autocomplete="given-name"'),
       detailField('driver-detail-last', 'Last name', driver?.lastName || '', 'text', 'autocomplete="family-name"'),
+      detailField('driver-detail-hire', 'Hire date', driver?.hire_date || '', 'date'),
       detailFact('Email', email),
       detailField('driver-detail-phone', 'Phone', driver?.phone || '', 'tel', 'autocomplete="tel"'),
       routeFact('Current routes', current, 'No current route'),
@@ -5447,7 +5473,7 @@ function renderDriverInfo(force = false) {
   const drivers = listDrivers();
   const lines = payLinesForInfo();
   if (!drivers.length) {
-    body.innerHTML = '<tr><td class="empty" colspan="9">No drivers on the list yet.</td></tr>';
+    body.innerHTML = '<tr><td class="empty" colspan="10">No drivers on the list yet.</td></tr>';
     return;
   }
   body.innerHTML = drivers
@@ -5457,6 +5483,7 @@ function renderDriverInfo(force = false) {
         <td>${infoInput(driver, 'lastName', driver.lastName, 'text', 'Last name', 'autocomplete="family-name"')}</td>
         <td>${infoEmailMarkup(driver)}</td>
         <td>${infoInput(driver, 'phone', driver.phone, 'tel', 'Phone', 'autocomplete="tel"')}</td>
+        <td>${infoInput(driver, 'hire_date', driver.hire_date || '', 'date', 'Hire date')}</td>
         <td class="driver-info-routes">${escapeHtml(routeLabelForDriver(driver.name))}</td>
         <td>${infoInput(driver, 'serial', driver.pay?.serial || '', 'text', 'Serial number', 'autocomplete="off"')}</td>
         <td>${infoInput(driver, 'rate', driver.pay?.rate || '', 'number', 'Hourly rate', 'min="0" step="any" inputmode="decimal" placeholder="0.00" autocomplete="off"')}</td>
@@ -5528,6 +5555,29 @@ async function commitDriverInfoField(input) {
       (saved) => (rate ? `Hourly rate saved for ${saved.name}.` : `Hourly rate removed for ${saved.name}.`),
       () => {
         input.value = driver.pay?.rate || '';
+      }
+    );
+    return;
+  }
+  if (field === 'hire_date') {
+    const hireDate = readHireDate(input.value);
+    if (hireDate == null) {
+      input.value = driver.hire_date || '';
+      setInfoNote('Enter a hire date.', 'error');
+      return;
+    }
+    if (hireDate === String(driver.hire_date || '')) {
+      input.value = hireDate;
+      return;
+    }
+    input.value = hireDate;
+    await writeInfoField(
+      driver,
+      { hire_date: hireDate },
+      (saved) =>
+        hireDate ? `Hire date saved for ${saved.name}.` : `Hire date removed for ${saved.name}.`,
+      () => {
+        input.value = driver.hire_date || '';
       }
     );
     return;
@@ -6995,6 +7045,11 @@ driverDetailForm?.addEventListener('submit', async (event) => {
     setDetailStatus('Enter an hourly rate like 37.74.', 'error');
     return;
   }
+  const hireDate = readHireDate(detailValue('driver-detail-hire'));
+  if (hireDate == null) {
+    setDetailStatus('Enter a hire date.', 'error');
+    return;
+  }
   const rateRaw = detailValue('driver-detail-rate').trim();
   const rate = normalizeDriverPay({ rate: rateRaw }).rate;
   if (rateRaw && !rate) {
@@ -7025,6 +7080,7 @@ driverDetailForm?.addEventListener('submit', async (event) => {
       lastName,
       email: existing?.email || '',
       phone: detailValue('driver-detail-phone').trim(),
+      hire_date: hireDate,
       serial: pay.serial,
       rate: pay.rate,
       account: pay.account,

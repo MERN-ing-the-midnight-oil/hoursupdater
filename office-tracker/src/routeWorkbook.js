@@ -47,7 +47,7 @@ const RUN_COLUMNS = [
   { id: 'PM', label: 'PM', inKey: 'pmIn', outKey: 'pmOut', start: 7, end: 8 },
 ];
 
-const DRIVER_HEADERS = ['First name', 'Last name', 'Email'];
+const DRIVER_HEADERS = ['First name', 'Last name', 'Email', 'Hire date'];
 
 const HEADER_FILL = {
   type: 'pattern',
@@ -129,6 +129,7 @@ function driversForWorkbook(state) {
       firstName: driver.firstName,
       lastName: driver.lastName,
       email: String(driver.email ?? ''),
+      hire_date: String(driver.hire_date ?? ''),
     });
   }
   for (const row of clockRowsFromState(state)) {
@@ -140,6 +141,7 @@ function driversForWorkbook(state) {
       firstName: parts.firstName,
       lastName: parts.lastName,
       email: '',
+      hire_date: '',
     });
   }
   return [...byName.values()].sort(compareDrivers);
@@ -351,9 +353,9 @@ export async function buildRouteWorkbook(state, options = {}) {
 
   const driverSheet = workbook.addWorksheet(DRIVERS_SHEET);
   writeHeader(driverSheet, DRIVER_HEADERS);
-  driverSheet.columns = [{ width: 18 }, { width: 22 }, { width: 36 }];
+  driverSheet.columns = [{ width: 18 }, { width: 22 }, { width: 36 }, { width: 16 }];
   for (const driver of driversForWorkbook(state)) {
-    driverSheet.addRow([driver.firstName, driver.lastName, driver.email]);
+    driverSheet.addRow([driver.firstName, driver.lastName, driver.email, driver.hire_date || '']);
   }
   driverSheet.autoFilter = {
     from: { row: 1, column: 1 },
@@ -396,7 +398,7 @@ export async function buildRouteWorkbook(state, options = {}) {
     [''],
     ['Drivers', { bold: true, size: 14 }],
     [
-      'The driver list: first name, last name, and email. Any of those can be left blank.',
+      'The driver list: first name, last name, email, and hire date. Any of those can be left blank. A hire date is the day regular employment started.',
     ],
   ];
   aboutLines.forEach((entry, index) => {
@@ -557,6 +559,9 @@ function driversFromWorkbook(workbook) {
   if (firstCol < 0 && nameCol < 0) return [];
   const phoneCol = labels.findIndex((label) => label === 'phone');
   const emailCol = labels.findIndex((label) => label === 'email');
+  const hireCol = labels.findIndex(
+    (label) => label === 'hire date' || label === 'hire_date' || label === 'seniority date'
+  );
   const drivers = [];
   const seen = new Set();
   sheet.eachRow({ includeEmpty: false }, (row, rowNumber) => {
@@ -568,6 +573,14 @@ function driversFromWorkbook(workbook) {
     if (!name || seen.has(name.toLowerCase())) return;
     seen.add(name.toLowerCase());
     const parts = firstCol >= 0 ? { firstName, lastName } : splitPersonName(name);
+    let hire_date = '';
+    if (hireCol >= 0) {
+      try {
+        hire_date = hireDateFromCell(row.getCell(hireCol + 1).value);
+      } catch (error) {
+        throw new Error(`Drivers row ${rowNumber}: ${error.message}`);
+      }
+    }
     drivers.push({
       id: driverIdFor(name),
       name,
@@ -575,9 +588,16 @@ function driversFromWorkbook(workbook) {
       lastName: parts.lastName,
       phone: phoneCol < 0 ? '' : cellText(row.getCell(phoneCol + 1).value),
       email: emailCol < 0 ? '' : cellText(row.getCell(emailCol + 1).value),
+      ...(hire_date ? { hire_date } : {}),
     });
   });
   return lockDirectoryEmails(drivers);
+}
+
+function hireDateFromCell(value) {
+  const raw = unwrap(value);
+  if (raw == null || raw === '') return '';
+  return isoDateFromCell(raw, 'Hire date');
 }
 
 function isEmptyCell(value) {
