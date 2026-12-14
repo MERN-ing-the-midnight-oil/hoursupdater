@@ -180,6 +180,15 @@ describe('driver habit scoring', () => {
       trips: [
         trip(),
         {
+          name: 'S 10 PM Live',
+          session: 1,
+          start: '14:10:00',
+          end: '15:00:00',
+          bus: '50',
+          ...week,
+          places: [],
+        },
+        {
           name: 'S 10 PM Lowell (WC)',
           session: 1,
           start: '14:37:00',
@@ -202,14 +211,45 @@ describe('driver habit scoring', () => {
       ],
       pathsByBus: { 41: onTimePoints(), 61: [point(14 * 60 + 37, 48.76, -122.45)] },
     });
-    const arrived = day.routes.find((route) => route.route === 'S 10');
+    const arrived = day.routes.find((route) => route.route === 'S 10' && route.disabled);
     assert.equal(arrived.portion, 'PM');
     assert.equal(arrived.bus, '61');
-    assert.equal(arrived.disabled, true);
     assert.equal(arrived.stops.find((stop) => stop.school === 'LOW').minutesLate, 0);
     assert.equal(day.routes.some((route) => route.stops.some((stop) => stop.school === 'FMS')), false);
     const report = reportFrom({ '2026-09-01': day });
     assert.equal(report.year.summary.watchedRoutes, 1);
+  });
+
+  it('scores a disabled trip when it is the only trip for a tracker route', () => {
+    const week = { Monday: true, Tuesday: true, Wednesday: true, Thursday: true, Friday: true };
+    const lowell = { label: 'Lowell Elementary', school: 'LOW', scheduled: 14 * 60 + 37, lat: 48.76, lon: -122.45 };
+    const disabled = {
+      name: 'S 10 PM Lowell (WC)',
+      session: 1,
+      start: '14:37:00',
+      end: '15:17:00',
+      bus: '61',
+      disabled: true,
+      ...week,
+      places: [lowell],
+    };
+    const hidden = scoreHabitDay({
+      date: '2026-09-01',
+      trips: [disabled],
+      pathsByBus: { 61: [point(14 * 60 + 37, 48.76, -122.45)] },
+    });
+    assert.equal(hidden.routes.some((route) => route.route === 'S 10'), false);
+    const day = scoreHabitDay({
+      date: '2026-09-01',
+      routes: ['S 10'],
+      trips: [disabled],
+      pathsByBus: { 61: [point(14 * 60 + 37, 48.76, -122.45)] },
+    });
+    const scored = day.routes.find((route) => route.route === 'S 10');
+    assert.equal(scored.portion, 'PM');
+    assert.equal(scored.bus, '61');
+    assert.equal(scored.disabled, undefined);
+    assert.equal(scored.stops.find((stop) => stop.school === 'LOW').minutesLate, 0);
   });
 
   it('counts leaving the yard from the clock-in, and only after that clock-in changes', () => {

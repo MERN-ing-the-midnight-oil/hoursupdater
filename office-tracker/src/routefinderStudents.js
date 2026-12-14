@@ -150,12 +150,13 @@ function runsOnWeekday(piece, weekday) {
   return piece.days.includes(weekday);
 }
 
-// A disabled trip with no days is an older copy that still has to count.
-// A disabled trip that names its days is turned off.
-function usablePieces(list) {
-  const enabled = list.filter((piece) => !piece.disabled);
+// An enabled trip wins. When this route and portion has none, the disabled
+// trips are the only ones, so they count. A disabled trip with no days is
+// an older copy and is included in that same fallback.
+function chosenPieces(pool) {
+  const enabled = pool.filter((piece) => !piece.disabled);
   if (enabled.length) return enabled;
-  return list.filter((piece) => piece.days == null);
+  return pool.slice();
 }
 
 // Planned trip times for one route and part of the day.
@@ -396,16 +397,16 @@ function byClockIn(a, b) {
 
 export function operatingTripPieces(trips, options = {}) {
   const chosen = [];
-  for (const pool of tripPools(trips, options)) chosen.push(...usablePieces(pool).sort(byClockIn));
+  for (const pool of tripPools(trips, options)) chosen.push(...chosenPieces(pool).sort(byClockIn));
   return chosen;
 }
 
-// Disabled trips the operating list leaves out. A disabled trip with no weekdays
-// stays in the operating list, as an older copy.
+// Disabled trips an enabled trip left out. A disabled trip that is the only
+// trip for its route and portion stays in the operating list.
 export function disabledTripPieces(trips, options = {}) {
   const chosen = [];
   for (const pool of tripPools(trips, options)) {
-    const operating = new Set(usablePieces(pool));
+    const operating = new Set(chosenPieces(pool));
     chosen.push(...pool.filter((piece) => piece.disabled && !operating.has(piece)).sort(byClockIn));
   }
   return chosen;

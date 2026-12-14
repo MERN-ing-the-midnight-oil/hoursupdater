@@ -181,7 +181,7 @@ describe('Routefinder trip routes', () => {
     ];
     const stamp = (piece) => [piece.route, piece.portion, piece.clockIn].join(' ');
     const thursdayRuns = operatingTripPieces(trips, { date: '2026-12-03', earlyRelease: true }).map(stamp).sort();
-    assert.deepEqual(thursdayRuns, ['17 MID 10:40', '50 MID 11:40', '50 PM 12:27', '62 PM 15:22', 'S 03 PM 12:27']);
+    assert.deepEqual(thursdayRuns, ['12 MID 12:07', '17 MID 10:40', '50 MID 11:40', '50 PM 12:27', '62 PM 15:22', 'S 03 PM 12:27']);
     const wednesday = operatingTripPieces(trips, { date: '2026-11-25', earlyRelease: true }).map(stamp).sort();
     assert.deepEqual(wednesday, ['17 MID 10:40', '3 MID 11:40', '50 MID 11:40', '50 PM 12:27', '62 PM 15:22', 'S 03 PM 12:27']);
     const monday = expandRunsWithTrips(
@@ -190,12 +190,23 @@ describe('Routefinder trip routes', () => {
       { date: '2026-12-07', earlyRelease: false }
     );
     assert.deepEqual(monday, []);
-    const lowell = { name: 'S 10 PM Lowell (WC)', session: 1, start: '14:37:00', end: '15:17:00', disabled: true, ...notThursday };
-    assert.equal(operatingTripPieces([lowell], { date: '2026-12-09', earlyRelease: false }).length, 0);
+    const lowell = { name: 'S 10 PM Lowell (WC)', session: 1, start: '14:37:00', end: '15:17:00', bus: '49', disabled: true, ...notThursday };
+    const live = { name: 'S 10 PM Lowell', session: 1, start: '14:10:00', end: '15:00:00', bus: '61', ...notThursday };
+    const onlyDisabled = operatingTripPieces([lowell], { date: '2026-12-09', earlyRelease: false });
+    assert.deepEqual(onlyDisabled.map((piece) => [piece.name, piece.bus, piece.clockIn]), [['S 10 PM Lowell (WC)', '49', '14:37']]);
+    assert.equal(disabledTripPieces([lowell], { date: '2026-12-09', earlyRelease: false }).length, 0);
     assert.deepEqual(
-      disabledTripPieces([lowell], { date: '2026-12-09', earlyRelease: false }).map((piece) => piece.name),
+      operatingTripPieces([lowell, live], { date: '2026-12-09', earlyRelease: false }).map((piece) => piece.name),
+      ['S 10 PM Lowell']
+    );
+    assert.deepEqual(
+      disabledTripPieces([lowell, live], { date: '2026-12-09', earlyRelease: false }).map((piece) => piece.name),
       ['S 10 PM Lowell (WC)']
     );
+    const buses = assignedBusesFromTrips([lowell], { date: '2026-12-09', earlyRelease: false });
+    assert.equal(buses.find((row) => row.route === 'S 10' && row.portion === 'PM')?.bus, '49');
+    const preferred = assignedBusesFromTrips([lowell, live], { date: '2026-12-09', earlyRelease: false });
+    assert.equal(preferred.find((row) => row.route === 'S 10' && row.portion === 'PM')?.bus, '61');
   });
 
   it('fills morning and afternoon and skips the early-release copy', () => {

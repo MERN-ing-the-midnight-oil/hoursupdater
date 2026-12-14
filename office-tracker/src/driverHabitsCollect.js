@@ -105,6 +105,7 @@ export async function collectHabitDate(store, date, dependencies = {}) {
     earlyRelease: calendar.earlyRelease(date),
     yardSince: dependencies.yardSince || {},
     yardCenter: await readYardCenter(dependencies),
+    routes: dependencies.routes || [],
   });
   await store.saveDay(date, scored);
   return scored;
@@ -145,7 +146,7 @@ export async function collectNextHabitDay(store, { today, force = false, yardSin
   } else {
     date = nextMissingHabitDate(focusDays, saved.days, calendar.today);
   }
-  if (date) await collectHabitDate(store, date, { ...dependencies, calendar, yardSince });
+  if (date) await collectHabitDate(store, date, { ...dependencies, calendar, yardSince, routes: profiles });
   const report = await driverHabitsSnapshot(store, calendar.today, yardSince, profiles);
   return { date, report, ...habitProgress(report) };
 }

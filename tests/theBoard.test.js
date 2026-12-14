@@ -639,14 +639,20 @@ describe('dark bus screen', () => {
       ],
     });
     const mid = watchedTrips.runs.filter((run) => run.run === 'MID');
-    assert.deepEqual(mid.map((run) => [run.route, run.clockIn, run.clockOut]), [['10', '11:40', '12:00']]);
+    assert.deepEqual(mid.map((run) => [run.route, run.clockIn, run.clockOut]), [
+      ['10', '11:40', '12:00'],
+      ['53', '12:07', '13:25'],
+    ]);
     const afternoon = watchedTrips.runs.filter((run) => run.route === '10' && run.run === 'PM');
     assert.deepEqual(afternoon.map((run) => [run.clockIn, run.clockOut]), [
       ['11:55', '13:11'],
       ['14:07', '14:37'],
     ]);
     assert.equal(watchedTrips.runs.find((run) => run.route === '53' && run.run === 'PM').clockIn, '11:50');
-    assert.equal(watchedTrips.runs.some((run) => run.route === '53' && run.run === 'MID'), false);
+    assert.deepEqual(
+      watchedTrips.runs.filter((run) => run.route === '53' && run.run === 'MID').map((run) => [run.clockIn, run.clockOut]),
+      [['12:07', '13:25']]
+    );
     const screen = earlyReleaseScreenFromRuns({ earlyPmAt: '11:00', earlyMidAt: '', earlyRelease: true }, watchedTrips.runs);
     assert.equal(screen.earlyMidAt, '11:40');
     assert.equal(screen.earlyPmAt, '11:50');

@@ -197,8 +197,20 @@ export function pathPointsFromXml(xml, isoDate) {
   return points;
 }
 
+function trackerRouteSet(routes) {
+  const set = new Set();
+  for (const route of routes || []) {
+    const id = routeIdentity(typeof route === 'string' ? route : route?.name || route?.route || '');
+    if (id) set.add(id);
+  }
+  return set;
+}
+
 // One school day. Coordinates are used here and left out of the result.
-export function scoreHabitDay({ date, trips, pathsByBus, earlyRelease = false, yardSince = {}, yardCenter = null }) {
+// A disabled trip is scored when it is the only trip for a Teamster Tracker route.
+// A disabled trip that conflicts with an enabled trip stays on the arrival path.
+export function scoreHabitDay({ date, trips, pathsByBus, earlyRelease = false, yardSince = {}, yardCenter = null, routes: trackerRoutes = [] }) {
+  const tracker = trackerRouteSet(trackerRoutes);
   const scoredTrips = tripsForScoring(trips);
   const pieces = operatingTripPieces(scoredTrips, { date, earlyRelease });
   const groups = new Map();
@@ -211,6 +223,8 @@ export function scoreHabitDay({ date, trips, pathsByBus, earlyRelease = false, y
   const routes = [];
   let sawPlaces = false;
   for (const list of groups.values()) {
+    const disabledOnly = list.every((piece) => piece.disabled);
+    if (disabledOnly && !tracker.has(routeIdentity(list[0].route))) continue;
     const ordered = list.slice().sort((a, b) => a.clockIn.localeCompare(b.clockIn));
     const places = dedupePlaces(ordered.flatMap((piece) => piece.places || []));
     const piece = ordered[0];
