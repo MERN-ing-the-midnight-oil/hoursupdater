@@ -9,8 +9,10 @@ import {
   normalizeAvailableDrivers,
   boardDate,
   boardRuns,
+  ALARM_SOUNDS,
   darkBusKey,
   darkBusBubbleRoutes,
+  darkBusBubbleLines,
   darkBusAlertLabel,
   darkBuses,
   startupDismissals,
@@ -41,9 +43,9 @@ import {
   minutesNow,
   noteSchoolVisits,
   noteYardReturns,
-  normalizeFlashLevel,
-  flashReaches,
   normalizeStudentCheckAlert,
+  studentCheckBubbleLines,
+  studentCheckBubbleRoutes,
   studentCheckAlerts,
   studentCheckDepartures,
   studentCheckPageMarkup,
@@ -138,7 +140,7 @@ import {
   routeWheelchairNeed,
   watchOutOfService,
 } from '../src/theBoard.js';
-import { publishDarkBusBubble } from './darkBusBubble.js';
+import { publishDarkBusBubble, publishStudentCheckBubble, raiseNoticeDialog } from './darkBusBubble.js';
 import { buildHallwaySnapshot } from '../src/hallwaySnapshot.js';
 import { assignedBusesFromTrips, expandRunsWithTrips, runsWithAssignedBuses } from '../src/routefinderStudents.js';
 import { WAYFINDER_SIGN_IN, needsWayfinderSignIn } from '../src/routefinderLoginStatus.js';
@@ -282,7 +284,11 @@ const midAtInput = document.querySelector('#dark-bus-mid-at');
 const pmAtInput = document.querySelector('#dark-bus-pm-at');
 const earlyMidAtInput = document.querySelector('#dark-bus-early-mid-at');
 const earlyPmAtInput = document.querySelector('#dark-bus-early-pm-at');
-const soundInput = document.querySelector('#dark-bus-sound');
+const flashInput = document.querySelector('#dark-bus-flash');
+const noiseInput = document.querySelector('#dark-bus-noise');
+const noiseEveryInput = document.querySelector('#dark-bus-noise-frequency');
+const noiseSoundInput = document.querySelector('#dark-bus-noise-sound');
+const popupInput = document.querySelector('#dark-bus-popup');
 const coverInput = document.querySelector('#dark-bus-cover');
 const countEl = document.querySelector('#dark-bus-count');
 const alertButton = document.querySelector('#dark-bus-open');
@@ -295,7 +301,11 @@ const studentPage = document.querySelector('#student-check-page');
 const studentPills = document.querySelector('#student-check-pills');
 const studentNote = document.querySelector('#student-check-switch-note');
 const studentGraceInput = document.querySelector('#student-check-grace');
-const studentSoundInput = document.querySelector('#student-check-sound');
+const studentFlashInput = document.querySelector('#student-check-flash');
+const studentNoiseInput = document.querySelector('#student-check-noise');
+const studentNoiseEveryInput = document.querySelector('#student-check-noise-frequency');
+const studentNoiseSoundInput = document.querySelector('#student-check-noise-sound');
+const studentPopupInput = document.querySelector('#student-check-popup');
 const studentCoverInput = document.querySelector('#student-check-cover');
 const studentCountEl = document.querySelector('#student-check-count');
 const studentButton = document.querySelector('#student-check-open');
@@ -876,7 +886,6 @@ function rememberYardReturns(runs, now, zones, schoolKeys, date = new Date()) {
 function acknowledgeRoute(key) {
   const routeKey = String(key || '');
   if (!routeKey) return;
-  stopRouteAlarm(routeKey);
   const acked = new Set(acknowledged());
   if (acked.has(routeKey)) return;
   acked.add(routeKey);
@@ -900,35 +909,52 @@ function setOosStatus(message) {
   el.textContent = message || '';
 }
 
-function alarmTones(key) {
-  let hash = 0;
-  for (const char of String(key || '')) hash = (hash * 33 + char.charCodeAt(0)) >>> 0;
-  const high = 520 + (hash % 7) * 60;
-  return [high, Math.round(high * 0.75)];
+function toneBurst(ctx, at, duration, frequency, type = 'sine', gainValue = 0.18) {
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(Math.max(40, frequency), at);
+  gain.gain.setValueAtTime(0.0001, at);
+  gain.gain.exponentialRampToValueAtTime(gainValue, at + 0.02);
+  gain.gain.exponentialRampToValueAtTime(0.0001, at + duration);
+  osc.connect(gain).connect(ctx.destination);
+  osc.start(at);
+  osc.stop(at + duration + 0.02);
 }
 
-function playAlertSound(key) {
+function playAlertSound(settings) {
   if (!isBoardBack()) return;
   const AudioCtx = window.AudioContext || window.webkitAudioContext;
   if (!AudioCtx) return;
+  const sound = ALARM_SOUNDS.some((item) => item.id === settings?.noiseSound) ? settings.noiseSound : 'beep';
   try {
     const ctx = playAlertSound.ctx || new AudioCtx();
     playAlertSound.ctx = ctx;
     if (ctx.state === 'suspended') ctx.resume().catch(() => {});
     const start = ctx.currentTime;
-    alarmTones(key).forEach((freq, index) => {
+    if (sound === 'double') {
+      toneBurst(ctx, start, 0.12, 880);
+      toneBurst(ctx, start + 0.18, 0.12, 880);
+    } else if (sound === 'chime') {
+      toneBurst(ctx, start, 0.22, 660, 'triangle', 0.16);
+      toneBurst(ctx, start + 0.14, 0.28, 990, 'sine', 0.14);
+    } else if (sound === 'buzz') {
+      toneBurst(ctx, start, 0.28, 180, 'square', 0.07);
+    } else if (sound === 'siren') {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.value = freq;
-      const at = start + index * 0.18;
-      gain.gain.setValueAtTime(0.0001, at);
-      gain.gain.exponentialRampToValueAtTime(0.18, at + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.16);
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(480, start);
+      osc.frequency.linearRampToValueAtTime(960, start + 0.45);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(0.07, start + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.48);
       osc.connect(gain).connect(ctx.destination);
-      osc.start(at);
-      osc.stop(at + 0.17);
-    });
+      osc.start(start);
+      osc.stop(start + 0.5);
+    } else {
+      toneBurst(ctx, start, 0.16, 880);
+    }
   } catch {
     // A browser can block sound until the page has been clicked.
   }
@@ -1016,7 +1042,9 @@ function tileTabHref(id) {
 function openTileTab(id) {
   const href = tileTabHref(id);
   if (!href) return false;
-  return Boolean(window.open(new URL(href, location.origin).toString(), '_blank', 'noopener'));
+  // noopener makes some browsers return null even after the new tab opens.
+  window.open(new URL(href, location.origin).toString(), '_blank', 'noopener');
+  return true;
 }
 
 function boardToolName() {
@@ -1055,26 +1083,35 @@ function isDarkBusPath() {
   return cleanPath(location.pathname) === darkBusPath();
 }
 
-// Beeps stay on the office board. The driver monitor never sounds.
+// Noise stays on the office board. The driver monitor never sounds.
 function alarmSoundOn(settings) {
   if (!isBoardBack()) return false;
-  return Boolean(settings?.sound);
+  return Boolean(settings?.noise);
 }
 
-function selectedFlash(name) {
-  return normalizeFlashLevel(document.querySelector(`input[name="${name}"]:checked`)?.value, 'off');
+function fillSoundSelect(select, soundId) {
+  if (!select) return;
+  const current = [...select.options].map((option) => option.value).join();
+  const next = ALARM_SOUNDS.map((sound) => sound.id).join();
+  if (current !== next) {
+    select.replaceChildren(
+      ...ALARM_SOUNDS.map((sound) => {
+        const option = document.createElement('option');
+        option.value = sound.id;
+        option.textContent = sound.label;
+        return option;
+      })
+    );
+  }
+  select.value = soundId;
 }
 
-function selectFlash(name, level) {
-  const input = document.querySelector(`input[name="${name}"][value="${normalizeFlashLevel(level)}"]`);
-  if (input) input.checked = true;
-}
-
-// The alert pill and the route buttons flash on their own. The Board title stays still.
-function paintAlarmChrome(button, page, level, live) {
+// The alert pill and the route buttons flash together. The Board title stays still.
+function paintAlarmChrome(button, page, flashing, live) {
+  const on = Boolean(flashing) && live;
   button?.classList.toggle('is-live', live);
-  button?.classList.toggle('is-pill-flash', live && flashReaches(level, 'pills'));
-  page?.classList.toggle('is-flash-routes', flashReaches(level, 'buttons'));
+  button?.classList.toggle('is-pill-flash', on);
+  page?.classList.toggle('is-flash-routes', on);
 }
 
 function clearDriverAlarms() {
@@ -1085,8 +1122,10 @@ function clearDriverAlarms() {
   screenFlashFrom = '';
   studentFrameFlash = false;
   document.body.classList.remove('is-flashing');
-  for (const key of routeAlarms.keys()) stopRouteAlarm(key);
-  for (const key of studentAlarms.keys()) stopStudentAlarm(key);
+  stopNoise('dark');
+  stopNoise('student');
+  darkNotice?.sync({ enabled: false, lines: [], heading: '', flash: false });
+  studentNotice?.sync({ enabled: false, lines: [], heading: '', flash: false });
 }
 
 let driverWindowRef = null;
@@ -1164,7 +1203,8 @@ function paintAlert(alerts, settings, now = minutesNow()) {
   const reds = pills.filter((pill) => pill.tone === 'dark');
   latestDarkRoutes = reds.map((pill) => darkBusAlertLabel(pill)).filter(Boolean);
   latestDarkChecking = pills.some((pill) => pill.tone === 'pending');
-  if (!boardSample) publishDarkBusBubble(darkBusBubbleRoutes(pills));
+  const noticeRoutes = darkBusBubbleRoutes(pills);
+  if (!boardSample) publishDarkBusBubble(noticeRoutes, { popup: Boolean(settings.popup) });
 
   if (countEl) {
     countEl.hidden = reds.length === 0;
@@ -1176,13 +1216,20 @@ function paintAlert(alerts, settings, now = minutesNow()) {
   if (darkPage && !darkPage.hidden) paintDarkPage(now, settings);
   const pageOpen = Boolean(darkPage && !darkPage.hidden);
   const coverHolding = Boolean(settings.cover) && pending.length > 0;
-  const screen = flashReaches(settings.flash, 'screen');
-  if (isBoardBack() && fresh.length && screen && !(coverHolding && pageOpen)) flashScreen('dark');
-  else if (!screen) stopScreenFlash('dark');
-  syncRouteAlarms(pending, settings);
+  const flashing = Boolean(settings.flash);
+  if (isBoardBack() && fresh.length && flashing && !(coverHolding && pageOpen)) flashScreen('dark');
+  else if (!flashing) stopScreenFlash('dark');
+  syncNoise('dark', pending, settings);
+  darkNotice?.sync({
+    enabled: Boolean(settings.popup) && !pageOpen,
+    seen: pageOpen,
+    lines: darkBusBubbleLines(noticeRoutes),
+    heading: noticeRoutes.length === 1 ? 'Dark bus' : 'Dark buses',
+    flash: flashing,
+  });
   paintDashTiles();
   const anyFlashing = reds.length > 0;
-  darkPage?.classList.toggle('is-alarming', anyFlashing && screen && pageOpen);
+  darkPage?.classList.toggle('is-alarming', anyFlashing && flashing && pageOpen);
   if (!anyFlashing) stopScreenFlash('dark');
 }
 
@@ -1205,35 +1252,151 @@ function stopScreenFlash(source) {
   document.body.classList.remove('is-flashing');
 }
 
-const routeAlarms = new Map();
-
 window.speechSynthesis?.cancel();
 
-function stopRouteAlarm(key) {
-  const timer = routeAlarms.get(key);
-  if (!timer) return;
-  window.clearInterval(timer);
-  routeAlarms.delete(key);
+let darkNoiseTimer = 0;
+let darkNoiseEveryMs = 0;
+let studentNoiseTimer = 0;
+let studentNoiseEveryMs = 0;
+
+function stopNoise(which) {
+  if (which === 'student') {
+    if (studentNoiseTimer) window.clearInterval(studentNoiseTimer);
+    studentNoiseTimer = 0;
+    studentNoiseEveryMs = 0;
+    return;
+  }
+  if (darkNoiseTimer) window.clearInterval(darkNoiseTimer);
+  darkNoiseTimer = 0;
+  darkNoiseEveryMs = 0;
 }
 
-// Each unacknowledged route keeps its own beep. Clicking that route's pill
-// removes its key, and the other routes keep sounding.
-function syncRouteAlarms(pending, settings) {
-  const audible = alarmSoundOn(settings);
-  const want = new Set(audible ? pending.map(darkBusKey) : []);
-  for (const key of routeAlarms.keys()) {
-    if (!want.has(key)) stopRouteAlarm(key);
+// One noise for the alarm. It keeps playing while any route is still unacknowledged.
+function syncNoise(which, pending, settings) {
+  const every = Math.round(Number(settings?.noiseEvery) * 1000) || 2000;
+  const running = which === 'student' ? studentNoiseTimer : darkNoiseTimer;
+  const runningEvery = which === 'student' ? studentNoiseEveryMs : darkNoiseEveryMs;
+  if (!alarmSoundOn(settings) || !pending.length) {
+    stopNoise(which);
+    return;
   }
-  if (!audible) return;
-  for (const key of want) {
-    if (routeAlarms.has(key)) continue;
-    playAlertSound(key);
-    routeAlarms.set(
-      key,
-      window.setInterval(() => playAlertSound(key), 1500)
-    );
+  if (running && runningEvery === every) return;
+  stopNoise(which);
+  const read = which === 'student' ? studentSettings : alertSettings;
+  playAlertSound(settings);
+  const timer = window.setInterval(() => playAlertSound(read()), every);
+  if (which === 'student') {
+    studentNoiseTimer = timer;
+    studentNoiseEveryMs = every;
+  } else {
+    darkNoiseTimer = timer;
+    darkNoiseEveryMs = every;
   }
 }
+
+function showNoticeDialog(dialog) {
+  raiseNoticeDialog(dialog);
+  if (!dialog || dialog.open) return;
+  try {
+    dialog.showModal();
+  } catch {
+    const body = dialog.ownerDocument?.body;
+    if (body && dialog.parentNode !== body) body.appendChild(dialog);
+    try {
+      dialog.showModal();
+    } catch {
+      // A browser can block a modal until the page has been clicked.
+    }
+  }
+}
+
+function bindNoticeDialog({ dialog, list, title, openButton, dismissButton, onOpen }) {
+  let dismissed = '';
+  let shown = '';
+  let closingForUpdate = false;
+
+  function hide() {
+    shown = '';
+    if (!dialog?.open) return;
+    closingForUpdate = true;
+    dialog.close();
+  }
+
+  dialog?.addEventListener('close', () => {
+    if (closingForUpdate) {
+      closingForUpdate = false;
+      return;
+    }
+    if (!shown) return;
+    dismissed = shown;
+    shown = '';
+  });
+  dismissButton?.addEventListener('click', () => {
+    if (dialog?.open) dialog.close();
+  });
+  openButton?.addEventListener('click', () => {
+    if (dialog?.open) {
+      closingForUpdate = true;
+      dialog.close();
+    }
+    onOpen?.();
+  });
+
+  return {
+    sync({ enabled, seen, lines, heading, flash }) {
+      if (!(dialog instanceof HTMLDialogElement) || !list || !title) return;
+      const signature = (lines || []).join('\n');
+      if (!signature) {
+        dismissed = '';
+        hide();
+        return;
+      }
+      if (seen) dismissed = signature;
+      if (!enabled || signature === dismissed) {
+        hide();
+        return;
+      }
+      raiseNoticeDialog(dialog);
+      title.textContent = heading || '';
+      if (signature !== shown) {
+        list.replaceChildren(
+          ...(lines || []).map((line) => {
+            const item = document.createElement('li');
+            item.textContent = line;
+            return item;
+          })
+        );
+        shown = signature;
+      }
+      dialog.classList.toggle('is-alarming', Boolean(flash));
+      showNoticeDialog(dialog);
+    },
+  };
+}
+
+const darkNotice = bindNoticeDialog({
+  dialog: document.querySelector('#dark-bus-notice'),
+  list: document.querySelector('#dark-bus-notice-list'),
+  title: document.querySelector('#dark-bus-notice-title'),
+  openButton: document.querySelector('#dark-bus-notice-open'),
+  dismissButton: document.querySelector('#dark-bus-notice-dismiss'),
+  onOpen() {
+    openDarkPage();
+    refreshDarkBus();
+  },
+});
+
+const studentNotice = bindNoticeDialog({
+  dialog: document.querySelector('#student-check-notice'),
+  list: document.querySelector('#student-check-notice-list'),
+  title: document.querySelector('#student-check-notice-title'),
+  openButton: document.querySelector('#student-check-notice-open'),
+  dismissButton: document.querySelector('#student-check-notice-dismiss'),
+  onOpen() {
+    openStudentPage();
+    refreshStudentCheck();
+  },
+});
 
 function rememberDarkWatch(date = new Date()) {
   const watched = releaseWatch(withPostedDrivers(watchedRuns(date)));
@@ -1296,7 +1459,6 @@ let paintedStudentPills = '';
 let studentWatch = [];
 let pinnedStudentTab = '';
 let pinnedStudentDuring = '';
-const studentAlarms = new Map();
 
 function studentSettings() {
   return normalizeStudentCheckAlert(readJson(STUDENT_ALERT_KEY, null));
@@ -1364,7 +1526,6 @@ function writeStudentAcknowledged(keys) {
 function acknowledgeStudentRoute(key) {
   const routeKey = String(key || '');
   if (!routeKey) return;
-  stopStudentAlarm(routeKey);
   const acked = new Set(studentAcknowledged());
   if (acked.has(routeKey)) return;
   acked.add(routeKey);
@@ -1385,30 +1546,6 @@ function markStudentCheckDone(key) {
   if (done.has(routeKey)) return;
   done.add(routeKey);
   writeJson(STUDENT_DONE_KEY, { date: boardDate(), keys: [...done] });
-}
-
-function stopStudentAlarm(key) {
-  const timer = studentAlarms.get(key);
-  if (!timer) return;
-  window.clearInterval(timer);
-  studentAlarms.delete(key);
-}
-
-function syncStudentAlarms(pending, settings) {
-  const audible = alarmSoundOn(settings);
-  const want = new Set(audible ? pending.map(studentCheckKey) : []);
-  for (const key of studentAlarms.keys()) {
-    if (!want.has(key)) stopStudentAlarm(key);
-  }
-  if (!audible) return;
-  for (const key of want) {
-    if (studentAlarms.has(key)) continue;
-    playAlertSound(`student:${key}`);
-    studentAlarms.set(
-      key,
-      window.setInterval(() => playAlertSound(`student:${key}`), 1500)
-    );
-  }
 }
 
 function shownStudentTab(now, screenSettings) {
@@ -1479,10 +1616,11 @@ function paintStudentAlert(alerts, settings, context, now) {
     clearDriverAlarms();
     return;
   }
-  const reds = studentCheckPills(studentWatch, now, settings.graceMinutes, { ...context, acknowledged: [...ackedSet] }).filter(
-    (pill) => pill.tone === 'dark'
-  );
+  const pills = studentCheckPills(studentWatch, now, settings.graceMinutes, { ...context, acknowledged: [...ackedSet] });
+  const reds = pills.filter((pill) => pill.tone === 'dark');
+  const noticeRoutes = studentCheckBubbleRoutes(pills);
   latestStudentRoutes = reds.map(routeLabelOf).filter(Boolean);
+  if (!boardSample) publishStudentCheckBubble(noticeRoutes, { popup: Boolean(settings.popup) });
   if (studentCountEl) {
     studentCountEl.hidden = reds.length === 0;
     studentCountEl.textContent = String(reds.length);
@@ -1495,12 +1633,19 @@ function paintStudentAlert(alerts, settings, context, now) {
   const anyFlashing = reds.length > 0;
   if (fresh.length) studentFrameFlash = true;
   if (!anyFlashing) studentFrameFlash = false;
-  const screen = flashReaches(settings.flash, 'screen');
-  if (isBoardBack() && fresh.length && screen && !(coverHolding && pageOpen)) flashScreen('student');
-  else if (!screen) stopScreenFlash('student');
-  syncStudentAlarms(pending, settings);
+  const flashing = Boolean(settings.flash);
+  if (isBoardBack() && fresh.length && flashing && !(coverHolding && pageOpen)) flashScreen('student');
+  else if (!flashing) stopScreenFlash('student');
+  syncNoise('student', pending, settings);
+  studentNotice?.sync({
+    enabled: Boolean(settings.popup) && !pageOpen,
+    seen: pageOpen,
+    lines: studentCheckBubbleLines(noticeRoutes),
+    heading: noticeRoutes.length === 1 ? 'Student Check' : 'Student Checks',
+    flash: flashing,
+  });
   paintDashTiles();
-  const frame = studentFrameFlash && anyFlashing && screen;
+  const frame = studentFrameFlash && anyFlashing && flashing;
   studentPage?.classList.toggle('is-alarming', frame && pageOpen);
   if (!frame) stopScreenFlash('student');
 }
@@ -1547,18 +1692,14 @@ function pendingStudentAlerts() {
 function fillStudentForm() {
   const settings = studentSettings();
   if (studentGraceInput) studentGraceInput.value = String(settings.graceMinutes);
-  if (studentSoundInput) studentSoundInput.checked = settings.sound;
-  selectFlash('student-check-flash', settings.flash);
+  if (studentFlashInput) studentFlashInput.checked = settings.flash;
+  if (studentNoiseInput) studentNoiseInput.checked = settings.noise;
+  if (studentNoiseEveryInput && document.activeElement !== studentNoiseEveryInput) {
+    studentNoiseEveryInput.value = String(settings.noiseEvery);
+  }
+  fillSoundSelect(studentNoiseSoundInput, settings.noiseSound);
+  if (studentPopupInput) studentPopupInput.checked = settings.popup;
   if (studentCoverInput) studentCoverInput.checked = settings.cover;
-  paintStudentMute();
-}
-
-function paintStudentMute() {
-  const button = document.querySelector('#student-check-mute');
-  if (!button) return;
-  const muted = !studentSettings().sound;
-  button.setAttribute('aria-pressed', muted ? 'true' : 'false');
-  button.textContent = muted ? 'Unmute Alerts' : 'Mute Alerts';
 }
 
 function saveStudentSettings() {
@@ -1566,16 +1707,21 @@ function saveStudentSettings() {
   const next = normalizeStudentCheckAlert({
     ...studentSettings(),
     graceMinutes: Number(studentGraceInput?.value),
-    sound: Boolean(studentSoundInput?.checked),
-    flash: selectedFlash('student-check-flash'),
+    flash: Boolean(studentFlashInput?.checked),
+    noise: Boolean(studentNoiseInput?.checked),
+    noiseEvery: Number(studentNoiseEveryInput?.value),
+    noiseSound: studentNoiseSoundInput?.value,
+    popup: Boolean(studentPopupInput?.checked),
     cover: Boolean(studentCoverInput?.checked),
   });
   writeJson(STUDENT_ALERT_KEY, next);
   if (document.activeElement !== studentGraceInput && studentGraceInput) {
     studentGraceInput.value = String(next.graceMinutes);
   }
+  if (document.activeElement !== studentNoiseEveryInput && studentNoiseEveryInput) {
+    studentNoiseEveryInput.value = String(next.noiseEvery);
+  }
   paintBoard();
-  paintStudentMute();
   setNamedStatus(studentConfigStatus, 'Saved.');
 }
 
@@ -2416,18 +2562,14 @@ function fillSettingsForm() {
   if (pmAtInput) pmAtInput.value = settings.pmAt;
   if (earlyMidAtInput) earlyMidAtInput.value = settings.earlyMidAt;
   if (earlyPmAtInput) earlyPmAtInput.value = settings.earlyPmAt;
-  if (soundInput) soundInput.checked = settings.sound;
-  selectFlash('dark-bus-flash', settings.flash);
+  if (flashInput) flashInput.checked = settings.flash;
+  if (noiseInput) noiseInput.checked = settings.noise;
+  if (noiseEveryInput && document.activeElement !== noiseEveryInput) {
+    noiseEveryInput.value = String(settings.noiseEvery);
+  }
+  fillSoundSelect(noiseSoundInput, settings.noiseSound);
+  if (popupInput) popupInput.checked = settings.popup;
   if (coverInput) coverInput.checked = settings.cover;
-  paintMuteButton();
-}
-
-function paintMuteButton() {
-  const button = document.querySelector('#dark-bus-mute');
-  if (!button) return;
-  const muted = !alertSettings().sound;
-  button.setAttribute('aria-pressed', muted ? 'true' : 'false');
-  button.textContent = muted ? 'Unmute Alerts' : 'Mute Alerts';
 }
 
 function pendingAlerts() {
@@ -2532,12 +2674,16 @@ function saveDarkSettings() {
     pmAt,
     earlyMidAt,
     earlyPmAt,
-    sound: Boolean(soundInput?.checked),
-    flash: selectedFlash('dark-bus-flash'),
+    flash: Boolean(flashInput?.checked),
+    noise: Boolean(noiseInput?.checked),
+    noiseEvery: Number(noiseEveryInput?.value),
+    noiseSound: noiseSoundInput?.value,
+    popup: Boolean(popupInput?.checked),
     cover: Boolean(coverInput?.checked),
   });
   writeJson(ALERT_KEY, next);
   if (document.activeElement !== graceInput && graceInput) graceInput.value = String(next.graceMinutes);
+  if (document.activeElement !== noiseEveryInput && noiseEveryInput) noiseEveryInput.value = String(next.noiseEvery);
   if (document.activeElement !== earlyMidAtInput && earlyMidAtInput) earlyMidAtInput.value = next.earlyMidAt;
   if (document.activeElement !== earlyPmAtInput && earlyPmAtInput) earlyPmAtInput.value = next.earlyPmAt;
   if (before !== darkBusScreen(minutesNow(), darkScreenSettings())) {
@@ -2545,26 +2691,24 @@ function saveDarkSettings() {
     pinnedDuring = '';
   }
   paintBoard();
-  paintMuteButton();
   setNamedStatus(configStatus, 'Saved.');
 }
 
-document.querySelector('#dark-bus-mute')?.addEventListener('click', () => {
-  if (!isBoardBack()) return;
-  const next = normalizeDarkBusAlert({ ...alertSettings(), sound: !alertSettings().sound });
-  writeJson(ALERT_KEY, next);
-  if (soundInput) soundInput.checked = next.sound;
-  paintMuteButton();
-  refreshDarkBus();
-});
+function previewNoiseChoice(event, settings) {
+  const id = event.target?.id || '';
+  const soundField = id.endsWith('noise-sound');
+  const frequencyField = id.endsWith('noise-frequency');
+  if (soundField || (frequencyField && !settings?.noise)) playAlertSound(settings);
+}
 
 document.querySelector('#dark-bus-config-form')?.addEventListener('submit', (event) => {
   event.preventDefault();
   saveDarkSettings();
 });
 
-document.querySelector('#dark-bus-config-form')?.addEventListener('change', () => {
+document.querySelector('#dark-bus-config-form')?.addEventListener('change', (event) => {
   saveDarkSettings();
+  previewNoiseChoice(event, alertSettings());
 });
 
 document.querySelector('#student-check-page')?.addEventListener('click', (event) => {
@@ -2623,22 +2767,14 @@ document.querySelector('#student-check-close')?.addEventListener('click', () => 
   tryCloseStudentPage();
 });
 
-document.querySelector('#student-check-mute')?.addEventListener('click', () => {
-  if (!isBoardBack()) return;
-  const next = normalizeStudentCheckAlert({ ...studentSettings(), sound: !studentSettings().sound });
-  writeJson(STUDENT_ALERT_KEY, next);
-  if (studentSoundInput) studentSoundInput.checked = next.sound;
-  paintStudentMute();
-  refreshStudentCheck();
-});
-
 document.querySelector('#student-check-config-form')?.addEventListener('submit', (event) => {
   event.preventDefault();
   saveStudentSettings();
 });
 
-document.querySelector('#student-check-config-form')?.addEventListener('change', () => {
+document.querySelector('#student-check-config-form')?.addEventListener('change', (event) => {
   saveStudentSettings();
+  previewNoiseChoice(event, studentSettings());
 });
 
 function applyAbsenceMode(mode) {
@@ -6923,9 +7059,11 @@ function mountOfficeWindows() {
       }
       const tile = event.target.closest('[data-tile-open]');
       if (!tile || !canvas.contains(tile)) return;
-      if (!openTileTab(tile.dataset.tileOpen)) return;
+      // Stop the tile's own click handler. That handler used to open the tool
+      // on this page, and window.open's null return let it run after the new tab.
       event.preventDefault();
       event.stopPropagation();
+      openTileTab(tile.dataset.tileOpen);
     },
     true
   );

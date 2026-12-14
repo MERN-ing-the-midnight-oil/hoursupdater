@@ -101,7 +101,7 @@ import { recentRouteChanges, recordedBy } from '../src/recentChanges.js';
 import { shouldDeferSharedUiRefresh } from '../src/sharedUiRefresh.js';
 import { ensureExampleRoutes, isSampleOffice } from './exampleRoutes.js';
 import { mountClockDesk } from './clockDesk.js';
-import { mountDarkBusBubble } from './darkBusBubble.js';
+import { mountDarkBusBubble, mountStudentCheckBubble } from './darkBusBubble.js';
 import { mountTimesheetReader } from './timesheetReader.js';
 import {
   externalTimeclockScreens,
@@ -8059,3 +8059,4 @@ startAccounts({
 
 initCitations();
 mountDarkBusBubble();
+mountStudentCheckBubble();

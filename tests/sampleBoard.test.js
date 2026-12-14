@@ -37,8 +37,10 @@ describe('sample Dispatch Dash', () => {
       preview.outOfService.map((row) => row.usualBus).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })),
       ['2', '3', '5', '6', '7', '8', '9', '12', '14', '17', '18', '19', '21', '22', '25', '41', '47', '60']
     );
-    assert.equal(preview.darkAlert.sound, false);
-    assert.equal(preview.studentAlert.sound, false);
+    assert.equal(preview.darkAlert.noise, false);
+    assert.equal(preview.darkAlert.popup, true);
+    assert.equal(preview.studentAlert.noise, false);
+    assert.equal(preview.studentAlert.popup, true);
   });
 
   it('shows available drivers, a dark bus, and a student check from the example runs', () => {

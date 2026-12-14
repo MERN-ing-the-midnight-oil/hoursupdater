@@ -12296,8 +12296,16 @@ button.kiosk-name.is-absent .kiosk-status {
 }
 
 .board-dark-settings input[type='number'],
-.board-dark-settings input[type='time'] {
+.board-dark-settings input[type='time'],
+.board-dark-settings select {
   width: 100%;
+}
+
+.board-dark-noise {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin: -0.2rem 0 0 1.55rem;
 }
 
 .board-dark-settings .board-check {
@@ -15003,6 +15011,33 @@ button.board-alert-dismiss:hover {
 
 .board-alert-dialog {
   width: min(40rem, calc(100vw - 2rem));
+  border: 4px solid #9b2c1f;
+}
+
+.board-alert-dialog h2 {
+  margin: 0;
+  color: #9b2c1f;
+}
+
+.board-alert-dialog ul {
+  margin: 0;
+  padding-left: 1.2rem;
+}
+
+.board-alert-dialog li {
+  font-weight: 650;
+}
+
+.board-alert-dialog.is-student {
+  border-color: #1a3f72;
+}
+
+.board-alert-dialog.is-student h2 {
+  color: #1a3f72;
+}
+
+.board-alert-dialog.is-student.is-alarming {
+  animation-name: board-student-alarm;
 }
 
 .board-alert-dialog.is-live {
@@ -15154,6 +15189,18 @@ button.board-alert-dismiss:hover {
   50% {
     background: #ffe8e3;
     box-shadow: inset 0 0 0 14px rgba(155, 44, 31, 0.9);
+  }
+}
+
+@keyframes board-student-alarm {
+  0%,
+  100% {
+    background: #fff;
+    box-shadow: inset 0 0 0 0 rgba(26, 63, 114, 0);
+  }
+  50% {
+    background: #e7f0fb;
+    box-shadow: inset 0 0 0 14px rgba(26, 63, 114, 0.9);
   }
 }
 

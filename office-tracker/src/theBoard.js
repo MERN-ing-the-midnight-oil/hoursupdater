@@ -101,33 +101,76 @@ function escapeHtml(value) {
     .replace(/"/g, '&quot;');
 }
 
-// How far an alarm flash reaches. Sound is separate, so a pill can flash with no noise.
-// off: nothing flashes. buttons: the route buttons inside the alert.
-// pills: those buttons, and the alert pill on The Board. screen: the whole screen too.
-export const FLASH_LEVELS = Object.freeze(['off', 'buttons', 'pills', 'screen']);
+// The noise choices. Frequency is how many seconds pass between each play.
+export const ALARM_SOUNDS = Object.freeze([
+  Object.freeze({ id: 'beep', label: 'Beep' }),
+  Object.freeze({ id: 'double', label: 'Double beep' }),
+  Object.freeze({ id: 'chime', label: 'Chime' }),
+  Object.freeze({ id: 'buzz', label: 'Buzz' }),
+  Object.freeze({ id: 'siren', label: 'Siren' }),
+]);
 
-export function normalizeFlashLevel(value, fallback = 'screen') {
-  // Older saves stored a checkbox. Off meant no screen wash; the route buttons still flashed.
-  if (value === false) return 'buttons';
-  if (value === 'off') return 'off';
-  if (value === true || value === 'screen') return 'screen';
-  if (value === 'buttons' || value === 'pills') return value;
+export const DEFAULT_NOISE_EVERY = 2;
+export const DEFAULT_NOISE_SOUND = 'beep';
+
+const ALARM_SOUND_IDS = new Set(ALARM_SOUNDS.map((sound) => sound.id));
+
+export function normalizeNoiseEvery(value, fallback = DEFAULT_NOISE_EVERY) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return fallback;
+  return Math.min(30, Math.max(1, Math.round(number)));
+}
+
+export function normalizeNoiseSound(value, fallback = DEFAULT_NOISE_SOUND) {
+  const id = String(value ?? '').trim().toLowerCase();
+  return ALARM_SOUND_IDS.has(id) ? id : fallback;
+}
+
+// Older saves stored how far a flash reached. Anything but "off" still flashed.
+// A checkbox saved as false kept the route buttons flashing. A newer save stores
+// a real on/off switch beside noise and popup.
+function savedFlashOn(saved, fallback = true) {
+  const value = saved?.flash;
+  if (value == null) return fallback;
+  if (value === 'off') return false;
+  if (value === true || value === 'screen' || value === 'buttons' || value === 'pills') return true;
+  if (value === false) {
+    const legacy = saved?.noise == null && saved?.popup == null && saved?.noiseEvery == null && saved?.noiseSound == null;
+    return legacy ? true : false;
+  }
   return fallback;
 }
 
-// A higher level includes the lower ones. Screen flashes the pills and the route buttons too.
-export function flashReaches(level, reach) {
-  const rank = { off: 0, buttons: 1, pills: 2, screen: 3 };
-  const need = { buttons: 1, pills: 2, screen: 3 };
-  return (rank[normalizeFlashLevel(level, 'off')] || 0) >= (need[reach] || 0);
+function savedNoiseOn(saved, fallback = true) {
+  if (saved?.noise != null) return Boolean(saved.noise);
+  if (saved?.sound != null) return Boolean(saved.sound);
+  return fallback;
+}
+
+function savedPopupOn(saved, fallback = true) {
+  if (saved?.popup == null) return fallback;
+  return Boolean(saved.popup);
+}
+
+function alarmChoices(saved, defaults) {
+  return {
+    flash: savedFlashOn(saved, defaults.flash),
+    noise: savedNoiseOn(saved, defaults.noise),
+    popup: savedPopupOn(saved, defaults.popup),
+    noiseEvery: normalizeNoiseEvery(saved?.noiseEvery, defaults.noiseEvery),
+    noiseSound: normalizeNoiseSound(saved?.noiseSound, defaults.noiseSound),
+  };
 }
 
 // Dark Bus Alert waits this long after clock-in before a missing Power On pops up.
-// Sound is on so a wall display is heard, not only seen.
+// Flashing, noise, and the pop up notice are each their own switch.
 export const DEFAULT_DARK_BUS_ALERT = Object.freeze({
   graceMinutes: 5,
-  sound: true,
-  flash: 'screen',
+  flash: true,
+  noise: true,
+  popup: true,
+  noiseEvery: DEFAULT_NOISE_EVERY,
+  noiseSound: DEFAULT_NOISE_SOUND,
   cover: true,
   // A regular day follows the clock from AM to MID, then MID to PM.
   midAt: '09:30',
@@ -144,8 +187,11 @@ export const DEFAULT_DARK_BUS_ALERT = Object.freeze({
 // The clock starts once the bus has left the yard, visited a school, and returned.
 export const DEFAULT_STUDENT_CHECK_ALERT = Object.freeze({
   graceMinutes: 10,
-  sound: true,
-  flash: 'screen',
+  flash: true,
+  noise: true,
+  popup: true,
+  noiseEvery: DEFAULT_NOISE_EVERY,
+  noiseSound: 'chime',
   cover: true,
 });
 
@@ -181,8 +227,7 @@ export function normalizeDarkBusAlert(saved) {
     : DEFAULT_DARK_BUS_ALERT.graceMinutes;
   return {
     graceMinutes,
-    sound: saved?.sound == null ? DEFAULT_DARK_BUS_ALERT.sound : Boolean(saved.sound),
-    flash: saved?.flash == null ? DEFAULT_DARK_BUS_ALERT.flash : normalizeFlashLevel(saved.flash),
+    ...alarmChoices(saved, DEFAULT_DARK_BUS_ALERT),
     cover: saved?.cover == null ? DEFAULT_DARK_BUS_ALERT.cover : Boolean(saved.cover),
     midAt: savedClock(saved?.midAt, DEFAULT_DARK_BUS_ALERT.midAt),
     pmAt: savedClock(saved?.pmAt, DEFAULT_DARK_BUS_ALERT.pmAt),
@@ -199,8 +244,7 @@ export function normalizeStudentCheckAlert(saved) {
     : DEFAULT_STUDENT_CHECK_ALERT.graceMinutes;
   return {
     graceMinutes,
-    sound: saved?.sound == null ? DEFAULT_STUDENT_CHECK_ALERT.sound : Boolean(saved.sound),
-    flash: saved?.flash == null ? DEFAULT_STUDENT_CHECK_ALERT.flash : normalizeFlashLevel(saved.flash),
+    ...alarmChoices(saved, DEFAULT_STUDENT_CHECK_ALERT),
     cover: saved?.cover == null ? DEFAULT_STUDENT_CHECK_ALERT.cover : Boolean(saved.cover),
   };
 }
@@ -503,13 +547,12 @@ export function darkBusAlertLabel(alert) {
   return [route ? `Route ${route}` : '', who, bus ? `Bus ${bus}` : ''].filter(Boolean).join(', ');
 }
 
-// Routes whose alarm is flashing. Teamster Tracker reads this list for the red notice.
-export function darkBusBubbleRoutes(pills) {
+function bubbleRoutes(pills, keyOf) {
   const seen = new Set();
   const routes = [];
   for (const pill of pills || []) {
     if (pill?.tone !== 'dark') continue;
-    const key = darkBusKey(pill);
+    const key = keyOf(pill);
     if (!key || seen.has(key)) continue;
     seen.add(key);
     routes.push({
@@ -523,20 +566,35 @@ export function darkBusBubbleRoutes(pills) {
   return routes;
 }
 
+function bubbleSentence(item, ending, empty) {
+  const route = clean(item?.route);
+  const bus = clean(item?.bus);
+  const driver = clean(item?.driver);
+  const who = driver && !/^(no driver|open)$/i.test(driver) ? driver : '';
+  const run = clean(item?.run).toUpperCase();
+  const piece = route && run ? ` ${run}` : '';
+  const head = [route ? `Route ${route}${piece}` : '', who].filter(Boolean).join(', ');
+  if (head && bus) return `${head}, bus ${bus}, ${ending}`;
+  if (head) return `${head} ${ending}`;
+  if (bus) return `Bus ${bus} ${ending}`;
+  return empty;
+}
+
+// Routes whose alarm is on. Teamster Tracker reads this list for the pop up notice.
+export function darkBusBubbleRoutes(pills) {
+  return bubbleRoutes(pills, darkBusKey);
+}
+
 export function darkBusBubbleLines(routes) {
-  return (routes || []).map((item) => {
-    const route = clean(item?.route);
-    const bus = clean(item?.bus);
-    const driver = clean(item?.driver);
-    const who = driver && !/^(no driver|open)$/i.test(driver) ? driver : '';
-    const run = clean(item?.run).toUpperCase();
-    const piece = route && run ? ` ${run}` : '';
-    const head = [route ? `Route ${route}${piece}` : '', who].filter(Boolean).join(', ');
-    if (head && bus) return `${head}, bus ${bus}, has a dark bus.`;
-    if (head) return `${head} has a dark bus.`;
-    if (bus) return `Bus ${bus} has a dark bus.`;
-    return 'A route has a dark bus.';
-  });
+  return (routes || []).map((item) => bubbleSentence(item, 'has a dark bus.', 'A route has a dark bus.'));
+}
+
+export function studentCheckBubbleRoutes(pills) {
+  return bubbleRoutes(pills, studentCheckKey);
+}
+
+export function studentCheckBubbleLines(routes) {
+  return (routes || []).map((item) => bubbleSentence(item, 'needs a Student Check.', 'A route needs a Student Check.'));
 }
 
 // Two lines for a route with no Power On for this run: minutes since clock-in, and that status.
@@ -2653,8 +2711,11 @@ export function sampleBoardPreview(date = new Date()) {
     announcementTypes,
     darkAlert: {
       graceMinutes: 5,
-      sound: false,
-      flash: 'buttons',
+      flash: true,
+      noise: false,
+      popup: true,
+      noiseEvery: DEFAULT_NOISE_EVERY,
+      noiseSound: DEFAULT_NOISE_SOUND,
       cover: true,
       midAt: '09:30',
       pmAt: '13:00',
@@ -2664,8 +2725,11 @@ export function sampleBoardPreview(date = new Date()) {
     },
     studentAlert: {
       graceMinutes: 10,
-      sound: false,
-      flash: 'buttons',
+      flash: true,
+      noise: false,
+      popup: true,
+      noiseEvery: DEFAULT_NOISE_EVERY,
+      noiseSound: 'chime',
       cover: true,
     },
     schoolVisitKeys: [owed, checked],

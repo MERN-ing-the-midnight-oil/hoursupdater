@@ -20,7 +20,7 @@
     <link rel="icon" href="./favicon.ico" sizes="48x48" />
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="./styles.css" />
-    <link rel="stylesheet" href="./office.css?v=board-dash-53" />
+    <link rel="stylesheet" href="./office.css?v=board-dash-57" />
   </head>
   <body class="the-board-page">
     <script>
@@ -310,7 +310,6 @@
         </a>
         <button type="button" class="board-home" data-board-home>Dispatch Dash</button>
         <h1 id="dark-bus-title" class="board-dark-title">Dark Bus Alerts</h1>
-        <button type="button" class="board-mute" id="dark-bus-mute" aria-pressed="false">Mute Alerts</button>
       </div>
       <div class="board-dark-bar">
         <div class="board-dark-tabs" role="tablist" aria-label="Dark Bus run">
@@ -356,32 +355,34 @@
           </fieldset>
           <label class="board-check">
             <input id="dark-bus-cover" type="checkbox" />
-            Keep Dark Bus open while a route is alarming. Each route flashes and beeps on its own until that route's pill is clicked or the bus powers on.
+            Keep Dark Bus open while a route is alarming. Click that route's pill, or wait for the bus to power on.
           </label>
           <fieldset class="board-dark-times">
-            <legend>Flashing</legend>
-            <p class="board-dark-time-hint">Flashing makes no sound. Leave the alarm off if the pill should flash quietly.</p>
+            <legend>Alerts</legend>
             <label class="board-check">
-              <input type="radio" name="dark-bus-flash" value="off" />
-              No flashing
+              <input id="dark-bus-flash" type="checkbox" />
+              Flashing
             </label>
             <label class="board-check">
-              <input type="radio" name="dark-bus-flash" value="buttons" />
-              Flash the buttons in this alert only
+              <input id="dark-bus-noise" type="checkbox" />
+              Noise
             </label>
+            <div class="board-dark-noise">
+              <label>
+                Frequency
+                <input id="dark-bus-noise-frequency" type="number" min="1" max="30" step="1" inputmode="numeric" />
+              </label>
+              <p class="board-dark-time-hint">Seconds between each noise.</p>
+              <label>
+                Sound
+                <select id="dark-bus-noise-sound"></select>
+              </label>
+            </div>
             <label class="board-check">
-              <input type="radio" name="dark-bus-flash" value="pills" />
-              Also flash the Dark Bus Alerts pill
-            </label>
-            <label class="board-check">
-              <input type="radio" name="dark-bus-flash" value="screen" />
-              Flash the whole screen
+              <input id="dark-bus-popup" type="checkbox" />
+              Pop up Notice
             </label>
           </fieldset>
-          <label class="board-check">
-            <input id="dark-bus-sound" type="checkbox" />
-            Play each route's alarm until that route's pill is clicked
-          </label>
           <p id="dark-bus-config-status" class="status" role="status" hidden></p>
         </form>
       </div>
@@ -399,7 +400,6 @@
         </a>
         <button type="button" class="board-home" data-board-home>Dispatch Dash</button>
         <h1 id="student-check-title" class="board-dark-title">Student Check Alerts</h1>
-        <button type="button" class="board-mute" id="student-check-mute" aria-pressed="false">Mute Alerts</button>
       </div>
       <div class="board-dark-bar">
         <div class="board-dark-tabs" role="tablist" aria-label="Student Check run">
@@ -423,32 +423,34 @@
           </label>
           <label class="board-check">
             <input id="student-check-cover" type="checkbox" />
-            Keep Student Check open while a route is alarming. Each route flashes and beeps on its own until that route's pill is clicked or the Student Check comes in.
+            Keep Student Check open while a route is alarming. Click that route's pill, or wait for the Student Check to come in.
           </label>
           <fieldset class="board-dark-times">
-            <legend>Flashing</legend>
-            <p class="board-dark-time-hint">Flashing makes no sound. Leave the alarm off if the pill should flash quietly.</p>
+            <legend>Alerts</legend>
             <label class="board-check">
-              <input type="radio" name="student-check-flash" value="off" />
-              No flashing
+              <input id="student-check-flash" type="checkbox" />
+              Flashing
             </label>
             <label class="board-check">
-              <input type="radio" name="student-check-flash" value="buttons" />
-              Flash the buttons in this alert only
+              <input id="student-check-noise" type="checkbox" />
+              Noise
             </label>
+            <div class="board-dark-noise">
+              <label>
+                Frequency
+                <input id="student-check-noise-frequency" type="number" min="1" max="30" step="1" inputmode="numeric" />
+              </label>
+              <p class="board-dark-time-hint">Seconds between each noise.</p>
+              <label>
+                Sound
+                <select id="student-check-noise-sound"></select>
+              </label>
+            </div>
             <label class="board-check">
-              <input type="radio" name="student-check-flash" value="pills" />
-              Also flash the Student Check Alerts pill
-            </label>
-            <label class="board-check">
-              <input type="radio" name="student-check-flash" value="screen" />
-              Flash the whole screen
+              <input id="student-check-popup" type="checkbox" />
+              Pop up Notice
             </label>
           </fieldset>
-          <label class="board-check">
-            <input id="student-check-sound" type="checkbox" />
-            Play each route's alarm until that route's pill is clicked
-          </label>
           <p id="student-check-config-status" class="status" role="status" hidden></p>
         </form>
       </div>
@@ -1112,6 +1114,24 @@
       </form>
     </dialog>
 
+    <dialog id="dark-bus-notice" class="board-alert-dialog" aria-labelledby="dark-bus-notice-title">
+      <h2 id="dark-bus-notice-title">Dark bus</h2>
+      <ul id="dark-bus-notice-list"></ul>
+      <div class="board-dialog-actions">
+        <button type="button" id="dark-bus-notice-open">Open Dark Bus</button>
+        <button type="button" class="secondary" id="dark-bus-notice-dismiss">Dismiss</button>
+      </div>
+    </dialog>
+
+    <dialog id="student-check-notice" class="board-alert-dialog is-student" aria-labelledby="student-check-notice-title">
+      <h2 id="student-check-notice-title">Student Check</h2>
+      <ul id="student-check-notice-list"></ul>
+      <div class="board-dialog-actions">
+        <button type="button" id="student-check-notice-open">Open Student Check</button>
+        <button type="button" class="secondary" id="student-check-notice-dismiss">Dismiss</button>
+      </div>
+    </dialog>
+
     <dialog id="available-settings-dialog" class="board-dialog" aria-labelledby="available-settings-title">
       <form id="available-settings-form">
         <h2 id="available-settings-title">Available drivers</h2>
@@ -1263,6 +1283,6 @@
         reveal();
       })();
     </script>
-    <script type="module" src="./the-board.js?v=board-dash-56"></script>
+    <script type="module" src="./the-board.js?v=board-dash-57"></script>
   </body>
 </html>

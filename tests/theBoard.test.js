@@ -148,7 +148,7 @@ import {
   normalizeDarkBusAlert,
   normalizeStudentCheckAlert,
   normalizeAvailableDrivers,
-  flashReaches,
+  studentCheckBubbleLines,
   isStudentCheckConfig,
   countsAsStudentCheck,
   studentCheckDepartures,
@@ -201,8 +201,11 @@ describe('dark bus alert', () => {
   it('waits five minutes and plays a sound unless the yard changes that', () => {
     assert.deepEqual(normalizeDarkBusAlert(null), {
       graceMinutes: 5,
-      sound: true,
-      flash: 'screen',
+      flash: true,
+      noise: true,
+      popup: true,
+      noiseEvery: 2,
+      noiseSound: 'beep',
       cover: true,
       midAt: '09:30',
       pmAt: '13:00',
@@ -212,8 +215,11 @@ describe('dark bus alert', () => {
     });
     assert.deepEqual(normalizeDarkBusAlert({ graceMinutes: 0, sound: false, flash: false, cover: false }), {
       graceMinutes: 0,
-      sound: false,
-      flash: 'buttons',
+      flash: true,
+      noise: false,
+      popup: true,
+      noiseEvery: 2,
+      noiseSound: 'beep',
       cover: false,
       midAt: '09:30',
       pmAt: '13:00',
@@ -229,24 +235,21 @@ describe('dark bus alert', () => {
     assert.equal(normalizeDarkBusAlert({ earlyMidAt: 'noon' }).earlyMidAt, '');
     assert.equal(normalizeDarkBusAlert({ earlyPmAt: 'noon' }).earlyPmAt, '11:00');
     assert.equal(normalizeDarkBusAlert({ midAt: 'noon' }).midAt, '09:30');
-    assert.equal(normalizeDarkBusAlert({ sound: false }).flash, 'screen');
-    assert.equal(normalizeDarkBusAlert({ flash: false }).flash, 'buttons');
-    assert.equal(normalizeDarkBusAlert({ flash: 'off' }).flash, 'off');
-    assert.equal(normalizeDarkBusAlert({ flash: true }).flash, 'screen');
-    assert.equal(normalizeDarkBusAlert({ flash: 'buttons' }).flash, 'buttons');
-    assert.equal(normalizeDarkBusAlert({ flash: 'pills' }).flash, 'pills');
-    assert.equal(normalizeDarkBusAlert({ flash: 'nope' }).flash, 'screen');
-    assert.equal(flashReaches('off', 'buttons'), false);
-    assert.equal(flashReaches('buttons', 'buttons'), true);
-    assert.equal(flashReaches('buttons', 'pills'), false);
-    assert.equal(flashReaches('pills', 'buttons'), true);
-    assert.equal(flashReaches('pills', 'pills'), true);
-    assert.equal(flashReaches('pills', 'screen'), false);
-    assert.equal(flashReaches(false, 'buttons'), true);
-    assert.equal(flashReaches(false, 'pills'), false);
-    assert.equal(flashReaches('off', 'screen'), false);
-    assert.equal(flashReaches(true, 'pills'), true);
-    assert.equal(flashReaches('screen', 'screen'), true);
+    assert.equal(normalizeDarkBusAlert({ sound: false }).flash, true);
+    assert.equal(normalizeDarkBusAlert({ sound: false }).noise, false);
+    assert.equal(normalizeDarkBusAlert({ flash: 'off' }).flash, false);
+    assert.equal(normalizeDarkBusAlert({ flash: true }).flash, true);
+    assert.equal(normalizeDarkBusAlert({ flash: 'buttons' }).flash, true);
+    assert.equal(normalizeDarkBusAlert({ flash: 'pills' }).flash, true);
+    assert.equal(normalizeDarkBusAlert({ flash: 'nope' }).flash, true);
+    assert.equal(normalizeDarkBusAlert({ flash: false, noise: false, popup: false }).flash, false);
+    assert.equal(normalizeDarkBusAlert({ flash: false, noise: true, popup: true }).noise, true);
+    assert.equal(normalizeDarkBusAlert({ popup: false }).popup, false);
+    assert.equal(normalizeDarkBusAlert({ noiseEvery: 0 }).noiseEvery, 1);
+    assert.equal(normalizeDarkBusAlert({ noiseEvery: 90 }).noiseEvery, 30);
+    assert.equal(normalizeDarkBusAlert({ noiseEvery: 'soon' }).noiseEvery, 2);
+    assert.equal(normalizeDarkBusAlert({ noiseSound: 'SIREN' }).noiseSound, 'siren');
+    assert.equal(normalizeDarkBusAlert({ noiseSound: 'nope' }).noiseSound, 'beep');
     assert.equal(normalizeDarkBusAlert({ sound: false }).cover, true);
     assert.equal(normalizeDarkBusAlert({ graceMinutes: 90 }).graceMinutes, 60);
     assert.equal(normalizeDarkBusAlert({ graceMinutes: 'soon' }).graceMinutes, 5);
@@ -731,6 +734,10 @@ describe('dark bus screen', () => {
       'Route S 13 has a dark bus.',
       'Bus 40 has a dark bus.',
     ]);
+    assert.deepEqual(
+      studentCheckBubbleLines([{ route: '12', run: 'PM', driver: 'Ada', bus: '40' }]),
+      ['Route 12 PM, Ada, bus 40, needs a Student Check.']
+    );
   });
 
   it('groups route pills that share a start and shows the driver', () => {
@@ -3970,16 +3977,20 @@ describe('student check alerts', () => {
 
   it('starts the wait at 10 minutes', () => {
     assert.equal(normalizeStudentCheckAlert(null).graceMinutes, 10);
-    assert.equal(normalizeStudentCheckAlert(null).flash, 'screen');
+    assert.equal(normalizeStudentCheckAlert(null).flash, true);
+    assert.equal(normalizeStudentCheckAlert(null).noise, true);
+    assert.equal(normalizeStudentCheckAlert(null).popup, true);
+    assert.equal(normalizeStudentCheckAlert(null).noiseSound, 'chime');
+    assert.equal(normalizeStudentCheckAlert(null).noiseEvery, 2);
     assert.equal(normalizeStudentCheckAlert({ graceMinutes: 90 }).graceMinutes, 60);
     assert.equal(normalizeStudentCheckAlert({ graceMinutes: -4 }).graceMinutes, 0);
-    assert.equal(normalizeStudentCheckAlert({ flash: false, sound: false }).flash, 'buttons');
-    assert.equal(normalizeStudentCheckAlert({ flash: 'off' }).flash, 'off');
-    assert.equal(normalizeStudentCheckAlert({ flash: false, sound: false }).sound, false);
-    assert.equal(normalizeStudentCheckAlert({ flash: 'pills', sound: false }).flash, 'pills');
-    assert.equal(normalizeStudentCheckAlert({ flash: 'buttons' }).flash, 'buttons');
-    assert.equal(flashReaches(normalizeStudentCheckAlert({ flash: 'pills', sound: false }).flash, 'pills'), true);
-    assert.equal(flashReaches(normalizeStudentCheckAlert({ flash: 'pills', sound: false }).flash, 'screen'), false);
+    assert.equal(normalizeStudentCheckAlert({ flash: false, sound: false }).flash, true);
+    assert.equal(normalizeStudentCheckAlert({ flash: 'off' }).flash, false);
+    assert.equal(normalizeStudentCheckAlert({ flash: false, noise: false }).flash, false);
+    assert.equal(normalizeStudentCheckAlert({ flash: false, noise: false }).noise, false);
+    assert.equal(normalizeStudentCheckAlert({ flash: 'pills', sound: false }).flash, true);
+    assert.equal(normalizeStudentCheckAlert({ noiseSound: 'buzz' }).noiseSound, 'buzz');
+    assert.equal(normalizeStudentCheckAlert({ popup: false }).popup, false);
     assert.equal(studentCheckScreen(8 * 60, { midAt: '09:30', pmAt: '13:00' }), 'AM');
     assert.equal(studentCheckScreen(10 * 60, { midAt: '09:30', pmAt: '13:00' }), 'MID');
     assert.equal(studentCheckScreen(14 * 60, { midAt: '09:30', pmAt: '13:00' }), 'PM');
