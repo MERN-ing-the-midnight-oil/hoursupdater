@@ -720,7 +720,7 @@ describe('dark bus screen', () => {
       routes.map((route) => route.route),
       ['10']
     );
-    assert.deepEqual(darkBusBubbleLines(routes), ['Route 10 AM, bus 61, has a dark bus.']);
+    assert.deepEqual(darkBusBubbleLines(routes), ['Route 10 AM, Rhys Smoker, bus 61, has a dark bus.']);
     assert.deepEqual(darkBusBubbleLines([{ route: 'S 13' }, { bus: '40' }]), [
       'Route S 13 has a dark bus.',
       'Bus 40 has a dark bus.',
@@ -769,6 +769,9 @@ describe('dark bus screen', () => {
     assert.match(markup, /driver-photos\/rhys-smoker\.jpg/);
     assert.match(markup, /board-dark-person/);
     assert.match(markup, /Route 10/);
+    assert.match(markup, /Bus 61/);
+    assert.match(markup, /Bus 49/);
+    assert.match(markup, /Route 10, Rhys Smoker, Bus 61, not yet powered on/);
     assert.match(markup, /is-yellow/);
     assert.match(markup, /<article class="board-dark-pill is-yellow"/);
     assert.match(markup, /data-dark-key="79\|2\|am\|375"/);
@@ -777,8 +780,11 @@ describe('dark bus screen', () => {
     assert.doesNotMatch(markup, /board-dark-info/);
     assert.doesNotMatch(markup, /board-dark-pop/);
     assert.doesNotMatch(markup, /board-dark-activity-log/);
-    assert.equal(darkBusAlarmStatement(earlier, 5), 'Route 2, clock-in 6:15 AM, wait 5 minutes.');
-    assert.equal(darkBusAlarmStatement({ ...am, clockIn: 6 * 60 + 50 }, 1), 'Route 10, clock-in 6:50 AM, wait 1 minute.');
+    assert.equal(darkBusAlarmStatement(earlier, 5), 'Route 2, Karen James, Bus 79, clock-in 6:15 AM, wait 5 minutes.');
+    assert.equal(
+      darkBusAlarmStatement({ ...am, clockIn: 6 * 60 + 50 }, 1),
+      'Route 10, Rhys Smoker, Bus 61, clock-in 6:50 AM, wait 1 minute.'
+    );
     assert.deepEqual(darkBusPillFacts({ ...earlier, clockIn: 6 * 60 + 15 }, 6 * 60 + 15), [
       '0 minutes since clock-in',
       'Not yet powered on',

@@ -11,6 +11,7 @@ import {
   boardRuns,
   darkBusKey,
   darkBusBubbleRoutes,
+  darkBusAlertLabel,
   darkBuses,
   startupDismissals,
   darkBusPageMarkup,
@@ -1161,7 +1162,7 @@ function paintAlert(alerts, settings, now = minutesNow()) {
   }
   const pills = darkBusPills(darkWatch, now, settings.graceMinutes, ackedSet);
   const reds = pills.filter((pill) => pill.tone === 'dark');
-  latestDarkRoutes = reds.map(routeLabelOf).filter(Boolean);
+  latestDarkRoutes = reds.map((pill) => darkBusAlertLabel(pill)).filter(Boolean);
   latestDarkChecking = pills.some((pill) => pill.tone === 'pending');
   if (!boardSample) publishDarkBusBubble(darkBusBubbleRoutes(pills));
 

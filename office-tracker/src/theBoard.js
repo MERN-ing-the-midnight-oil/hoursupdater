@@ -486,12 +486,21 @@ export function darkBusKey(alert) {
 
 // Spoken when a route starts flashing. Names the clock-in and the wait that opened the alarm.
 export function darkBusAlarmStatement(alert, graceMinutes = 0) {
-  const who = clean(alert?.route) ? `Route ${clean(alert.route)}` : clean(alert?.bus) ? `Bus ${clean(alert.bus)}` : 'A route';
+  const who = darkBusAlertLabel(alert) || 'A route';
   const clockIn = minutesOf(alert?.clockIn);
   const clock = clockIn == null ? '' : formatBoardClock(clockIn);
   const grace = Number.isFinite(Number(graceMinutes)) ? Math.max(0, Math.round(Number(graceMinutes))) : 0;
   const wait = grace === 1 ? '1 minute' : `${grace} minutes`;
   return `${who}, ${clock ? `clock-in ${clock}` : 'no clock-in'}, wait ${wait}.`;
+}
+
+// Route, driver, and the bus Dark Bus is watching for Power On.
+export function darkBusAlertLabel(alert) {
+  const route = clean(alert?.route);
+  const bus = clean(alert?.bus);
+  const driver = clean(alert?.driver);
+  const who = driver && !/^(no driver|open)$/i.test(driver) ? driver : '';
+  return [route ? `Route ${route}` : '', who, bus ? `Bus ${bus}` : ''].filter(Boolean).join(', ');
 }
 
 // Routes whose alarm is flashing. Teamster Tracker reads this list for the red notice.
@@ -518,10 +527,13 @@ export function darkBusBubbleLines(routes) {
   return (routes || []).map((item) => {
     const route = clean(item?.route);
     const bus = clean(item?.bus);
+    const driver = clean(item?.driver);
+    const who = driver && !/^(no driver|open)$/i.test(driver) ? driver : '';
     const run = clean(item?.run).toUpperCase();
     const piece = route && run ? ` ${run}` : '';
-    if (route && bus) return `Route ${route}${piece}, bus ${bus}, has a dark bus.`;
-    if (route) return `Route ${route}${piece} has a dark bus.`;
+    const head = [route ? `Route ${route}${piece}` : '', who].filter(Boolean).join(', ');
+    if (head && bus) return `${head}, bus ${bus}, has a dark bus.`;
+    if (head) return `${head} has a dark bus.`;
     if (bus) return `Bus ${bus} has a dark bus.`;
     return 'A route has a dark bus.';
   });
@@ -6648,10 +6660,8 @@ export function darkBusPageMarkup(runs, { nowMinutes, graceMinutes = 0, tab = 'A
             ? `<img class="board-dark-photo" src="${escapeHtml(pill.photo)}" alt="" />`
             : personIcon();
           const title = pill.route ? `Route ${escapeHtml(pill.route)}` : `Bus ${escapeHtml(pill.bus)}`;
-          const bus = pill.bus ? `<span class="board-dark-bus">Bus ${escapeHtml(pill.bus)}</span>` : '';
-          const spoken = [pill.route ? `Route ${pill.route}` : `Bus ${pill.bus}`, who, PILL_TONE_LABEL[pill.tone]]
-            .filter(Boolean)
-            .join(', ');
+          const bus = pill.route && pill.bus ? `<span class="board-dark-bus">Bus ${escapeHtml(pill.bus)}</span>` : '';
+          const spoken = [darkBusAlertLabel(pill), PILL_TONE_LABEL[pill.tone]].filter(Boolean).join(', ');
           const facts = pillFactsMarkup(pill, nowMinutes);
           const text = `<span class="board-dark-face">${face}</span><span class="board-dark-pill-text"><span class="board-dark-route">${title}</span><span class="board-dark-driver">${escapeHtml(who)}</span>${bus}${facts}</span>`;
           // A flashing route owns its alarm. Clicking that pill stops only that route.

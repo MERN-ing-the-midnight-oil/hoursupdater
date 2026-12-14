@@ -12512,14 +12512,9 @@ button.board-dark-pill.is-dark:focus-visible {
 }
 
 .board-dark-route,
-.board-dark-driver {
-  font-weight: 750;
-}
-
+.board-dark-driver,
 .board-dark-bus {
-  font-size: 0.82rem;
-  font-weight: 650;
-  opacity: 0.85;
+  font-weight: 750;
 }
 
 .board-dark-facts {
@@ -12549,7 +12544,8 @@ button.board-dark-pill.is-dark:focus-visible {
 }
 
 #student-check-pills .board-dark-route,
-#student-check-pills .board-dark-driver {
+#student-check-pills .board-dark-driver,
+#student-check-pills .board-dark-bus {
   font-size: 1.08rem;
 }
 
