@@ -1,5 +1,6 @@
 import { SHEET_DAYS, formatSheetDate, sheetWeekday, splitClock } from '../../public/board/sheetFormat.js';
 import { estimatedTotalLabel, flowSnapshot, pacificDateKey, pacificHourMinute, readFlowInput } from '../src/fieldTripTicket.js';
+import { signupRoster } from '../src/seniorityRoster.js';
 
 const form = document.querySelector('#trip-form');
 const statusNode = document.querySelector('#trip-status');
@@ -19,6 +20,90 @@ const TIME_ROWS = [
   ['clock_out', 'Clock out'],
 ];
 const DRAFT_KEY = 'field-trip-hallway-posting.v1';
+const DRIVER_MARKS_KEY = 'field-trip-driver-marks.v1';
+const PEN_KEY = 'field-trip-pen.v1';
+const PEN_FONTS = {
+  handwriting: '"Caveat", "Bradley Hand", "Segoe Print", cursive',
+  plain: 'Arial, "Helvetica Neue", Helvetica, sans-serif',
+  serif: 'Georgia, "Times New Roman", Times, serif',
+};
+const DEFAULT_PEN = { size: 30, color: '#1d4ed8', font: 'handwriting' };
+
+function normalizePen(raw) {
+  const size = Number(raw?.size);
+  const color = /^#[0-9a-fA-F]{6}$/.test(String(raw?.color || '')) ? String(raw.color).toLowerCase() : DEFAULT_PEN.color;
+  const font = Object.prototype.hasOwnProperty.call(PEN_FONTS, raw?.font) ? raw.font : DEFAULT_PEN.font;
+  return {
+    size: Number.isFinite(size) ? Math.min(72, Math.max(14, Math.round(size))) : DEFAULT_PEN.size,
+    color,
+    font,
+  };
+}
+
+function loadPen() {
+  try {
+    return normalizePen(JSON.parse(localStorage.getItem(PEN_KEY) || 'null'));
+  } catch {
+    return normalizePen(null);
+  }
+}
+
+function applyPen(settings) {
+  const pen = normalizePen(settings);
+  const sheet = document.querySelector('.posting-sheet');
+  if (!sheet) return;
+  sheet.style.setProperty('--pen', pen.color);
+  sheet.style.setProperty('--pen-font', PEN_FONTS[pen.font]);
+  sheet.style.setProperty('--pen-size', `${pen.size}px`);
+}
+
+let paintingPen = false;
+
+function paintPenControls() {
+  const pen = loadPen();
+  paintingPen = true;
+  document.querySelectorAll('.pen-setting').forEach((field) => {
+    const size = field.querySelector('.pen-size');
+    const color = field.querySelector('.pen-color');
+    const font = field.querySelector('.pen-font');
+    if (size) size.value = String(pen.size);
+    if (color) color.value = pen.color;
+    if (font) font.value = pen.font;
+  });
+  paintingPen = false;
+}
+
+function savePenFrom(field) {
+  if (paintingPen || !field) return;
+  const pen = normalizePen({
+    size: field.querySelector('.pen-size')?.value,
+    color: field.querySelector('.pen-color')?.value,
+    font: field.querySelector('.pen-font')?.value,
+  });
+  localStorage.setItem(PEN_KEY, JSON.stringify(pen));
+  applyPen(pen);
+  paintPenControls();
+}
+
+function bindPenSetting(field) {
+  if (!field || field.dataset.bound === '1') return;
+  field.dataset.bound = '1';
+  const save = (event) => {
+    event.stopPropagation();
+    savePenFrom(field);
+  };
+  field.addEventListener('input', save);
+  field.addEventListener('change', save);
+}
+
+function penSettingFieldset() {
+  const field = document.createElement('fieldset');
+  field.className = 'trip-choice pen-setting';
+  const source = document.querySelector('#pen-setting');
+  field.innerHTML = source ? source.innerHTML : '';
+  bindPenSetting(field);
+  return field;
+}
 const SHEET_DOC_KEY = 'field-trip-hallway-sheet.v1';
 const hallwaySheetWindow = new URLSearchParams(location.search).has('hallway-sheet');
 
@@ -139,7 +224,117 @@ function stateFromForm() {
     storage: checkedValue('storage'),
     tripNumber: fieldValue('#trip-number'),
     comments: fieldValue('#trip-comments'),
+    signups: {},
   };
+}
+
+function officeDrivers() {
+  try {
+    const raw = localStorage.getItem('transportation-timechange.v1');
+    const state = raw ? JSON.parse(raw) : null;
+    return Array.isArray(state?.drivers) ? state.drivers : [];
+  } catch {
+    return [];
+  }
+}
+
+function loadDriverMarks() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(DRIVER_MARKS_KEY) || '{}');
+    return saved && typeof saved === 'object' ? saved : {};
+  } catch {
+    return {};
+  }
+}
+
+function marksFor(row, saved) {
+  const choice = saved[row.id];
+  return {
+    overnight: choice && typeof choice.overnight === 'boolean' ? choice.overnight : Boolean(row.overnight),
+    mountain: choice && typeof choice.mountain === 'boolean' ? choice.mountain : Boolean(row.mountain),
+  };
+}
+
+function markToggle(letter, on, label, onClick) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = `mark-toggle${on ? ' is-on' : ''}`;
+  button.textContent = letter;
+  button.setAttribute('aria-pressed', on ? 'true' : 'false');
+  button.setAttribute('aria-label', label);
+  button.addEventListener('click', () => onClick(button));
+  return button;
+}
+
+function signupCells(row, signups, savedMarks) {
+  if (!row) return [el('td'), el('td'), el('td')];
+  const number = el('td', 'sen', row.bidding ? String(row.seniority) : `*${row.seniority}`);
+  const name = el('td', 'driver');
+  name.append(el('span', 'driver-name', row.sheetName));
+  const marks = el('span', 'driver-marks');
+  const spoken = row.first && row.last ? `${row.first} ${row.last}` : row.sheetName;
+  const current = marksFor(row, savedMarks);
+  const saveMark = (key, button) => {
+    const next = marksFor(row, loadDriverMarks());
+    next[key] = !button.classList.contains('is-on');
+    const saved = loadDriverMarks();
+    saved[row.id] = next;
+    localStorage.setItem(DRIVER_MARKS_KEY, JSON.stringify(saved));
+    const on = next[key];
+    button.classList.toggle('is-on', on);
+    button.setAttribute('aria-pressed', on ? 'true' : 'false');
+  };
+  marks.append(
+    markToggle('O', current.overnight, `${spoken} had an overnight`, (button) => saveMark('overnight', button)),
+    markToggle('M', current.mountain, `${spoken} is mountain qualified`, (button) => saveMark('mountain', button)),
+  );
+  name.append(marks);
+  const initial = el('td', 'initial');
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.className = 'posting-ink-field is-initial';
+  input.maxLength = 12;
+  input.value = signups[row.id] || '';
+  input.setAttribute('aria-label', `Initial for ${row.sheetName}`);
+  input.addEventListener('input', () => {
+    signups[row.id] = input.value;
+    saveDraft();
+  });
+  initial.append(input);
+  return [number, name, initial];
+}
+
+function signupSection(state) {
+  const roster = signupRoster(officeDrivers());
+  const signups = state.signups && typeof state.signups === 'object' ? state.signups : {};
+  const savedMarks = loadDriverMarks();
+  state.signups = signups;
+  const section = el('section', 'posting-signup');
+  section.append(el('h2', 'posting-signup-title', 'Driver sign up'));
+  const table = document.createElement('table');
+  table.className = 'posting-roster';
+  const headRow = document.createElement('tr');
+  for (const label of ['Sen. #', 'Driver name', 'Initial', 'Sen. #', 'Driver name', 'Initial']) {
+    headRow.append(el('th', '', label));
+  }
+  const head = document.createElement('thead');
+  head.append(headRow);
+  const body = document.createElement('tbody');
+  const split = Math.floor(roster.length / 2);
+  const left = roster.slice(0, split);
+  const right = roster.slice(split);
+  const count = Math.max(left.length, right.length);
+  for (let index = 0; index < count; index += 1) {
+    const row = document.createElement('tr');
+    row.append(...signupCells(left[index], signups, savedMarks), ...signupCells(right[index], signups, savedMarks));
+    body.append(row);
+  }
+  table.append(head, body);
+  section.append(
+    table,
+    el('p', 'posting-roster-note', '* Non bidding driver    O = had an overnight    M = mountain qualified'),
+  );
+  return section;
 }
 
 function inkInput(value, label, className, onInput) {
@@ -388,9 +583,10 @@ function renderPosting(state, { scroll = true, visible = true } = {}) {
   });
   commentsCol.append(tripNumber, comments);
   columns.append(timesCol, commentsCol);
-  sheet.append(columns);
+  sheet.append(columns, signupSection(state));
 
   const tools = el('div', 'posting-tools');
+  tools.append(penSettingFieldset());
   const printButton = el('button', 'trip-quiet', 'Print');
   printButton.type = 'button';
   printButton.addEventListener('click', () => {
@@ -415,6 +611,8 @@ function renderPosting(state, { scroll = true, visible = true } = {}) {
   sheet.append(tools);
 
   postingNode.replaceChildren(sheet);
+  applyPen(loadPen());
+  paintPenControls();
   postingNode.hidden = !visible;
   if (scroll && visible) sheet.scrollIntoView({ block: 'start' });
 }
@@ -848,6 +1046,14 @@ function bootHallwaySheet() {
   renderPosting(state, { scroll: false });
   revealPosting();
 }
+
+bindPenSetting(document.querySelector('#pen-setting'));
+paintPenControls();
+window.addEventListener('storage', (event) => {
+  if (event.key !== PEN_KEY) return;
+  applyPen(loadPen());
+  paintPenControls();
+});
 
 if (hallwaySheetWindow) {
   bootHallwaySheet();

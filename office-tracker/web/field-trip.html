@@ -540,6 +540,28 @@
       .trip-form label.trip-check input {
         width: auto;
       }
+      .pen-setting label {
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        gap: 0.35rem;
+        font-size: 0.82rem;
+      }
+      .trip-form .pen-setting input,
+      .trip-form .pen-setting select,
+      .posting-tools .pen-setting input,
+      .posting-tools .pen-setting select {
+        width: auto;
+        font: inherit;
+      }
+      .pen-setting input[type='number'] {
+        width: 4.2rem;
+      }
+      .pen-setting input[type='color'] {
+        width: 2.2rem;
+        height: 1.6rem;
+        padding: 0.1rem;
+      }
       .trip-form textarea {
         width: 100%;
         min-height: 4.5rem;
@@ -549,6 +571,7 @@
         --ink: #111;
         --pen: #1d4ed8;
         --pen-font: "Caveat", "Bradley Hand", "Segoe Print", cursive;
+        --pen-size: 30px;
         position: relative;
         z-index: 1;
         margin: 0;
@@ -662,7 +685,7 @@
         letter-spacing: 0.03em;
       }
       .posting-time .posting-ink {
-        font-size: 1.85rem;
+        font-size: var(--pen-size);
       }
       .posting-sheet button.posting-mark {
         align-items: flex-end;
@@ -675,7 +698,7 @@
         background: transparent;
         color: var(--pen);
         font-family: var(--pen-font);
-        font-size: 1.85rem;
+        font-size: var(--pen-size);
         font-weight: 700;
         line-height: 1.1;
         padding: 0 0.1rem 0.05rem;
@@ -733,7 +756,7 @@
       .posting-ink {
         color: var(--pen);
         font-family: var(--pen-font);
-        font-size: 1.55rem;
+        font-size: calc(var(--pen-size) * 0.84);
         font-weight: 700;
         line-height: 1;
       }
@@ -774,7 +797,7 @@
       }
       .posting-time.is-total .posting-ink,
       .posting-time.is-total .posting-ink-field {
-        font-size: 1.55rem;
+        font-size: calc(var(--pen-size) * 0.84);
       }
       .posting-ampm {
         display: inline-flex;
@@ -793,7 +816,7 @@
         top: -0.85rem;
         color: var(--pen);
         font-family: var(--pen-font);
-        font-size: 1.85rem;
+        font-size: var(--pen-size);
         font-weight: 700;
         line-height: 1;
       }
@@ -1022,6 +1045,78 @@
           padding-bottom: 0.1rem;
         }
       }
+      .posting-signup {
+        margin-top: 0.85rem;
+      }
+      .posting-signup-title {
+        margin: 0 0 0.35rem;
+        font-family: "Caveat", cursive;
+        font-size: 1.55rem;
+        font-weight: 700;
+      }
+      .posting-roster {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.72rem;
+      }
+      .posting-roster th,
+      .posting-roster td {
+        border: 1px solid #222;
+        padding: 0.02rem 0.28rem;
+        text-align: left;
+        vertical-align: middle;
+      }
+      .posting-roster th {
+        font-size: 0.68rem;
+        font-weight: 700;
+      }
+      .posting-roster td.driver {
+        white-space: nowrap;
+      }
+      .driver-marks {
+        display: inline-flex;
+        gap: 0.12rem;
+        margin-left: 0.28rem;
+        vertical-align: middle;
+      }
+      .mark-toggle {
+        min-width: 1.15rem;
+        height: 1.05rem;
+        padding: 0 0.12rem;
+        border: 1px solid #b9a88a;
+        border-radius: 0.2rem;
+        background: #fff;
+        color: #b7ab9a;
+        font: inherit;
+        font-size: 0.68rem;
+        font-weight: 700;
+        line-height: 1;
+        cursor: pointer;
+      }
+      .mark-toggle.is-on {
+        border-color: #222;
+        background: #fff6c2;
+        color: #1a1a1a;
+      }
+      .posting-roster td.sen {
+        width: 2.4rem;
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
+      .posting-roster td.initial {
+        width: 4.2rem;
+      }
+      .posting-sheet .posting-ink-field.is-initial {
+        width: 3.6rem;
+        flex: none;
+        font-size: calc(var(--pen-size) * 0.54);
+        line-height: 1;
+        padding: 0;
+      }
+      .posting-roster-note {
+        margin: 0.25rem 0 0;
+        font-size: 0.72rem;
+      }
       @media print {
         .trip-top,
         .trip-form,
@@ -1075,6 +1170,21 @@
         .posting-sheet .posting-ink-field:focus {
           outline: none;
         }
+        .mark-toggle,
+        .mark-toggle.is-on {
+          border: 0;
+          border-radius: 0;
+          background: transparent;
+          box-shadow: none;
+          min-width: 0;
+          height: auto;
+          padding: 0 0.08rem;
+          color: #000;
+          cursor: default;
+        }
+        .mark-toggle:not(.is-on) {
+          display: none;
+        }
       }
     </style>
   </head>
@@ -1102,6 +1212,25 @@
             </fieldset>
             <span class="flow-spin" id="trip-posting-spin" hidden aria-label="Preparing the hallway trip sheet"><span class="flow-spin-icon" aria-hidden="true"></span></span>
             <button type="button" id="trip-posting-open" class="trip-quiet" hidden>Create Paper Hallway Trip Sheet</button>
+            <fieldset class="trip-choice pen-setting" id="pen-setting">
+              <legend>Handwriting</legend>
+              <label>
+                Size
+                <input class="pen-size" type="number" min="14" max="72" step="1" value="30" aria-label="Handwriting size" />
+              </label>
+              <label>
+                Color
+                <input class="pen-color" type="color" value="#1d4ed8" aria-label="Handwriting color" />
+              </label>
+              <label>
+                Font
+                <select class="pen-font" aria-label="Handwriting font">
+                  <option value="handwriting">Handwriting</option>
+                  <option value="plain">Plain</option>
+                  <option value="serif">Serif</option>
+                </select>
+              </label>
+            </fieldset>
           </div>
           <p id="trip-leg-hint" class="trip-hint">Whole leaves the school full, spends the time at the destination, and brings the students back to that school.</p>
         </div>

@@ -31,6 +31,7 @@ import { applyLeaveRequests, normalizeLeaveRequests, officeLeaveRequests } from 
 import { normalizeContractNotice } from '../src/contractNotice.js';
 import { normalizeDriverNotice, normalizeOutOfServiceNotice } from '../src/noticeMail.js';
 import { directoryEmail, lockDirectoryEmails } from '../src/staffDirectory.js';
+import { rosterForDriver } from '../src/seniorityRoster.js';
 import { normalizeOvertimeRules } from '../src/overtimeRules.js';
 import { mergePaperBackup, normalizePaperBackup } from '../src/paperClockBackup.js';
 import { mergeRouteDataBackup, normalizeRouteDataBackup } from '../src/routeDataBackup.js';
@@ -616,6 +617,18 @@ export function omittedDriverKeys(raw) {
   return names;
 }
 
+function postedHireFields(driver) {
+  const posted = rosterForDriver(driver);
+  const stored = String(driver?.hire_date || '').trim();
+  const hireDate = stored || posted?.hireDate || '';
+  const samePostedDate = posted && hireDate === posted.hireDate;
+  const tieBreak = samePostedDate && posted.tieBreak != null ? posted.tieBreak : driver?.tie_break;
+  return {
+    ...(hireDate ? { hire_date: hireDate } : {}),
+    ...(tieBreak != null && String(tieBreak).trim() !== '' ? { tie_break: tieBreak } : {}),
+  };
+}
+
 // Drivers saved on the sheet, plus anyone named on a route who is not listed yet.
 // Names removed from the list stay off it.
 export function driversFromState(state) {
@@ -631,10 +644,7 @@ export function driversFromState(state) {
       lastName: parts.lastName,
       phone: String(driver.phone ?? ''),
       email: String(driver.email ?? ''),
-      ...(driver.hire_date ? { hire_date: String(driver.hire_date).trim() } : {}),
-      ...(driver.tie_break != null && String(driver.tie_break).trim() !== ''
-        ? { tie_break: driver.tie_break }
-        : {}),
+      ...postedHireFields(driver),
       ...(driver.seniority_number != null && String(driver.seniority_number).trim() !== ''
         ? { seniority_number: driver.seniority_number }
         : {}),
@@ -652,6 +662,7 @@ export function driversFromState(state) {
       lastName: parts.lastName,
       phone: '',
       email: '',
+      ...postedHireFields(parts),
     });
   }
   return lockDirectoryEmails([...byName.values()].sort(compareDrivers));
