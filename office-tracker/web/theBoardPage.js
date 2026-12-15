@@ -31,6 +31,10 @@ import {
   OFFICE_TILE_IDS,
   indexPowerEvents,
   applyPowerOns,
+  POWER_ON_HISTORY_DAYS,
+  powerOnHistoryRows,
+  powerOnHistoryMarkup,
+  examplePowerOnHistory,
   sparePowerLive,
   busesAwaitingPower,
   rememberPowerOns,
@@ -141,6 +145,7 @@ import {
   watchOutOfService,
 } from '../src/theBoard.js';
 import { publishDarkBusBubble, publishStudentCheckBubble, raiseNoticeDialog } from './darkBusBubble.js';
+import { focusSchoolDays, habitCalendar } from '../src/driverHabits.js';
 import { buildHallwaySnapshot } from '../src/hallwaySnapshot.js';
 import { assignedBusesFromTrips, expandRunsWithTrips, runsWithAssignedBuses } from '../src/routefinderStudents.js';
 import { WAYFINDER_SIGN_IN, needsWayfinderSignIn } from '../src/routefinderLoginStatus.js';
@@ -2590,7 +2595,70 @@ function moveTab(event, selector) {
   event.preventDefault();
 }
 
+let powerHistoryRequest = 0;
+
+function powerHistoryTitle(button) {
+  const route = button.dataset.historyRoute || '';
+  const run = button.dataset.historyRun || '';
+  const bus = button.dataset.historyBus || '';
+  const who = route ? `Route ${route}` : `Bus ${bus}`;
+  return run ? `${who} ${run}` : who;
+}
+
+async function openPowerHistory(button) {
+  const request = ++powerHistoryRequest;
+  const dialog = document.querySelector('#dark-bus-history');
+  const title = document.querySelector('#dark-bus-history-title');
+  const body = document.querySelector('#dark-bus-history-body');
+  if (!dialog || !body) return;
+  const clockIn = Number(button.dataset.historyClock);
+  const bus = button.dataset.historyBus || '';
+  if (title) title.textContent = powerHistoryTitle(button);
+  body.innerHTML = '<p>Loading the last 7 school days of Power On times.</p>';
+  if (!dialog.open) dialog.showModal();
+  let rows = [];
+  let example = false;
+  try {
+    const today = boardDate();
+    const dates = focusSchoolDays(habitCalendar(today).schoolDays, today, POWER_ON_HISTORY_DAYS);
+    if (boardSample) {
+      rows = examplePowerOnHistory(dates, clockIn);
+      example = true;
+    } else {
+      const response = await fetch(
+        `/api/the-board/power-history?bus=${encodeURIComponent(bus)}&dates=${encodeURIComponent(dates.join(','))}`
+      );
+      if (request !== powerHistoryRequest) return;
+      if (!response.ok) {
+        body.innerHTML =
+          response.status === 404
+            ? '<p>That bus is not in the yard list right now.</p>'
+            : '<p>Power On times are not available right now.</p>';
+        return;
+      }
+      const data = await response.json();
+      const siblings = powerWatchRuns().filter((item) => powerBusKey(item?.bus) === powerBusKey(bus));
+      rows = powerOnHistoryRows({ dates, days: data?.days, clockIn, siblings });
+    }
+  } catch {
+    if (request !== powerHistoryRequest) return;
+    body.innerHTML = '<p>Power On times are not available right now.</p>';
+    return;
+  }
+  if (request !== powerHistoryRequest) return;
+  body.innerHTML = powerOnHistoryMarkup({ clockIn, rows, example });
+}
+
+document.querySelector('#dark-bus-history-close')?.addEventListener('click', () => {
+  document.querySelector('#dark-bus-history')?.close();
+});
+
 document.querySelector('#dark-bus-page')?.addEventListener('click', (event) => {
+  const history = event.target.closest('[data-dark-history]');
+  if (history) {
+    openPowerHistory(history);
+    return;
+  }
   const pill = event.target.closest('[data-dark-key]');
   if (pill) {
     acknowledgeRoute(pill.dataset.darkKey);

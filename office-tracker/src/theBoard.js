@@ -743,6 +743,100 @@ export function applyPowerOns(runs, eventsByBus, nowMinutes) {
   });
 }
 
+// How many school days of real Power On times a dark bus pill shows.
+export const POWER_ON_HISTORY_DAYS = 7;
+
+// The Power On that belongs to this clock-in on each school day.
+// A key that was already on at clock-in counts, including one turned earlier than the official start.
+// The next clock-in on the same bus ends the window, the same way today's Power On is chosen.
+export function powerOnHistoryRows({ dates = [], days = [], clockIn, siblings = [] } = {}) {
+  const start = minutesOf(clockIn);
+  if (start == null) return [];
+  const latest = powerOnLatest({ clockIn: start }, siblings);
+  const byDate = new Map((days || []).map((day) => [String(day?.date || '').slice(0, 10), day]));
+  return dates.map((date) => {
+    const iso = String(date || '').slice(0, 10);
+    const day = byDate.get(iso);
+    if (!day || day.error) return { date: iso, at: null, missing: true };
+    return { date: iso, at: powerOnForRun(day.events || [], start, 24 * 60, latest), missing: false };
+  });
+}
+
+// The middle observed Power On. An even count keeps the earlier of the two middle times,
+// so the typical time is one that really happened.
+export function typicalPowerOn(rows) {
+  const times = (rows || [])
+    .map((row) => row?.at)
+    .filter((at) => Number.isInteger(at))
+    .sort((a, b) => a - b);
+  if (!times.length) return null;
+  const mid = Math.floor(times.length / 2);
+  return times.length % 2 ? times[mid] : times[mid - 1];
+}
+
+function powerOnGap(at, clockIn) {
+  const delta = at - clockIn;
+  if (delta === 0) return 'at the clock-in';
+  const minutes = Math.abs(delta);
+  const unit = minutes === 1 ? 'minute' : 'minutes';
+  return delta < 0 ? `${minutes} ${unit} before the clock-in` : `${minutes} ${unit} after the clock-in`;
+}
+
+function historyDateLabel(iso) {
+  const match = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return '';
+  return new Intl.DateTimeFormat('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  }).format(new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]))));
+}
+
+function historySummary(rows, clockIn) {
+  const official = formatBoardClock(clockIn);
+  if (!rows.length || rows.every((row) => row.missing)) return 'Power On times are not available right now.';
+  const answered = rows.filter((row) => !row.missing);
+  const known = answered.filter((row) => Number.isInteger(row.at));
+  const typical = typicalPowerOn(rows);
+  if (typical == null) return `No Power On in this run on these school days. Official clock-in is ${official}.`;
+  const before = known.filter((row) => row.at < clockIn).length;
+  const after = known.filter((row) => row.at > clockIn).length;
+  const lead = `Typical Power On is ${formatBoardClock(typical)}, ${powerOnGap(typical, clockIn)}. Official clock-in is ${official}.`;
+  const count = answered.length;
+  const dayWord = count === 1 ? 'school day' : 'school days';
+  if (before > after && before > 0) return `${lead} Power On was before the clock-in on ${before} of ${count} ${dayWord}.`;
+  if (after > before && after > 0) return `${lead} Power On was after the clock-in on ${after} of ${count} ${dayWord}.`;
+  return lead;
+}
+
+function historyRowMarkup(row, clockIn) {
+  const label = escapeHtml(historyDateLabel(row.date));
+  if (row.missing) return `<li><span>${label}</span><span class="board-history-when">Zonar did not answer</span></li>`;
+  if (!Number.isInteger(row.at)) return `<li><span>${label}</span><span class="board-history-when">No Power On</span></li>`;
+  return `<li><span>${label}</span><span class="board-history-when">${escapeHtml(formatBoardClock(row.at))}</span><span>${escapeHtml(powerOnGap(row.at, clockIn))}</span></li>`;
+}
+
+export function powerOnHistoryMarkup({ clockIn, rows = [], example = false } = {}) {
+  const start = minutesOf(clockIn);
+  if (start == null) return '<p>That route has no clock-in.</p>';
+  const note = example ? '<p class="board-history-example">Example times.</p>' : '';
+  const items = (rows || []).map((row) => historyRowMarkup(row, start)).join('');
+  return `<p class="board-history-summary">${escapeHtml(historySummary(rows, start))}</p>${note}<ol class="board-history-days">${items}</ol>`;
+}
+
+// Sample mode has no Zonar history. These shifts are earlier than the official clock-in, with one day dark.
+const EXAMPLE_POWER_SHIFTS = [-28, -22, -31, null, -18, -25, -20];
+
+export function examplePowerOnHistory(dates, clockIn) {
+  const start = minutesOf(clockIn);
+  return (dates || []).map((date, index) => {
+    const shift = EXAMPLE_POWER_SHIFTS[index % EXAMPLE_POWER_SHIFTS.length];
+    const at = shift == null || start == null ? null : start + shift;
+    return { date: String(date || '').slice(0, 10), at: at != null && at >= 0 ? at : null, missing: false };
+  });
+}
+
 // Spare buses are not the bus on the run. Their Power On is looked up by bus and run.
 export function sparePowerLive(runs, outOfService, eventsByBus, nowMinutes, date = '') {
   const live = {};
@@ -6694,6 +6788,21 @@ function personIcon() {
   return '<svg class="board-dark-person" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>';
 }
 
+function clockIcon() {
+  return '<svg class="board-dark-clock" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v5l3 2"/></svg>';
+}
+
+// Red pills are the ones that never powered on: the live alarm, a quieted alarm, and a finished run.
+function powerHistoryButton(pill) {
+  if (pill.tone !== 'dark' && pill.tone !== 'held' && pill.tone !== 'missed') return '';
+  const clock = minutesOf(pill.clockIn);
+  if (clock == null || !clean(pill.bus)) return '';
+  const who = pill.route ? `Route ${pill.route}` : `Bus ${pill.bus}`;
+  const portion = clean(pill.run);
+  const label = escapeHtml(`Power On times for ${who}${portion ? ` ${portion}` : ''}`);
+  return `<button type="button" class="board-dark-history" data-dark-history data-history-bus="${escapeHtml(pill.bus)}" data-history-route="${escapeHtml(pill.route || '')}" data-history-run="${escapeHtml(pill.run || '')}" data-history-clock="${clock}" aria-label="${label}">${clockIcon()}<span>Times</span></button>`;
+}
+
 function pillFactsMarkup(pill, nowMinutes) {
   if (pill.tone === 'on') return '';
   if (pill.tone === 'pending') {
@@ -6728,13 +6837,15 @@ export function darkBusPageMarkup(runs, { nowMinutes, graceMinutes = 0, tab = 'A
           const spoken = [darkBusAlertLabel(pill), PILL_TONE_LABEL[pill.tone]].filter(Boolean).join(', ');
           const facts = pillFactsMarkup(pill, nowMinutes);
           const text = `<span class="board-dark-face">${face}</span><span class="board-dark-pill-text"><span class="board-dark-route">${title}</span><span class="board-dark-driver">${escapeHtml(who)}</span>${bus}${facts}</span>`;
+          const history = powerHistoryButton(pill);
           // A flashing route owns its alarm. Clicking that pill stops only that route.
+          // The clock sits beside it, so opening Power On times does not quiet the alarm.
           if (pill.tone === 'dark') {
             const key = escapeHtml(darkBusKey(pill));
             const label = escapeHtml(`${spoken}. Click to stop this route's alarm`);
-            return `<article class="board-dark-pill is-dark"><button type="button" class="board-dark-quiet" data-dark-key="${key}" aria-label="${label}">${text}</button></article>`;
+            return `<article class="board-dark-pill is-dark"><button type="button" class="board-dark-quiet" data-dark-key="${key}" aria-label="${label}">${text}</button>${history}</article>`;
           }
-          return `<article class="board-dark-pill is-${pill.tone}" aria-label="${escapeHtml(spoken)}">${text}</article>`;
+          return `<article class="board-dark-pill is-${pill.tone}" aria-label="${escapeHtml(spoken)}">${text}${history}</article>`;
         })
         .join('');
       return `<section class="board-dark-group"><h3>${escapeHtml(group.label)}</h3><div class="board-dark-pills">${cards}</div></section>`;

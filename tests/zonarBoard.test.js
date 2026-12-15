@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { mock, describe, it } from 'node:test';
-import { applyStudentZones, clearZonarBoardCache, currentBusZones, inspectionsFromXml, inspectionsToday, pacificMinutesOf, studentCheckZoneFromXml } from '../office-tracker/src/zonarBoard.js';
+import { applyStudentZones, clearZonarBoardCache, currentBusZones, inspectionsFromXml, inspectionsToday, pacificDayEpoch, pacificMinutesOf, powerEventsFromXml, studentCheckZoneFromXml } from '../office-tracker/src/zonarBoard.js';
 
 describe('zonar inspections', () => {
   it('reads a completed inspection as Pacific minutes', () => {
@@ -47,6 +47,24 @@ describe('zonar inspections', () => {
     assert.equal(rows[1].studentZone, undefined);
     assert.equal(rows[2].label, 'STUDENT CHECK');
     assert.equal(rows[2].studentZone, undefined);
+  });
+});
+
+describe('zonar power events', () => {
+  it('reads a clock and a dated Power On', () => {
+    assert.deepEqual(powerEventsFromXml('<event time="06:50" reasons="12"/>'), [{ at: 6 * 60 + 50, on: true, off: false }]);
+    assert.deepEqual(powerEventsFromXml('<event time="2026-12-08 06:22:00" reasons="12"/><event time="2026-12-08 08:01:00" reasons="7"/>'), [
+      { at: 6 * 60 + 22, on: true, off: false, date: '2026-12-08' },
+      { at: 8 * 60 + 1, on: false, off: true, date: '2026-12-08' },
+    ]);
+  });
+
+  it('reads an epoch as Pacific time', () => {
+    const epoch = pacificDayEpoch('2026-12-08', 6 * 60 + 22);
+    const [event] = powerEventsFromXml(`<event time="${epoch}" reasons="12"/>`);
+    assert.equal(event.date, '2026-12-08');
+    assert.equal(event.at, 6 * 60 + 22);
+    assert.equal(event.on, true);
   });
 });
 

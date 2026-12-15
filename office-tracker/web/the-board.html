@@ -20,7 +20,7 @@
     <link rel="icon" href="./favicon.ico" sizes="48x48" />
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="./styles.css" />
-    <link rel="stylesheet" href="./office.css?v=board-dash-57" />
+    <link rel="stylesheet" href="./office.css?v=board-dash-58" />
   </head>
   <body class="the-board-page">
     <script>
@@ -1114,6 +1114,14 @@
       </form>
     </dialog>
 
+    <dialog id="dark-bus-history" class="board-dialog board-history-dialog" aria-labelledby="dark-bus-history-title">
+      <h2 id="dark-bus-history-title">Power On times</h2>
+      <div id="dark-bus-history-body"></div>
+      <div class="board-dialog-actions">
+        <button type="button" class="secondary" id="dark-bus-history-close">Close</button>
+      </div>
+    </dialog>
+
     <dialog id="dark-bus-notice" class="board-alert-dialog" aria-labelledby="dark-bus-notice-title">
       <h2 id="dark-bus-notice-title">Dark bus</h2>
       <ul id="dark-bus-notice-list"></ul>
@@ -1283,6 +1291,6 @@
         reveal();
       })();
     </script>
-    <script type="module" src="./the-board.js?v=board-dash-57"></script>
+    <script type="module" src="./the-board.js?v=board-dash-58"></script>
   </body>
 </html>

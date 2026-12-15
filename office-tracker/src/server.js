@@ -42,7 +42,7 @@ import {
 import { parseMultipartPhoto } from './multipartPhoto.js';
 import extraWorkRouter from '../../src/routes/extraWorkRouter.js';
 import { startDailyAwardClock } from '../../src/logic/dailyWorkClock.js';
-import { currentBusZones, inspectionsToday, powerEventsForBuses } from './zonarBoard.js';
+import { currentBusZones, inspectionsToday, powerEventsForBuses, powerHistoryForBus } from './zonarBoard.js';
 import {
   boardSubstitutions,
   boardTrips,
@@ -557,6 +557,25 @@ app.get('/api/the-board/power', async (req, res) => {
   try {
     const events = await powerEventsForBuses(buses);
     res.json({ events });
+  } catch {
+    res.status(502).json({ error: 'Power On times are not available right now.' });
+  }
+});
+
+app.get('/api/the-board/power-history', async (req, res) => {
+  const bus = String(req.query.bus || '').trim();
+  const dates = String(req.query.dates || '')
+    .split(',')
+    .map((date) => date.trim())
+    .filter(Boolean);
+  res.setHeader('cache-control', 'no-store');
+  try {
+    const history = await powerHistoryForBus(bus, dates);
+    if (history.missingBus) {
+      res.status(404).json({ error: 'That bus is not in the yard list right now.' });
+      return;
+    }
+    res.json({ bus: history.bus, days: history.days });
   } catch {
     res.status(502).json({ error: 'Power On times are not available right now.' });
   }

@@ -134,6 +134,10 @@ import {
   earlyReleaseWatch,
   restoreRegularPmClocks,
   powerOnForRun,
+  powerOnHistoryRows,
+  typicalPowerOn,
+  powerOnHistoryMarkup,
+  examplePowerOnHistory,
   indexPowerEvents,
   applyPowerOns,
   busesInService,
@@ -821,6 +825,10 @@ describe('dark bus screen', () => {
     assert.match(poweredLate, /is-dark/);
     assert.match(poweredLate, /15 minutes since clock-in/);
     assert.match(poweredLate, /Never powered on/);
+    assert.match(poweredLate, /data-dark-history/);
+    assert.match(poweredLate, /data-history-bus="79"/);
+    assert.match(poweredLate, /Power On times for Route 2 AM/);
+    assert.match(poweredLate, /<\/button><button type="button" class="board-dark-history"/);
     assert.doesNotMatch(poweredLate, /Powered on at/);
     assert.doesNotMatch(markup, /Route 17/);
     const on = darkBusPageMarkup([{ ...am, poweredOnAt: '6:51' }], {
@@ -830,6 +838,7 @@ describe('dark bus screen', () => {
     });
     assert.match(on, /is-on/);
     assert.doesNotMatch(on, /is-dark/);
+    assert.doesNotMatch(on, /data-dark-history/);
     assert.doesNotMatch(on, /board-dark-info/);
     assert.doesNotMatch(on, /minutes since clock-in/);
     const dismissed = darkBusPageMarkup([am], {
@@ -839,6 +848,7 @@ describe('dark bus screen', () => {
       acknowledged: [darkBusKey({ bus: am.bus, route: am.route, run: 'AM', clockIn: 6 * 60 + 50 })],
     });
     assert.match(dismissed, /is-held/);
+    assert.match(dismissed, /data-dark-history/);
     assert.match(dismissed, /6 minutes since clock-in/);
     assert.match(dismissed, /Never powered on/);
     assert.doesNotMatch(dismissed, /board-dark-info/);
@@ -846,6 +856,7 @@ describe('dark bus screen', () => {
     assert.doesNotMatch(dismissed, /data-dark-key/);
     const finished = darkBusPageMarkup([am], { nowMinutes: 9 * 60, graceMinutes: 5, tab: 'AM' });
     assert.match(finished, /is-missed/);
+    assert.match(finished, /data-dark-history/);
     assert.match(finished, /Never powered on/);
     assert.doesNotMatch(finished, /Not powered on/);
     assert.doesNotMatch(finished, /Not yet powered on/);
@@ -877,6 +888,74 @@ describe('dark bus screen', () => {
       ]).map((line) => line.text),
       ['Angela powered on at 6:52 AM for the 6:50 AM clock-in']
     );
+  });
+});
+
+describe('power on history', () => {
+  const clockIn = 6 * 60 + 50;
+
+  it('keeps the Power On that belongs to this clock-in, even when the key was turned earlier', () => {
+    const rows = powerOnHistoryRows({
+      dates: ['2026-12-08', '2026-12-09', '2026-12-10'],
+      clockIn,
+      siblings: [{ clockIn: 11 * 60 }],
+      days: [
+        {
+          date: '2026-12-08',
+          events: [
+            { at: 6 * 60 + 22, on: true, off: false },
+            { at: 8 * 60, on: false, off: true },
+            { at: 11 * 60 + 5, on: true, off: false },
+          ],
+        },
+        {
+          date: '2026-12-09',
+          events: [{ at: 7 * 60 + 2, on: true, off: false }],
+        },
+        { date: '2026-12-10', events: [], error: true },
+      ],
+    });
+    assert.equal(rows[0].at, 6 * 60 + 22);
+    assert.equal(rows[1].at, 7 * 60 + 2);
+    assert.equal(rows[2].missing, true);
+    assert.equal(typicalPowerOn(rows), 6 * 60 + 22);
+    const markup = powerOnHistoryMarkup({ clockIn, rows });
+    assert.match(markup, /Typical Power On is 6:22 AM, 28 minutes before the clock-in/);
+    assert.match(markup, /Official clock-in is 6:50 AM/);
+    assert.match(markup, /Tue, Dec 8/);
+    assert.match(markup, /7:02 AM/);
+    assert.match(markup, /12 minutes after the clock-in/);
+    assert.match(markup, /Zonar did not answer/);
+    assert.doesNotMatch(markup, /Power On was before the clock-in on/);
+  });
+
+  it('says when the usual Power On is after the official start', () => {
+    const rows = powerOnHistoryRows({
+      dates: ['2026-12-08', '2026-12-09'],
+      clockIn,
+      days: [
+        { date: '2026-12-08', events: [{ at: 7 * 60 + 5, on: true, off: false }] },
+        { date: '2026-12-09', events: [] },
+      ],
+    });
+    assert.equal(rows[1].at, null);
+    assert.equal(rows[1].missing, false);
+    const markup = powerOnHistoryMarkup({ clockIn, rows });
+    assert.match(markup, /Typical Power On is 7:05 AM, 15 minutes after the clock-in/);
+    assert.match(markup, /Power On was after the clock-in on 1 of 2 school days/);
+    assert.match(markup, /No Power On/);
+  });
+
+  it('shows example times from the last school days, with one day dark', () => {
+    const dates = ['2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11', '2026-12-14', '2026-12-15', '2026-12-16'];
+    const rows = examplePowerOnHistory(dates, clockIn);
+    assert.equal(rows[0].at, clockIn - 28);
+    assert.equal(rows[3].at, null);
+    const markup = powerOnHistoryMarkup({ clockIn, rows, example: true });
+    assert.match(markup, /Example times/);
+    assert.match(markup, /before the clock-in/);
+    assert.match(markup, /No Power On/);
+    assert.match(markup, /Official clock-in is 6:50 AM/);
   });
 });
 

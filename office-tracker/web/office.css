@@ -12593,6 +12593,82 @@ button.board-dark-pill.is-dark:focus-visible {
   stroke-linejoin: round;
 }
 
+.board-dark-pill .board-dark-history,
+.board-dark-pill .board-dark-history:hover,
+.board-dark-pill .board-dark-history:focus-visible {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  flex: none;
+  margin-left: auto;
+  padding: 0.4rem 0.7rem;
+  border: 1px solid rgba(155, 44, 31, 0.45);
+  border-radius: 999px;
+  background: #fff;
+  color: #9b2c1f;
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 750;
+  line-height: 1.1;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: none;
+}
+
+.board-dark-pill .board-dark-history:focus-visible {
+  outline: 2px solid #1d4e89;
+  outline-offset: 2px;
+}
+
+.board-dark-clock {
+  width: 1.15rem;
+  height: 1.15rem;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.board-history-dialog {
+  width: min(32rem, calc(100vw - 2rem));
+  border-top: 6px solid #9b2c1f;
+}
+
+.board-history-dialog h2 {
+  margin: 0 0 0.4rem;
+}
+
+.board-history-summary {
+  margin: 0 0 0.85rem;
+}
+
+.board-history-example {
+  margin: -0.35rem 0 0.85rem;
+  color: #6b645b;
+}
+
+.board-history-days {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.board-history-days li {
+  display: grid;
+  grid-template-columns: 7.2rem 5.6rem 1fr;
+  gap: 0.45rem;
+  align-items: baseline;
+}
+
+.board-history-when {
+  font-weight: 750;
+}
+
 .board-dark-page.is-alarming {
   animation: board-dark-alarm 1.1s ease-in-out infinite;
 }

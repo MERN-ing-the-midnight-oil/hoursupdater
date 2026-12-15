@@ -1,5 +1,6 @@
 const OMI_URL = 'https://omi.zonarsystems.net/interface.php';
 const powerCache = new Map();
+const powerHistoryCache = new Map();
 const inspectionCache = { at: 0, rows: null };
 const postTripZoneCache = new Map();
 const FLEET_POSITION_MS = 30_000;
@@ -8,6 +9,7 @@ const fleetPositionCache = new Map();
 
 export function clearZonarBoardCache() {
   powerCache.clear();
+  powerHistoryCache.clear();
   inspectionCache.at = 0;
   inspectionCache.rows = null;
   postTripZoneCache.clear();
@@ -133,19 +135,88 @@ export function applyStudentZones(rows, zonesById = new Map()) {
   });
 }
 
-function powerEventsFromXml(xml) {
+function pacificDateOfEpoch(epochSeconds) {
+  const epoch = Number(epochSeconds);
+  if (!Number.isFinite(epoch)) return '';
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Los_Angeles',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date(epoch * 1000));
+}
+
+function pacificOffsetMinutes(iso) {
+  const match = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return -8 * 60;
+  const probe = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 20, 0, 0));
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Los_Angeles',
+    timeZoneName: 'shortOffset',
+    hour: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(probe);
+  const value = (type) => parts.find((part) => part.type === type)?.value || '';
+  const offset = value('timeZoneName').match(/GMT([+-])(\d{1,2})(?::(\d{2}))?/);
+  if (!offset) return -8 * 60;
+  return (offset[1] === '-' ? -1 : 1) * (Number(offset[2]) * 60 + Number(offset[3] || 0));
+}
+
+// Midnight plus `minutes` on a Pacific civil date, as a unix second.
+export function pacificDayEpoch(iso, minutes) {
+  const match = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match || !Number.isInteger(minutes)) return 0;
+  return Math.floor(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 0, minutes, 0) / 1000) - pacificOffsetMinutes(iso) * 60;
+}
+
+function clockFromPowerTime(raw) {
+  const text = String(raw || '').trim();
+  if (/^\d{9,}$/.test(text)) {
+    const epoch = Number(text);
+    const at = pacificMinutesOf(epoch);
+    if (at == null) return null;
+    return { date: pacificDateOfEpoch(epoch), at };
+  }
+  const dated = text.match(/^(\d{4}-\d{2}-\d{2})[ T](\d{1,2}):(\d{2})/);
+  if (dated) {
+    const hour = Number(dated[2]);
+    const minute = Number(dated[3]);
+    if (hour > 23 || minute > 59) return null;
+    return { date: dated[1], at: hour * 60 + minute };
+  }
+  const clock = text.match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
+  if (!clock) return null;
+  const hour = Number(clock[1]);
+  const minute = Number(clock[2]);
+  if (hour > 23 || minute > 59) return null;
+  return { date: '', at: hour * 60 + minute };
+}
+
+// Reason 12 is Power On and reason 7 is Power Off.
+// A date is kept when Zonar sends one. A bare clock belongs to the day that was asked for.
+export function powerEventsFromXml(xml) {
   const events = [];
-  for (const match of xml.matchAll(/<event\b([^>]*)\/>/g)) {
-    const tag = match[1];
-    const clock = ((tag.match(/\btime="([^"]*)"/) || [])[1] || '').match(/(\d{2}):(\d{2})/);
+  for (const chunk of String(xml || '').split(/<event\b/i).slice(1)) {
+    const splitAt = chunk.indexOf('>');
+    const head = splitAt >= 0 ? chunk.slice(0, splitAt) : chunk;
+    const clock = clockFromPowerTime((head.match(/\btime="([^"]*)"/i) || [])[1] || '');
     if (!clock) continue;
-    const reasons = ((tag.match(/\breasons="([^"]*)"/) || [])[1] || '').split(',');
+    const reasons = ((head.match(/\breasons="([^"]*)"/i) || [])[1] || '').split(',');
     const on = reasons.includes('12');
     const off = reasons.includes('7');
     if (!on && !off) continue;
-    events.push({ at: Number(clock[1]) * 60 + Number(clock[2]), on, off });
+    const event = { at: clock.at, on, off };
+    if (clock.date) event.date = clock.date;
+    events.push(event);
   }
   return events;
+}
+
+function eventsOnDate(events, date) {
+  return (events || [])
+    .filter((event) => !event?.date || event.date === date)
+    .filter((event) => Number.isInteger(event?.at))
+    .map((event) => ({ at: event.at, on: Boolean(event.on), off: Boolean(event.off) }));
 }
 
 function fleetPositionKey(auth) {
@@ -291,6 +362,53 @@ export async function powerEventsForBuses(fleets, auth) {
     })
   );
   return events;
+}
+
+function pacificToday() {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Los_Angeles',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
+
+// Power On and Power Off for one bus on the named school days.
+// Each day is asked from 4:00 AM through 8:00 PM Pacific, the same morning start as today's check.
+// A finished day stays cached for six hours. Today is asked again after a minute.
+export async function powerHistoryForBus(fleet, dates, auth) {
+  const name = fleetKey(fleet);
+  const wanted = [...new Set((dates || []).map((date) => String(date || '').slice(0, 10)).filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date)))].slice(0, 10);
+  if (!name || !wanted.length) return { bus: name, days: [] };
+  const zones = await currentBusZones(auth);
+  const zone = (zones || []).find((item) => fleetKey(item?.fleet) === name && item?.id);
+  const today = pacificToday();
+  const now = Math.floor(Date.now() / 1000);
+  if (!zone) {
+    return { bus: name, missingBus: true, days: wanted.map((date) => ({ date, events: [], error: true })) };
+  }
+  const days = wanted.map((date) => ({ date, events: [], error: false }));
+  await mapPool(days, 4, async (day) => {
+    const key = `${zone.id}|${day.date}`;
+    const maxAge = day.date === today ? 60_000 : 6 * 60 * 60_000;
+    const hit = powerHistoryCache.get(key);
+    if (hit && Date.now() - hit.at < maxAge) {
+      day.events = hit.events;
+      return;
+    }
+    const start = pacificDayEpoch(day.date, 4 * 60);
+    let end = pacificDayEpoch(day.date, 20 * 60);
+    if (day.date === today) end = Math.min(end, now);
+    if (!start || end <= start) return;
+    try {
+      const rows = eventsOnDate(await assetPowerEvents(zone.id, auth, start, end), day.date);
+      powerHistoryCache.set(key, { at: Date.now(), events: rows });
+      day.events = rows;
+    } catch {
+      day.error = true;
+    }
+  });
+  return { bus: zone.fleet, days };
 }
 
 async function mapPool(items, limit, worker) {
