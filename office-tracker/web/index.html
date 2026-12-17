@@ -1357,7 +1357,18 @@
                 </div>
               </article>
               <aside class="timesheet-snap-panel" aria-labelledby="timesheet-front-snap-label">
-                <div class="timesheet-snap-sticker-spacer" aria-hidden="true"></div>
+                <div class="timesheet-snap-sticker-spacer">
+                  <div class="timesheet-card-rounding" role="group" aria-label="Rounding for this card">
+                    <button type="button" class="timesheet-card-rounding-btn" data-card-hours-mode="snap" aria-pressed="true" title="Recalculate this card with snap rounded times and add that record to the carousel.">
+                      <span class="timesheet-card-rounding-check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5 10 17.5 19 6.5"></path></svg></span>
+                      Snap rounded times
+                    </button>
+                    <button type="button" class="timesheet-card-rounding-btn" data-card-hours-mode="quarter" aria-pressed="false" title="Recalculate this card with quarter hour rounding and add that record to the carousel.">
+                      <span class="timesheet-card-rounding-check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5 10 17.5 19 6.5"></path></svg></span>
+                      Quarter hour rounding
+                    </button>
+                  </div>
+                </div>
                 <div class="table-wrap timesheet-snap-wrap">
                   <table class="timesheet-snap-sheet" id="timesheet-front-snap">
                     <thead>
@@ -1425,6 +1436,16 @@
                   </table>
                 </div>
               </article>
+              <div class="timesheet-card-rounding" role="group" aria-label="Rounding for this card">
+                <button type="button" class="timesheet-card-rounding-btn" data-card-hours-mode="snap" aria-pressed="true" title="Recalculate this card with snap rounded times and add that record to the carousel.">
+                  <span class="timesheet-card-rounding-check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5 10 17.5 19 6.5"></path></svg></span>
+                  Snap rounded times
+                </button>
+                <button type="button" class="timesheet-card-rounding-btn" data-card-hours-mode="quarter" aria-pressed="false" title="Recalculate this card with quarter hour rounding and add that record to the carousel.">
+                  <span class="timesheet-card-rounding-check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5 10 17.5 19 6.5"></path></svg></span>
+                  Quarter hour rounding
+                </button>
+              </div>
               <aside class="timesheet-snap-panel" aria-labelledby="timesheet-back-snap-label">
                 <div class="table-wrap timesheet-snap-wrap">
                   <table class="timesheet-snap-sheet" id="timesheet-back-snap">
@@ -3542,7 +3563,8 @@
             <p class="lead">
               Fix a typo in the times you started with. Later logged changes stay
               in place and are recalculated from these times. Changing the driver
-              assigns this route to that driver from today.
+              assigns this route to that driver from today. Saving a correction
+              keeps a record of what changed, with your note.
             </p>
             <div class="grid">
               <div class="field">

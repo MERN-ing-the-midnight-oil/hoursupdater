@@ -48,6 +48,8 @@ import {
   driverNameParts,
   sessionCardChipLabel,
   sessionCardDriverName,
+  sessionCardRoundingLabel,
+  storedCardHoursMode,
   sessionCardNeedsReview,
   isInOutPairBreak,
 } from '../office-tracker/web/timesheetReader.js';
@@ -945,6 +947,13 @@ describe('local example timecards', () => {
     assert.equal(sessionCardNeedsReview(cards[0]), false);
     assert.equal(sessionCardChipLabel(cards[0], 0), 'Picard, Jean-Luc · 11/15/26');
     assert.equal(sessionCardDriverName(cards[0], 0), 'Picard, Jean-Luc');
+    assert.equal(storedCardHoursMode({ hoursMode: 'quarter' }), 'quarter');
+    assert.equal(storedCardHoursMode({ hoursMode: 'quarter:8' }), 'quarter');
+    assert.equal(storedCardHoursMode({ hoursMode: 'snap' }), 'snap');
+    assert.equal(storedCardHoursMode({ hoursMode: '' }), '');
+    assert.equal(sessionCardRoundingLabel('quarter'), 'Quarter hour rounding');
+    assert.equal(sessionCardRoundingLabel('snap'), 'Snap rounded times');
+    assert.equal(sessionCardRoundingLabel(''), '');
     assert.deepEqual(driverNameParts('Picard, Jean-Luc'), { last: 'Picard', first: 'Jean-Luc' });
     assert.deepEqual(driverNameParts('Data'), { last: 'Data', first: '' });
     const session = cards.map((extraction, index) => ({ id: `example-${index + 1}`, extraction }));

@@ -114,6 +114,7 @@ import {
 import { isLocalGenieHost, localExampleGenieExtractions } from '../src/exampleGenieCards.js';
 import {
   archiveCardsFromSession,
+  cloneConstructedExtraction,
   emptyGenieCardArchive,
   genieScanBackupFilename,
   genieScanBackupHtml,
@@ -138,6 +139,7 @@ const HOURS_MODE_LABELS = {
   [TIMESHEET_HOURS_MODE_SNAP]: 'Snap rounded times',
   [TIMESHEET_HOURS_MODE_QUARTER]: 'Quarter hour rounding',
 };
+const CARD_ROUNDING_CHECK = `<span class="timesheet-card-rounding-check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5 10 17.5 19 6.5"></path></svg></span>`;
 // Live view and shutter crop match the blue paper cards: about 5 wide by 8 tall.
 const CARD_ASPECT_WIDTH = 5;
 const CARD_ASPECT_HEIGHT = 8;
@@ -1520,13 +1522,14 @@ export function mountTimesheetReader(options = {}) {
             : 'Ready';
       const name = sessionCardDriverName(card.extraction, index);
       const parts = driverNameParts(name);
+      const roundingLabel = sessionCardRoundingLabel(storedCardHoursMode(card));
       const side = sessionSideNote(card);
       const queued = card.printQueued === true;
       const open = document.createElement('button');
       open.type = 'button';
       open.className = 'timesheet-session-chip-open';
-      open.title = `Open this constructed card. ${name}${side}. ${statusLabel}.`;
-      open.setAttribute('aria-label', `${name}${side}. ${statusLabel}.`);
+      open.title = `Open this constructed card. ${name}${side}. ${roundingLabel}. ${statusLabel}.`;
+      open.setAttribute('aria-label', `${name}${side}. ${roundingLabel}. ${statusLabel}.`);
       const nameEl = document.createElement('span');
       nameEl.className = 'timesheet-session-chip-name';
       const last = document.createElement('span');
@@ -1538,6 +1541,12 @@ export function mountTimesheetReader(options = {}) {
         first.className = 'timesheet-session-chip-first';
         first.textContent = parts.first;
         nameEl.append(first);
+      }
+      if (roundingLabel) {
+        const rounding = document.createElement('span');
+        rounding.className = 'timesheet-session-chip-rounding';
+        rounding.textContent = roundingLabel;
+        nameEl.append(rounding);
       }
       const photoSrc = driverPhotoSrc(name);
       if (photoSrc) {
@@ -1680,6 +1689,7 @@ export function mountTimesheetReader(options = {}) {
         status,
         extraction: nextExtraction,
         updatedAt: Date.now(),
+        hoursMode,
       };
       sessionCards.push(card);
     } else {
@@ -1797,6 +1807,11 @@ export function mountTimesheetReader(options = {}) {
   document.querySelector('#timesheet-cards')?.addEventListener('click', (event) => {
     const target = event.target instanceof Element ? event.target : null;
     if (!target) return;
+    const roundingButton = target.closest('[data-card-hours-mode]');
+    if (roundingButton instanceof HTMLButtonElement) {
+      forkCardWithHoursMode(roundingButton.dataset.cardHoursMode);
+      return;
+    }
     const faceButton = target.closest('.timesheet-face-toggle-btn');
     if (faceButton instanceof HTMLButtonElement) {
       const want = faceButton.dataset.face === 'back' ? 'back' : 'front';
@@ -1862,21 +1877,28 @@ export function mountTimesheetReader(options = {}) {
   /** @type {'snap' | 'quarter'} */
   let hoursMode = readStoredHoursMode();
   let quarterRoundUp = readStoredQuarterRoundUp();
-  function hoursToken() {
-    return quarterHoursModeToken(hoursMode, quarterRoundUp);
+  function modeForCard(card) {
+    return storedCardHoursMode(card) || hoursMode;
   }
-  const hoursModeControl = mountHoursModeControl({
+  function hoursToken() {
+    return quarterHoursModeToken(modeForCard(activeSessionCard()), quarterRoundUp);
+  }
+  mountHoursModeControl({
     mode: hoursMode,
     onChange(next) {
       hoursMode = next;
-      if (extraction) refreshDerivedFromExtraction();
+      const card = activeSessionCard();
+      if (extraction && card && !storedCardHoursMode(card)) refreshDerivedFromExtraction();
+      else paintSessionChips();
     },
   });
   mountQuarterRoundControl({
     minutes: quarterRoundUp,
     onChange(next) {
       quarterRoundUp = next;
-      if (extraction) refreshDerivedFromExtraction();
+      if (!extraction) return;
+      if (modeForCard(activeSessionCard()) !== TIMESHEET_HOURS_MODE_QUARTER) return;
+      refreshDerivedFromExtraction();
     },
   });
   const copyMailTemplate = mountCopyMailTemplate();
@@ -2217,7 +2239,7 @@ export function mountTimesheetReader(options = {}) {
     if (!extraction) return;
     const breaks = snapBreaks();
     const mode = hoursToken();
-    hoursModeControl.setMode(mode);
+    paintCardRounding();
     applySnapDerivedFields(extraction.front_rows, shownSlotCount(extraction.front_rows), breaks, frontCard, mode);
     applySnapDerivedFields(extraction.back_rows, shownSlotCount(extraction.back_rows), breaks, backCard, mode);
     applyContractDerivedFields();
@@ -2267,7 +2289,7 @@ export function mountTimesheetReader(options = {}) {
     cardHeader.syncFromExtraction(extraction.header);
     const breaks = snapBreaks();
     const mode = hoursToken();
-    hoursModeControl.setMode(mode);
+    paintCardRounding();
     paintCardSheet(frontCard, extraction.front_rows ?? [], shownSlotCount(extraction.front_rows), mode);
     paintCardSheet(backCard, extraction.back_rows ?? [], shownSlotCount(extraction.back_rows), mode);
     applySnapDerivedFields(extraction.front_rows, shownSlotCount(extraction.front_rows), breaks, frontCard, mode);
@@ -2297,6 +2319,7 @@ export function mountTimesheetReader(options = {}) {
     paintSideVisibility();
     refreshPayPeriodInfo(extraction, breaks, officeState(), mode, runWindows);
     paintEarlyClockIns();
+    paintCardRounding();
   }
 
   /**
@@ -2336,6 +2359,7 @@ export function mountTimesheetReader(options = {}) {
         updatedAt: Date.now(),
         frontFile: null,
         backFile: null,
+        hoursMode,
       };
       sessionCards.push(readingCard);
       activeSessionId = readingCard.id;
@@ -2928,6 +2952,7 @@ export function mountTimesheetReader(options = {}) {
       snapTable.className = 'timesheet-snap-sheet';
       const snapHead = document.createElement('thead');
       const snapLabel = document.createElement('th');
+      snapLabel.dataset.timesheetHoursModeLabel = '';
       snapLabel.textContent = HOURS_MODE_LABELS[normalizeTimesheetHoursMode(mode)] || 'Snap rounded times';
       const snapRow = document.createElement('tr');
       snapRow.append(snapLabel);
@@ -2936,7 +2961,9 @@ export function mountTimesheetReader(options = {}) {
       snapTable.append(snapHead, snapBody);
       snapWrap.append(snapTable);
       aside.append(snapWrap);
-      stage.append(face, runAsideElement(), article, aside);
+      const rounding = document.createElement('div');
+      rounding.innerHTML = cardRoundingGroupHtml();
+      stage.append(rounding.firstElementChild || rounding, face, runAsideElement(), article, aside);
       pair.append(stage);
       host.append(pair);
       const rows = Array.isArray(extra.rows) ? extra.rows : [];
@@ -3025,6 +3052,7 @@ export function mountTimesheetReader(options = {}) {
           frontFile: null,
           backFile: null,
           example: true,
+          hoursMode,
         }))
         .filter((card) => !hidden.has(card.id));
       sessionCards = [...examples, ...saved];
@@ -3066,14 +3094,70 @@ export function mountTimesheetReader(options = {}) {
 
   function rememberCardSummary(card) {
     if (!card || card.example === true || card.status === 'reading' || !card.extraction) return;
-    card.hoursMode = hoursMode;
+    if (!storedCardHoursMode(card)) card.hoursMode = modeForCard(card);
+    const mode = storedCardHoursMode(card) || hoursMode;
     try {
       card.summary = payPeriodSummarySnapshot(
-        buildGenieCardMonthlySummary(card.extraction, snapBreaks(), officeState(), hoursToken(), runWindows)
+        buildGenieCardMonthlySummary(
+          card.extraction,
+          snapBreaks(),
+          officeState(),
+          quarterHoursModeToken(mode, quarterRoundUp),
+          runWindows
+        )
       );
     } catch {
       card.summary = card.summary || null;
     }
+  }
+
+  function paintCardRounding() {
+    const mode = extraction ? modeForCard(activeSessionCard()) : hoursMode;
+    const title = HOURS_MODE_LABELS[mode] || HOURS_MODE_LABELS[TIMESHEET_HOURS_MODE_SNAP];
+    for (const label of document.querySelectorAll('[data-timesheet-hours-mode-label]')) {
+      label.textContent = title;
+    }
+    for (const button of document.querySelectorAll('[data-card-hours-mode]')) {
+      if (!(button instanceof HTMLButtonElement)) continue;
+      button.setAttribute('aria-pressed', button.dataset.cardHoursMode === mode ? 'true' : 'false');
+    }
+  }
+
+  /**
+   * Recalculate a copy of the open card in the chosen rounding and keep the original record.
+   * @param {string | undefined} nextRaw
+   */
+  function forkCardWithHoursMode(nextRaw) {
+    const next = normalizeTimesheetHoursMode(nextRaw);
+    const card = activeSessionCard();
+    if (!card || !extraction || card.status === 'reading') return;
+    if (modeForCard(card) === next) return;
+    const cloned = cloneConstructedExtraction(extraction);
+    if (!cloned) return;
+    const copy = {
+      id: `session-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+      printId: '',
+      printed: false,
+      printQueued: false,
+      printQueuedAt: 0,
+      status: sessionCardNeedsReview(cloned) ? 'needs_review' : 'ready',
+      extraction: cloned,
+      updatedAt: Date.now(),
+      frontFile: null,
+      backFile: null,
+      example: false,
+      hoursMode: next,
+      summary: null,
+    };
+    const index = sessionCards.indexOf(card);
+    sessionCards.splice(Math.max(index, 0) + 1, 0, copy);
+    selectSessionCard(copy.id)
+      .then(() => {
+        if (awaitingReview) return;
+        const name = sessionCardDriverName(copy.extraction, 0);
+        setStatus(`${name} · ${sessionCardRoundingLabel(next)}`, 'ok');
+      })
+      .catch(() => null);
   }
 
   function schedulePersistConstructedCards() {
@@ -3207,6 +3291,34 @@ export function sessionCardChipLabel(extraction, index) {
   const who = sessionCardDriverName(extraction, index);
   const date = String(extraction?.header?.date_on_card || '').trim();
   return date ? `${who} · ${date}` : who;
+}
+
+/**
+ * Rounding stored on a carousel record. Blank means the card still follows Genie Settings.
+ * @param {object | null | undefined} card
+ * @returns {'snap' | 'quarter' | ''}
+ */
+export function storedCardHoursMode(card) {
+  const text = String(card?.hoursMode ?? '').trim().toLowerCase();
+  if (text === TIMESHEET_HOURS_MODE_QUARTER || text.startsWith(`${TIMESHEET_HOURS_MODE_QUARTER}:`)) {
+    return TIMESHEET_HOURS_MODE_QUARTER;
+  }
+  if (text === TIMESHEET_HOURS_MODE_SNAP) return TIMESHEET_HOURS_MODE_SNAP;
+  return '';
+}
+
+/**
+ * @param {unknown} mode
+ */
+export function sessionCardRoundingLabel(mode) {
+  return HOURS_MODE_LABELS[storedCardHoursMode({ hoursMode: mode })] || '';
+}
+
+function cardRoundingGroupHtml() {
+  return `<div class="timesheet-card-rounding" role="group" aria-label="Rounding for this card">
+    <button type="button" class="timesheet-card-rounding-btn" data-card-hours-mode="snap" title="Recalculate this card with snap rounded times and add that record to the carousel.">${CARD_ROUNDING_CHECK}Snap rounded times</button>
+    <button type="button" class="timesheet-card-rounding-btn" data-card-hours-mode="quarter" title="Recalculate this card with quarter hour rounding and add that record to the carousel.">${CARD_ROUNDING_CHECK}Quarter hour rounding</button>
+  </div>`;
 }
 
 /**
@@ -5696,20 +5808,15 @@ function mountHoursModeControl({ mode, onChange }) {
   const buttons = root
     ? [...root.querySelectorAll('[data-hours-mode]')]
     : [];
-  const labels = [...document.querySelectorAll('[data-timesheet-hours-mode-label]')];
 
   function setMode(next, { save = true, notify = false } = {}) {
     const modeNext = normalizeTimesheetHoursMode(next);
-    const title = HOURS_MODE_LABELS[modeNext];
     for (const button of buttons) {
       if (!(button instanceof HTMLButtonElement)) continue;
       button.setAttribute(
         'aria-pressed',
         button.dataset.hoursMode === modeNext ? 'true' : 'false'
       );
-    }
-    for (const label of labels) {
-      label.textContent = title;
     }
     if (save) {
       try {
