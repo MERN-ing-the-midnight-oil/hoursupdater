@@ -7117,9 +7117,178 @@ label.timesheet-genie-settings-item:hover {
   background: transparent;
 }
 
+.timesheet-genie-header .timesheet-hours-mode-option {
+  position: relative;
+  width: 100%;
+}
+
 .timesheet-genie-header .timesheet-hours-mode-btn {
   justify-content: flex-start;
   white-space: nowrap;
+}
+
+.timesheet-genie-header .timesheet-hours-mode-check {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.05rem;
+  height: 1.05rem;
+  flex: none;
+  border: 2px solid #1a5278;
+  border-radius: 0.22rem;
+  background: #fff;
+}
+
+.timesheet-genie-header .timesheet-hours-mode-check svg {
+  width: 0.82rem;
+  height: 0.82rem;
+  fill: none;
+  stroke: #1f4b66;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0;
+}
+
+.timesheet-genie-header .timesheet-hours-mode-btn[aria-pressed='true'] .timesheet-hours-mode-check svg {
+  opacity: 1;
+}
+
+.timesheet-genie-header .timesheet-hours-mode-option:has(.timesheet-hours-mode-settings) .timesheet-hours-mode-btn {
+  padding-right: 2.45rem;
+}
+
+.timesheet-genie-header .timesheet-hours-mode-settings {
+  position: absolute;
+  z-index: 1;
+  top: 0.32rem;
+  right: 0.38rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.7rem;
+  height: 1.7rem;
+  margin: 0;
+  padding: 0;
+  border: 1px solid #7eb6d6;
+  border-radius: 0.35rem;
+  background: #fff;
+  color: #1a5278;
+  cursor: pointer;
+}
+
+.timesheet-genie-header .timesheet-hours-mode-settings .icon {
+  width: 0.95rem;
+  height: 0.95rem;
+}
+
+.timesheet-genie-header .timesheet-hours-mode-settings:hover,
+.timesheet-genie-header .timesheet-hours-mode-settings:focus-visible {
+  border-color: #1f4b66;
+  background: #e7f3fa;
+  color: #143048;
+}
+
+.timesheet-genie-header .timesheet-hours-mode-settings[aria-expanded='true'] {
+  background: #1f4b66;
+  border-color: #1f4b66;
+  color: #fff;
+}
+
+.timesheet-genie-header .timesheet-quarter-round-panel {
+  margin: 0.28rem 0 0;
+  padding: 0.55rem 0.65rem 0.6rem;
+  border: 1px solid #9ec5db;
+  border-radius: 0.42rem;
+  background: #fff;
+  color: #143048;
+  font-size: 0.84rem;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.timesheet-genie-header .timesheet-quarter-round-panel[hidden] {
+  display: none;
+}
+
+.timesheet-genie-header .timesheet-quarter-round-panel label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0;
+}
+
+.timesheet-genie-header .timesheet-quarter-round-panel input {
+  width: 3.6rem;
+  height: 1.7rem;
+  margin: 0;
+  padding: 0 0.35rem;
+  border: 1px solid #7eb6d6;
+  border-radius: 0.32rem;
+  background: #fff;
+  color: #143048;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.timesheet-genie-header .timesheet-quarter-round-panel input:focus-visible {
+  outline: 2px solid #1f4b66;
+  outline-offset: 1px;
+}
+
+.timesheet-genie-header .timesheet-quarter-round-note {
+  margin: 0.35rem 0 0;
+  font-weight: 600;
+}
+
+.timesheet-genie-header .timesheet-hours-mode-tip {
+  display: none;
+  position: absolute;
+  z-index: 2;
+  left: 0;
+  top: calc(100% + 0.28rem);
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0.6rem 0.7rem;
+  border: 1px solid #1f4b66;
+  border-radius: 0.45rem;
+  background: #143048;
+  color: #f4fafd;
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: left;
+  white-space: normal;
+  box-shadow: 0 10px 28px rgba(20, 48, 72, 0.28);
+}
+
+.timesheet-genie-header .timesheet-hours-mode-option:hover:not(:has(.timesheet-hours-mode-settings:hover)):not(:has(.timesheet-quarter-round-panel:hover)) .timesheet-hours-mode-tip,
+.timesheet-genie-header .timesheet-hours-mode-btn:focus-visible ~ .timesheet-hours-mode-tip {
+  display: block;
+}
+
+.timesheet-genie-header .timesheet-hours-mode-option:has(.timesheet-quarter-round-panel:not([hidden])) .timesheet-hours-mode-tip {
+  display: none;
+}
+
+.timesheet-genie-header .timesheet-hours-mode-tip-lead {
+  display: block;
+  margin-bottom: 0.28rem;
+  font-weight: 750;
+}
+
+.timesheet-genie-header:has(.timesheet-hours-mode-btn:hover),
+.timesheet-genie-header:has(.timesheet-hours-mode-btn:focus-visible) {
+  z-index: 8;
+}
+
+.timesheet-genie-settings-list > li:has(.timesheet-hours-mode-btn:hover),
+.timesheet-genie-settings-list > li:has(.timesheet-hours-mode-btn:focus-visible) {
+  position: relative;
+  z-index: 2;
 }
 
 .timesheet-genie-header .timesheet-hours-mode-btn[aria-pressed='true'],

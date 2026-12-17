@@ -34,7 +34,9 @@ import {
 import {
   alternateDayShade,
   formatSnappedClock,
+  normalizeQuarterHourRoundUpMinutes,
   normalizeTimesheetHoursMode,
+  quarterHoursModeToken,
   snapRoundedForRow,
   snapsForCardRows,
   TIMESHEET_HOURS_MODE_QUARTER,
@@ -125,6 +127,7 @@ const ALLOWED = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp']);
 const CAMERA_KEY = 'teamster-timesheet-camera';
 const ROW_HEIGHT_KEY = 'teamster-timesheet-row-height';
 const HOURS_MODE_KEY = 'teamster-timesheet-hours-mode';
+const QUARTER_ROUND_UP_KEY = 'teamster-timesheet-quarter-round-up';
 const COPY_MAIL_KEY = 'teamster-timesheet-copy-mail';
 const EARLY_CLOCK_KEY = 'teamster-timesheet-highlight-early-clock-in';
 const CAROUSEL_PERIOD_KEY = 'teamster-timesheet-carousel-period';
@@ -725,28 +728,28 @@ export function mountTimesheetReader(options = {}) {
         return null;
       }
     },
-    getMode: () => hoursMode,
+    getMode: () => hoursToken(),
     getBreaks: () => snapBreaks(),
     onChange() {
       if (!extraction) return;
-      refreshPayPeriodInfo(extraction, snapBreaks(), officeState(), hoursMode, runWindows);
+      refreshPayPeriodInfo(extraction, snapBreaks(), officeState(), hoursToken(), runWindows);
     },
     onClose() {
       if (!extraction) return;
       refreshDerivedFromExtraction();
-      paintCardSheet(frontCard, extraction.front_rows ?? [], shownSlotCount(extraction.front_rows), hoursMode);
-      paintCardSheet(backCard, extraction.back_rows ?? [], shownSlotCount(extraction.back_rows), hoursMode);
+      paintCardSheet(frontCard, extraction.front_rows ?? [], shownSlotCount(extraction.front_rows), hoursToken());
+      paintCardSheet(backCard, extraction.back_rows ?? [], shownSlotCount(extraction.back_rows), hoursToken());
       bindCardEditors(frontCard, extraction.front_rows, shownSlotCount(extraction.front_rows), {
         snapBody: frontSnap,
         breaks: snapBreaks(),
-        getMode: () => hoursMode,
+        getMode: () => hoursToken(),
         onStampChange: refreshDerivedFromExtraction,
         onHoursChange: markAndPaintHourRows,
       });
       bindCardEditors(backCard, extraction.back_rows, shownSlotCount(extraction.back_rows), {
         snapBody: backSnap,
         breaks: snapBreaks(),
-        getMode: () => hoursMode,
+        getMode: () => hoursToken(),
         onStampChange: refreshDerivedFromExtraction,
         onHoursChange: markAndPaintHourRows,
       });
@@ -1104,7 +1107,7 @@ export function mountTimesheetReader(options = {}) {
         cardExtraction,
         snapBreaks(),
         officeState(),
-        hoursMode,
+        hoursToken(),
         runWindows
       );
     } catch {
@@ -1114,7 +1117,7 @@ export function mountTimesheetReader(options = {}) {
       extraction: cardExtraction,
       driverName: sessionCardDriverName(cardExtraction, index),
       breaks: snapBreaks(),
-      mode: hoursMode,
+      mode: hoursToken(),
       windows: runWindows,
       known: knownRunContracts(cardExtraction?.header),
       summary,
@@ -1858,10 +1861,21 @@ export function mountTimesheetReader(options = {}) {
 
   /** @type {'snap' | 'quarter'} */
   let hoursMode = readStoredHoursMode();
+  let quarterRoundUp = readStoredQuarterRoundUp();
+  function hoursToken() {
+    return quarterHoursModeToken(hoursMode, quarterRoundUp);
+  }
   const hoursModeControl = mountHoursModeControl({
     mode: hoursMode,
     onChange(next) {
       hoursMode = next;
+      if (extraction) refreshDerivedFromExtraction();
+    },
+  });
+  mountQuarterRoundControl({
+    minutes: quarterRoundUp,
+    onChange(next) {
+      quarterRoundUp = next;
       if (extraction) refreshDerivedFromExtraction();
     },
   });
@@ -1886,7 +1900,7 @@ export function mountTimesheetReader(options = {}) {
   function paintRunSheets() {
     if (!extraction) return;
     const breaks = snapBreaks();
-    const mode = hoursMode;
+    const mode = hoursToken();
     const windows = runWindows;
     const contract = extraction.header;
     const known = knownRunContracts();
@@ -1955,7 +1969,7 @@ export function mountTimesheetReader(options = {}) {
   function syncRunContractFigures() {
     if (!extraction) return;
     const breaks = snapBreaks();
-    const mode = hoursMode;
+    const mode = hoursToken();
     const windows = runWindows;
     const contract = extraction.header;
     const active = document.activeElement;
@@ -1998,7 +2012,7 @@ export function mountTimesheetReader(options = {}) {
     extraction.header = header;
     cardHeader.reflectContract(header);
     syncStickerContractWarnings(header, knownRunContracts());
-    refreshPayPeriodInfo(extraction, snapBreaks(), officeState(), hoursMode, runWindows);
+    refreshPayPeriodInfo(extraction, snapBreaks(), officeState(), hoursToken(), runWindows);
     applyContractDerivedFields();
     markAndPaintHourRows();
     syncRunContractFigures();
@@ -2073,7 +2087,7 @@ export function mountTimesheetReader(options = {}) {
       if (!extraction) return;
       extraction.header = header;
       applyHeaderDefaultPayStatus(extraction, header?.default_pay_status);
-      refreshPayPeriodInfo(extraction, snapBreaks(), officeState(), hoursMode, runWindows);
+      refreshPayPeriodInfo(extraction, snapBreaks(), officeState(), hoursToken(), runWindows);
       // Contract hours drive Reg / OT fill — recalculate when the sticker changes.
       applyContractDerivedFields();
       markAndPaintHourRows();
@@ -2145,7 +2159,7 @@ export function mountTimesheetReader(options = {}) {
       rules: state.overtimeRules,
       holidays: holidayListForState(state),
       defaultYear: inferDefaultYear(extraction?.header?.date_on_card),
-      mode: hoursMode,
+      mode: hoursToken(),
       moreRows: (Array.isArray(extraction?.extra_sides) ? extraction.extra_sides : [])
         .map((side) => side?.rows)
         .filter(Array.isArray),
@@ -2202,7 +2216,7 @@ export function mountTimesheetReader(options = {}) {
   function refreshDerivedFromExtraction() {
     if (!extraction) return;
     const breaks = snapBreaks();
-    const mode = hoursMode;
+    const mode = hoursToken();
     hoursModeControl.setMode(mode);
     applySnapDerivedFields(extraction.front_rows, shownSlotCount(extraction.front_rows), breaks, frontCard, mode);
     applySnapDerivedFields(extraction.back_rows, shownSlotCount(extraction.back_rows), breaks, backCard, mode);
@@ -2252,7 +2266,7 @@ export function mountTimesheetReader(options = {}) {
     }
     cardHeader.syncFromExtraction(extraction.header);
     const breaks = snapBreaks();
-    const mode = hoursMode;
+    const mode = hoursToken();
     hoursModeControl.setMode(mode);
     paintCardSheet(frontCard, extraction.front_rows ?? [], shownSlotCount(extraction.front_rows), mode);
     paintCardSheet(backCard, extraction.back_rows ?? [], shownSlotCount(extraction.back_rows), mode);
@@ -2265,14 +2279,14 @@ export function mountTimesheetReader(options = {}) {
     bindCardEditors(frontCard, extraction.front_rows, shownSlotCount(extraction.front_rows), {
       snapBody: frontSnap,
       breaks,
-      getMode: () => hoursMode,
+      getMode: () => hoursToken(),
       onStampChange: refreshDerivedFromExtraction,
       onHoursChange: markAndPaintHourRows,
     });
     bindCardEditors(backCard, extraction.back_rows, shownSlotCount(extraction.back_rows), {
       snapBody: backSnap,
       breaks,
-      getMode: () => hoursMode,
+      getMode: () => hoursToken(),
       onStampChange: refreshDerivedFromExtraction,
       onHoursChange: markAndPaintHourRows,
     });
@@ -2870,7 +2884,7 @@ export function mountTimesheetReader(options = {}) {
     host.replaceChildren();
     const extras = Array.isArray(extraction?.extra_sides) ? extraction.extra_sides : [];
     const breaks = snapBreaks();
-    const mode = hoursMode;
+    const mode = hoursToken();
     extras.forEach((extra, extraIndex) => {
       const which = extra?.side === 'back' ? 'back' : 'front';
       const cardNo = Number(extra?.card) || extraIndex + 2;
@@ -2914,7 +2928,7 @@ export function mountTimesheetReader(options = {}) {
       snapTable.className = 'timesheet-snap-sheet';
       const snapHead = document.createElement('thead');
       const snapLabel = document.createElement('th');
-      snapLabel.textContent = HOURS_MODE_LABELS[mode] || 'Snap rounded times';
+      snapLabel.textContent = HOURS_MODE_LABELS[normalizeTimesheetHoursMode(mode)] || 'Snap rounded times';
       const snapRow = document.createElement('tr');
       snapRow.append(snapLabel);
       snapHead.append(snapRow);
@@ -2933,7 +2947,7 @@ export function mountTimesheetReader(options = {}) {
       bindCardEditors(body, rows, slotCount, {
         snapBody,
         breaks,
-        getMode: () => hoursMode,
+        getMode: () => hoursToken(),
         onStampChange: refreshDerivedFromExtraction,
         onHoursChange: markAndPaintHourRows,
       });
@@ -2947,7 +2961,7 @@ export function mountTimesheetReader(options = {}) {
     if (!extraction) return;
     const clocks = highlightEarlyClockIn ? knownRunContracts()?.clocks : null;
     const breaks = snapBreaks();
-    const mode = hoursMode;
+    const mode = hoursToken();
     const windows = runWindows;
     const year = inferDefaultYear(extraction?.header?.date_on_card);
     const markSide = (cardBody, snapBody, rows) => {
@@ -3055,7 +3069,7 @@ export function mountTimesheetReader(options = {}) {
     card.hoursMode = hoursMode;
     try {
       card.summary = payPeriodSummarySnapshot(
-        buildGenieCardMonthlySummary(card.extraction, snapBreaks(), officeState(), hoursMode, runWindows)
+        buildGenieCardMonthlySummary(card.extraction, snapBreaks(), officeState(), hoursToken(), runWindows)
       );
     } catch {
       card.summary = card.summary || null;
@@ -5222,6 +5236,21 @@ function readStoredHoursMode() {
   }
 }
 
+function readStoredQuarterRoundUp() {
+  try {
+    return normalizeQuarterHourRoundUpMinutes(localStorage.getItem(QUARTER_ROUND_UP_KEY));
+  } catch {
+    return normalizeQuarterHourRoundUpMinutes(null);
+  }
+}
+
+function quarterRoundUpSentence(minutes) {
+  const cutoff = normalizeQuarterHourRoundUpMinutes(minutes);
+  if (cutoff <= 1) return 'Any leftover minute rounds up. An exact quarter hour stays as it is.';
+  if (cutoff >= 15) return 'Leftover minutes round down. Only a full extra 15 minutes rounds up.';
+  return `${cutoff} or more leftover minutes round up. ${cutoff - 1} or fewer round down.`;
+}
+
 function readStoredEarlyClockIn() {
   try {
     const stored = localStorage.getItem(EARLY_CLOCK_KEY);
@@ -5700,6 +5729,76 @@ function mountHoursModeControl({ mode, onChange }) {
   }
   setMode(mode, { save: false });
   return { setMode: (next) => setMode(next, { save: true, notify: false }) };
+}
+
+/**
+ * Cutoff for quarter-hour rounding: leftover minutes at this number round up.
+ * @param {{ minutes: number, onChange: (minutes: number) => void }} options
+ */
+function mountQuarterRoundControl({ minutes, onChange }) {
+  const gear = document.querySelector('#timesheet-quarter-round-settings');
+  const panel = document.querySelector('#timesheet-quarter-round-panel');
+  const input = document.querySelector('#timesheet-quarter-round-up');
+  const note = document.querySelector('#timesheet-quarter-round-note');
+  if (!(gear instanceof HTMLButtonElement) || !(panel instanceof HTMLElement) || !(input instanceof HTMLInputElement)) {
+    return;
+  }
+  let current = normalizeQuarterHourRoundUpMinutes(minutes);
+
+  function paint(next) {
+    current = normalizeQuarterHourRoundUpMinutes(next);
+    input.value = String(current);
+    const sentence = quarterRoundUpSentence(current);
+    if (note instanceof HTMLElement) note.textContent = sentence;
+  }
+
+  function open(on) {
+    panel.hidden = !on;
+    gear.setAttribute('aria-expanded', on ? 'true' : 'false');
+    if (on) input.focus();
+  }
+
+  function commit(raw) {
+    const cutoff = Number(String(raw ?? '').trim());
+    if (!Number.isInteger(cutoff) || cutoff < 1 || cutoff > 15) {
+      paint(current);
+      return;
+    }
+    const changed = cutoff !== current;
+    paint(cutoff);
+    try {
+      localStorage.setItem(QUARTER_ROUND_UP_KEY, String(cutoff));
+    } catch {
+      /* Preference can stay for this visit only. */
+    }
+    if (changed && typeof onChange === 'function') onChange(cutoff);
+  }
+
+  gear.addEventListener('click', (event) => {
+    event.stopPropagation();
+    open(panel.hidden);
+  });
+  input.addEventListener('input', () => {
+    const cutoff = Number(input.value.trim());
+    if (!Number.isInteger(cutoff) || cutoff < 1 || cutoff > 15) return;
+    if (note instanceof HTMLElement) note.textContent = quarterRoundUpSentence(cutoff);
+  });
+  input.addEventListener('change', () => commit(input.value));
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      commit(input.value);
+    }
+    if (event.key === 'Escape') open(false);
+  });
+  document.addEventListener('click', (event) => {
+    if (panel.hidden) return;
+    const target = event.target;
+    if (!(target instanceof Node)) return;
+    if (panel.contains(target) || gear.contains(target)) return;
+    open(false);
+  });
+  paint(current);
 }
 
 /**

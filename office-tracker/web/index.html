@@ -875,30 +875,73 @@
                     role="group"
                     aria-label="How Tot. Hrs. is calculated"
                   >
-                    <button
-                      type="button"
-                      class="timesheet-hours-mode-btn timesheet-genie-settings-item"
-                      id="timesheet-mode-snap"
-                      data-hours-mode="snap"
-                      aria-pressed="true"
-                      title="Moves each Out and In clock onto the contract quarter hour (:00, :15, :30, or :45) using the office minute bands. Tot. Hrs. is the time between those clocks."
-                    >
-                      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-                        <circle cx="12" cy="12" r="8" />
-                        <path d="M12 7.5V12l3 2" />
-                      </svg>
-                      Snap rounded times
-                    </button>
-                    <button
-                      type="button"
-                      class="timesheet-hours-mode-btn timesheet-genie-settings-item"
-                      id="timesheet-mode-quarter"
-                      data-hours-mode="quarter"
-                      aria-pressed="false"
-                      title="Keeps the written clocks. Tot. Hrs. is the time from Out to In, rounded to the nearest quarter hour."
-                    >
-                      Quarter hour rounding
-                    </button>
+                    <div class="timesheet-hours-mode-option">
+                      <button
+                        type="button"
+                        class="timesheet-hours-mode-btn timesheet-genie-settings-item"
+                        id="timesheet-mode-snap"
+                        data-hours-mode="snap"
+                        aria-pressed="true"
+                        aria-describedby="timesheet-mode-snap-tip"
+                      >
+                        <span class="timesheet-hours-mode-check" aria-hidden="true">
+                          <svg viewBox="0 0 24 24">
+                            <path d="M5 12.5 10 17.5 19 6.5" />
+                          </svg>
+                        </span>
+                        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                          <circle cx="12" cy="12" r="8" />
+                          <path d="M12 7.5V12l3 2" />
+                        </svg>
+                        Snap rounded times
+                      </button>
+                      <span class="timesheet-hours-mode-tip" id="timesheet-mode-snap-tip" role="tooltip">
+                        <span class="timesheet-hours-mode-tip-lead">A check turns this rounding on.</span>
+                        Each Out and each In moves onto a quarter hour (:00, :15, :30, or :45) using the minute bands from Snap Contract Times. Default bands: :00–:06 stays on :00, :07–:21 moves to :15, :22–:36 moves to :30, :37–:51 moves to :45, and :52–:59 moves to the next hour. Tot. Hrs. is the time between those snapped clocks and is not rounded again. Example: 2:05 PM out and 5:25 PM in become 2:00 PM and 5:30 PM, which is 3.5 hours. The clocks on the card are the snapped ones.
+                      </span>
+                    </div>
+                    <div class="timesheet-hours-mode-option">
+                      <button
+                        type="button"
+                        class="timesheet-hours-mode-btn timesheet-genie-settings-item"
+                        id="timesheet-mode-quarter"
+                        data-hours-mode="quarter"
+                        aria-pressed="false"
+                        aria-describedby="timesheet-mode-quarter-tip"
+                      >
+                        <span class="timesheet-hours-mode-check" aria-hidden="true">
+                          <svg viewBox="0 0 24 24">
+                            <path d="M5 12.5 10 17.5 19 6.5" />
+                          </svg>
+                        </span>
+                        Quarter hour rounding
+                      </button>
+                      <button
+                        type="button"
+                        class="timesheet-hours-mode-settings"
+                        id="timesheet-quarter-round-settings"
+                        aria-expanded="false"
+                        aria-controls="timesheet-quarter-round-panel"
+                        title="Set how many leftover minutes round up"
+                      >
+                        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                          <circle cx="12" cy="12" r="3" />
+                          <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.84l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.84-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.56 1.7 1.7 0 0 0-1.84.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.84 1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.56-1.11 1.7 1.7 0 0 0-.34-1.84l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.84.34H9a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.84-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.84V9c.26.6.86 1.02 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1.03z" />
+                        </svg>
+                        <span class="visually-hidden">Quarter hour rounding settings</span>
+                      </button>
+                      <div class="timesheet-quarter-round-panel" id="timesheet-quarter-round-panel" hidden>
+                        <label for="timesheet-quarter-round-up">
+                          Round up at
+                          <input id="timesheet-quarter-round-up" type="number" min="1" max="15" step="1" inputmode="numeric" value="7" />
+                          leftover minutes
+                        </label>
+                        <p class="timesheet-quarter-round-note" id="timesheet-quarter-round-note">7 or more leftover minutes round up. 6 or fewer round down.</p>
+                      </div>
+                      <span class="timesheet-hours-mode-tip" id="timesheet-mode-quarter-tip" role="tooltip">
+                        No rounding happens to punch times. A single quarter hour rounding is applied to the total amount of time between a punch in and a punch out. The setting button determines when to round up or down.
+                      </span>
+                    </div>
                   </div>
                 </li>
                 <li>

@@ -21,6 +21,10 @@ import {
   splitTotHoursIntoRegOt,
 } from '../office-tracker/src/timesheetRegOt.js';
 import {
+  normalizeQuarterHourRoundUpMinutes,
+  normalizeTimesheetHoursMode,
+  quarterHourRoundUpMinutes,
+  roundCardMinutesToQuarterHours,
   snapRoundedForRow,
   snapsForCardRows,
   TIMESHEET_HOURS_MODE_QUARTER,
@@ -334,10 +338,48 @@ describe('timecard clock-record extraction', () => {
       2026,
       TIMESHEET_HOURS_MODE_QUARTER
     );
-    // Exact span is 1h 17m → 77 minutes → nearest quarter hour is 1.25.
+    // Exact span is 1h 17m → 77 minutes → 2 leftover minutes round down to 1.25.
     assert.equal(quartered.outLabel, '8:50 AM');
     assert.equal(quartered.inLabel, '10:07 AM');
     assert.equal(quartered.totalHours, 1.25);
+  });
+
+  it('rounds quarter-hour spans on whole minutes, with 7 rounding up and 6 rounding down', () => {
+    assert.equal(normalizeQuarterHourRoundUpMinutes('7'), 7);
+    assert.equal(normalizeQuarterHourRoundUpMinutes('7.5'), 7);
+    assert.equal(normalizeQuarterHourRoundUpMinutes(''), 7);
+    assert.equal(normalizeTimesheetHoursMode('quarter:8'), 'quarter');
+    assert.equal(quarterHourRoundUpMinutes('quarter:8'), 8);
+    assert.equal(quarterHourRoundUpMinutes('quarter'), 7);
+    assert.equal(roundCardMinutesToQuarterHours(7), 0.25);
+    assert.equal(roundCardMinutesToQuarterHours(6), 0);
+    assert.equal(roundCardMinutesToQuarterHours(6 + 59 / 60), 0);
+    assert.equal(roundCardMinutesToQuarterHours(97, 8), 1.5);
+    assert.equal(roundCardMinutesToQuarterHours(98, 8), 1.75);
+
+    const roundsUp = snapRoundedForRow(
+      { clock_out_raw: 'OCT 7 AM 8:00', clock_in_raw: 'OCT 7 AM 8:07' },
+      DEFAULT_CONTRACT_SNAP_BREAKS,
+      2026,
+      'quarter:7'
+    );
+    assert.equal(roundsUp.totalHours, 0.25);
+
+    const roundsDown = snapRoundedForRow(
+      { clock_out_raw: 'OCT 7 AM 8:00', clock_in_raw: 'OCT 7 AM 8:06' },
+      DEFAULT_CONTRACT_SNAP_BREAKS,
+      2026,
+      'quarter:7'
+    );
+    assert.equal(roundsDown.totalHours, 0);
+
+    const higherCutoff = snapRoundedForRow(
+      { clock_out_raw: 'OCT 7 AM 8:00', clock_in_raw: 'OCT 7 AM 8:07' },
+      DEFAULT_CONTRACT_SNAP_BREAKS,
+      2026,
+      'quarter:8'
+    );
+    assert.equal(higherCutoff.totalHours, 0);
   });
 
   it('totals afternoon, reversed, and overnight Out/In rows without a 24-hour false wrap', () => {

@@ -341,7 +341,7 @@ export function earlyClockInMarks(rows, options = {}) {
   if (!clocks) return [];
   const year = options.defaultYear ?? inferDefaultYear(null);
   const mode = normalizeTimesheetHoursMode(options.mode);
-  const snaps = snapsForCardRows(list, options.breaks, year, mode);
+  const snaps = snapsForCardRows(list, options.breaks, year, options.mode);
   const modeName =
     mode === TIMESHEET_HOURS_MODE_QUARTER ? 'Quarter-hour rounding' : 'Snap rounding';
   /** @type {Array<{ index: number, side: 'out' | 'in', title: string }>} */
@@ -404,7 +404,7 @@ export function earlyClockInMarks(rows, options = {}) {
         : { clock_out_raw: outRaw, clock_in_raw: contractRaw },
       options.breaks,
       year,
-      mode
+      options.mode
     );
     if (hypothetical.totalHours == null) continue;
     const delta = Math.round((snap.totalHours - hypothetical.totalHours) * 100) / 100;

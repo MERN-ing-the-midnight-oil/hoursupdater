@@ -271,10 +271,17 @@ describe('early clock-in highlights', () => {
     assert.match(marks[0].title, /2\.5 hours instead of 2\.25/);
   });
 
-  it('leaves an early In unmarked when rounding does not add a quarter hour', () => {
-    const rows = [{ clock_in_raw: 'NOV 4 AM 6:08', clock_out_raw: 'NOV 4 AM 8:30' }];
+  it('leaves an early In unmarked when 6 leftover minutes round down', () => {
+    const rows = [{ clock_in_raw: 'NOV 4 AM 6:09', clock_out_raw: 'NOV 4 AM 8:30' }];
     const marks = earlyClockInMarks(rows, { ...options, mode: TIMESHEET_HOURS_MODE_QUARTER });
     assert.deepEqual(marks, []);
+  });
+
+  it('marks an early In when 7 leftover minutes round up', () => {
+    const rows = [{ clock_in_raw: 'NOV 4 AM 6:08', clock_out_raw: 'NOV 4 AM 8:30' }];
+    const marks = earlyClockInMarks(rows, { ...options, mode: TIMESHEET_HOURS_MODE_QUARTER });
+    assert.equal(marks.length, 1);
+    assert.match(marks[0].title, /2\.5 hours instead of 2\.25/);
   });
 
   it('marks an early In when snapping it adds a quarter hour', () => {

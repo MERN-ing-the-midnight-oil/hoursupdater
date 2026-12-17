@@ -2,7 +2,6 @@ import {
   normalizeContractSnapBreaks,
   snapContractClockToBreaks,
 } from '../../src/logic/timeUtils.js';
-import { quarterHoursFromMinutes } from './payrollTimes.js';
 import {
   inferDefaultYear,
   parseLegacyStampToDate,
@@ -13,15 +12,76 @@ import {
 export const TIMESHEET_HOURS_MODE_SNAP = 'snap';
 /** Keep written clocks; Tot. Hrs. is the span rounded to the nearest quarter hour. */
 export const TIMESHEET_HOURS_MODE_QUARTER = 'quarter';
+/** Leftover minutes at or above this round up. 6 or fewer round down. */
+export const DEFAULT_QUARTER_HOUR_ROUND_UP_MINUTES = 7;
+
+/**
+ * Whole leftover minutes that round a span up to the next quarter hour.
+ * 1 means any leftover minute rounds up. 15 means leftover minutes round down.
+ * Anything else, including blank, stays at 7.
+ * @param {unknown} value
+ */
+export function normalizeQuarterHourRoundUpMinutes(value) {
+  const text = typeof value === 'string' ? value.trim() : value;
+  const number = Number(text);
+  if (!Number.isInteger(number) || number < 1 || number > 15) {
+    return DEFAULT_QUARTER_HOUR_ROUND_UP_MINUTES;
+  }
+  return number;
+}
+
+/**
+ * Cutoff carried on a quarter-hour mode token such as "quarter:7".
+ * A plain "quarter" uses the default of 7.
+ * @param {unknown} mode
+ */
+export function quarterHourRoundUpMinutes(mode) {
+  const match = /^quarter:(\d+)$/i.exec(String(mode ?? '').trim());
+  if (!match) return DEFAULT_QUARTER_HOUR_ROUND_UP_MINUTES;
+  return normalizeQuarterHourRoundUpMinutes(match[1]);
+}
+
+/**
+ * @param {unknown} mode
+ * @param {unknown} roundUpMinutes
+ * @returns {'snap' | `quarter:${number}`}
+ */
+export function quarterHoursModeToken(mode, roundUpMinutes) {
+  if (normalizeTimesheetHoursMode(mode) !== TIMESHEET_HOURS_MODE_QUARTER) {
+    return TIMESHEET_HOURS_MODE_SNAP;
+  }
+  return `${TIMESHEET_HOURS_MODE_QUARTER}:${normalizeQuarterHourRoundUpMinutes(roundUpMinutes)}`;
+}
 
 /**
  * @param {unknown} value
  * @returns {'snap' | 'quarter'}
  */
 export function normalizeTimesheetHoursMode(value) {
-  return String(value || '').trim().toLowerCase() === TIMESHEET_HOURS_MODE_QUARTER
-    ? TIMESHEET_HOURS_MODE_QUARTER
-    : TIMESHEET_HOURS_MODE_SNAP;
+  const text = String(value || '').trim().toLowerCase();
+  if (text === TIMESHEET_HOURS_MODE_QUARTER || text.startsWith(`${TIMESHEET_HOURS_MODE_QUARTER}:`)) {
+    return TIMESHEET_HOURS_MODE_QUARTER;
+  }
+  return TIMESHEET_HOURS_MODE_SNAP;
+}
+
+/**
+ * Quarter hours from a span, using whole minutes only.
+ * Leftover minutes at or above `roundUpAt` round up. Fewer round down.
+ * 7 leftover minutes is 0.25 hours. 6 leftover minutes is 0.
+ * @param {unknown} minutes
+ * @param {unknown} [roundUpAt]
+ */
+export function roundCardMinutesToQuarterHours(minutes, roundUpAt) {
+  if (minutes == null || minutes === '') return null;
+  const number = Number(minutes);
+  if (!Number.isFinite(number) || number < 0) return null;
+  const whole = Math.floor(number + 1e-6);
+  const cutoff = normalizeQuarterHourRoundUpMinutes(roundUpAt);
+  const base = Math.floor(whole / 15);
+  const leftover = whole % 15;
+  const quarters = leftover >= cutoff ? base + 1 : base;
+  return quarters / 4;
 }
 
 /**
@@ -122,12 +182,12 @@ export function hoursBetweenCardStamps(outDate, inDate) {
  * @param {Date} outDate
  * @param {Date} inDate
  */
-export function quarterHoursBetweenCardStamps(outDate, inDate) {
+export function quarterHoursBetweenCardStamps(outDate, inDate, mode) {
   const span = cardStampSpan(outDate, inDate);
   if (!span) return null;
   const minutes = (span.end.getTime() - span.start.getTime()) / 60_000;
   if (!Number.isFinite(minutes) || minutes < 0) return null;
-  return quarterHoursFromMinutes(minutes);
+  return roundCardMinutesToQuarterHours(minutes, quarterHourRoundUpMinutes(mode));
 }
 
 /**
@@ -176,7 +236,7 @@ export function snapRoundedForRow(row, breaks, defaultYear, mode) {
     outBlocked || inBlocked || !displayOut || !displayIn
       ? null
       : useExact
-        ? quarterHoursBetweenCardStamps(displayOut, displayIn)
+        ? quarterHoursBetweenCardStamps(displayOut, displayIn, mode)
         : hoursBetweenCardStamps(displayOut, displayIn);
 
   return {
