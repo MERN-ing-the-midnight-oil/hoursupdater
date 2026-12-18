@@ -640,6 +640,7 @@ body {
 }
 
 .record-change,
+.record-row-edit,
 .record-history {
   display: inline-flex;
   align-items: center;
@@ -671,6 +672,8 @@ body {
 
 .record-change:hover,
 .record-change[aria-expanded='true'],
+.record-row-edit:hover,
+.record-row-edit[aria-expanded='true'],
 .record-history:hover,
 .record-history[aria-expanded='true'] {
   color: var(--ink);
@@ -702,6 +705,16 @@ body {
   margin-top: 0;
   padding-top: 0;
   border-top: 0;
+}
+
+.row-edit-run {
+  margin: 0.75rem 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.row-edit-run legend {
+  font-weight: 650;
 }
 
 .entry-dash {

@@ -2522,7 +2522,7 @@ function renderScheduleHistory() {
           row.kind === 'change'
             ? `<button type="button" class="secondary js-delete-change">Remove</button>`
             : '';
-        const recordChange = row.kind === 'initial' ? recordChangeControl() : '';
+        const recordChange = row.kind === 'initial' ? recordChangeControl() : rowEditControl(row);
         return `<tr class="is-history${predicted ? ' is-predicted' : ''}" style="--tone:${toneForRow(index)}" data-row-index="${index}"${
           row.change_id ? ` data-change-id="${escapeHtml(row.change_id)}"` : ''
         }${row.kind === 'initial' ? ' data-row-kind="initial"' : ''}${
@@ -2720,6 +2720,154 @@ function recordChangeControl() {
       <div class="record-change-editor"></div>
     </span>
   </span>${history}`;
+}
+
+function rowChanges(row) {
+  const ids = row.change_ids?.length ? row.change_ids : row.change_id ? [row.change_id] : [];
+  const byId = new Map((snapshot.changes || []).map((item) => [item.id, item]));
+  return ids.map((id) => byId.get(id)).filter((item) => item && !item.is_seed);
+}
+
+function changeForSegment(changes, runId) {
+  return changes.filter((change) => change.segment === runId).at(-1) || null;
+}
+
+function rowShownTimes(row, runId) {
+  const item = row?.schedule?.[runId];
+  return {
+    clockIn: toTimeInput(item?.clock_in),
+    clockOut: toTimeInput(item?.clock_out),
+  };
+}
+
+function rowEditControl(row) {
+  const changes = rowChanges(row);
+  const sharedNote = new Set(changes.map((change) => String(change.note || ''))).size <= 1;
+  const runs = RUNS.map((run) => {
+    const change = changeForSegment(changes, run.id);
+    const shown = rowShownTimes(row, run.id);
+    const clockIn = change ? toTimeInput(change.next?.clock_in) : shown.clockIn;
+    const clockOut = change ? toTimeInput(change.next?.clock_out) : shown.clockOut;
+    const key = change?.id || run.id;
+    const changeAttr = change ? ` data-change-id="${escapeHtml(change.id)}"` : '';
+    const note = !change || sharedNote
+      ? ''
+      : `<div class="field full">
+          <label for="row_edit_note_${escapeHtml(key)}">${escapeHtml(run.label)} note</label>
+          <textarea id="row_edit_note_${escapeHtml(key)}" class="js-row-edit-note" data-change-id="${escapeHtml(change.id)}" placeholder="Optional">${escapeHtml(change.note || '')}</textarea>
+        </div>`;
+    return `<fieldset class="row-edit-run">
+      <legend>${escapeHtml(run.label)}</legend>
+      <div class="grid">
+        <div class="field">
+          <label for="row_edit_in_${escapeHtml(key)}">${escapeHtml(run.label)} start</label>
+          <input id="row_edit_in_${escapeHtml(key)}" class="js-row-edit-in" data-run="${escapeHtml(run.id)}"${changeAttr} type="time" step="60" value="${escapeHtml(clockIn)}" />
+        </div>
+        <div class="field">
+          <label for="row_edit_out_${escapeHtml(key)}">${escapeHtml(run.label)} end</label>
+          <input id="row_edit_out_${escapeHtml(key)}" class="js-row-edit-out" data-run="${escapeHtml(run.id)}"${changeAttr} type="time" step="60" value="${escapeHtml(clockOut)}" />
+        </div>
+        ${note}
+      </div>
+    </fieldset>`;
+  }).join('');
+  const note = sharedNote
+    ? `<div class="field full">
+        <label for="row_edit_note_${escapeHtml(row.change_id || 'row')}">Note</label>
+        <textarea id="row_edit_note_${escapeHtml(row.change_id || 'row')}" class="js-row-edit-note" placeholder="Optional">${escapeHtml(changes[0]?.note || '')}</textarea>
+      </div>`
+    : '';
+  return `<span class="change-stamp-wrap record-change-wrap">
+    <button type="button" class="record-change record-row-edit js-change-stamp" aria-expanded="false" aria-label="Edit this schedule line" title="Edit this schedule line">
+      ${EDIT_PENCIL}
+    </button>
+    <span class="change-stamp-pop record-change-pop" hidden>
+      <form class="edit-form js-row-edit-form">
+        <p class="status is-warn edit-recalc-warning" role="status">The app will walk forward from this edit and recalculate.</p>
+        <div class="field">
+          <label>Date the change took place</label>
+          ${scheduleDateField(row.date || '', {
+            className: 'js-row-edit-date',
+            label: 'Date the change took place',
+            allowNull: true,
+          })}
+        </div>
+        ${runs}
+        ${note}
+        <div class="actions">
+          <button type="submit">Save correction</button>
+          <button type="button" class="secondary js-row-edit-cancel">Cancel</button>
+        </div>
+        <div class="status js-row-edit-status" role="status" hidden></div>
+      </form>
+    </span>
+  </span>`;
+}
+
+function scheduleIdForRow(changes) {
+  const log = getCurrentProfile()?.changeLog || [];
+  for (const change of changes) {
+    const entry = log.find((item) => item.id === change.id);
+    if (entry?.schedule_id) return entry.schedule_id;
+  }
+  return changes[0]?.id || null;
+}
+
+function saveRowEdit(form) {
+  const date = form.querySelector('.js-row-edit-date')?.value || null;
+  const sharedNote = form.querySelector('.js-row-edit-note:not([data-change-id])');
+  const historyRow = (snapshot.schedule_history || [])[Number(form.closest('tr')?.dataset.rowIndex)];
+  const changes = rowChanges(historyRow);
+  const updates = [];
+  const creates = [];
+  for (const run of RUNS) {
+    const clockIn = form.querySelector(`.js-row-edit-in[data-run="${run.id}"]`)?.value || '';
+    const clockOut = form.querySelector(`.js-row-edit-out[data-run="${run.id}"]`)?.value || '';
+    const change = changeForSegment(changes, run.id);
+    const shown = rowShownTimes(historyRow, run.id);
+    const sameAsShown = shown.clockIn === clockIn && shown.clockOut === clockOut;
+    if (!clockIn && !clockOut) {
+      if (change) throw new Error(`${run.label} needs both a start and an end.`);
+      continue;
+    }
+    if (!clockIn || !clockOut) throw new Error(`${run.label} needs both a start and an end.`);
+    if (change) {
+      const note =
+        form.querySelector(`.js-row-edit-note[data-change-id="${CSS.escape(change.id)}"]`) || sharedNote;
+      updates.push({ id: change.id, clockIn, clockOut, note: note ? note.value : null });
+    } else if (!sameAsShown) {
+      creates.push({ segment: run.id, clock_in: clockIn, clock_out: clockOut });
+    }
+  }
+  if (!updates.length && !creates.length) {
+    closeChangeStamps();
+    setStatus(scheduleStatus, 'No clock times were changed.', 'ok');
+    return;
+  }
+  const ids = updates.map((item) => item.id);
+  const beforeIds = changeIdsOn(snapshot);
+  for (const item of updates) {
+    snapshot = updateChange(item.id, {
+      change_date: date,
+      clock_in: item.clockIn,
+      clock_out: item.clockOut,
+      ...(item.note != null ? { note: item.note } : {}),
+    });
+  }
+  const scheduleId = scheduleIdForRow(changes);
+  const note = sharedNote?.value || '';
+  for (const item of creates) {
+    snapshot = recordChange({
+      ...item,
+      change_date: date,
+      schedule_id: scheduleId,
+      ...attributionForChange(currentAccount(), note),
+    });
+  }
+  closeChangeStamps();
+  const created = addedChangeIds(beforeIds, snapshot);
+  announcePredictedReminders('Schedule corrected on this device.', [...ids, ...created]);
+  renderApp();
 }
 
 function parkStartEditor() {
@@ -7104,6 +7252,18 @@ scheduleHistory.addEventListener('focusin', (event) => {
   input.dataset.priorValue = input.value;
 });
 
+scheduleHistory.addEventListener('submit', (event) => {
+  const form = event.target.closest('.js-row-edit-form');
+  if (!form) return;
+  event.preventDefault();
+  const status = form.querySelector('.js-row-edit-status');
+  try {
+    saveRowEdit(form);
+  } catch (error) {
+    setStatus(status, error.message, 'error');
+  }
+});
+
 scheduleHistory.addEventListener('change', (event) => {
   if (event.target.closest('input[type="time"]')) markScheduleTimeDiffs();
   const input = event.target.closest('.js-history-date, .js-history-time');
@@ -7131,12 +7291,22 @@ document.addEventListener('click', (event) => {
   input.value = '';
   wrap.classList.add('is-null');
   nullButton.setAttribute('aria-pressed', 'true');
-  if (nullButton.closest('.is-new-change') || nullButton.closest('#change-edit-form')) return;
+  if (
+    nullButton.closest('.is-new-change') ||
+    nullButton.closest('#change-edit-form') ||
+    nullButton.closest('.js-row-edit-form')
+  ) {
+    return;
+  }
   input.dispatchEvent(new Event('change', { bubbles: true }));
 });
 
 scheduleHistory.addEventListener('click', (event) => {
   if (event.target.closest('.js-date-null')) return;
+  if (event.target.closest('.js-row-edit-cancel')) {
+    closeChangeStamps();
+    return;
+  }
   const sendNotice = event.target.closest('.js-send-notice');
   if (sendNotice) {
     sendChangeNotice(sendNotice);
@@ -7151,10 +7321,14 @@ scheduleHistory.addEventListener('click', (event) => {
       pop.hidden = !willOpen;
       stamp.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
       if (willOpen) {
-        if (stamp.classList.contains('record-change')) mountStartEditor(pop);
+        if (stamp.classList.contains('record-change') && !stamp.classList.contains('record-row-edit')) {
+          mountStartEditor(pop);
+        }
         placeOpenStamp();
       } else {
-        if (stamp.classList.contains('record-change')) parkStartEditor();
+        if (stamp.classList.contains('record-change') && !stamp.classList.contains('record-row-edit')) {
+          parkStartEditor();
+        }
         pop.classList.remove('is-floating');
         pop.style.left = '';
         pop.style.top = '';
