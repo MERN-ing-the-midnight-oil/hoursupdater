@@ -97,6 +97,11 @@ import {
   whenSharedOfficeSaved,
 } from './accounts.js';
 import { attributionForChange } from './attribution.js';
+import {
+  clockScheduleChanges,
+  normalizeClockTimeEdits,
+  recordClockTimeEdit,
+} from '../src/clockTimeEdits.js';
 import { recentRouteChanges, recordedBy } from '../src/recentChanges.js';
 import { shouldDeferSharedUiRefresh } from '../src/sharedUiRefresh.js';
 import { ensureExampleRoutes, isSampleOffice } from './exampleRoutes.js';
@@ -2479,6 +2484,7 @@ function formatRange(item) {
 }
 
 function renderScheduleHistory() {
+  parkStartEditor();
   const start = snapshot.employee?.start_date;
   const rows = snapshot.schedule_history || [];
   const noticeHint =
@@ -2516,13 +2522,18 @@ function renderScheduleHistory() {
           row.kind === 'change'
             ? `<button type="button" class="secondary js-delete-change">Remove</button>`
             : '';
+        const recordChange = row.kind === 'initial' ? recordChangeControl() : '';
         return `<tr class="is-history${predicted ? ' is-predicted' : ''}" style="--tone:${toneForRow(index)}" data-row-index="${index}"${
           row.change_id ? ` data-change-id="${escapeHtml(row.change_id)}"` : ''
         }${row.kind === 'initial' ? ' data-row-kind="initial"' : ''}${
           row.change_ids?.length ? ` data-change-ids="${escapeHtml(row.change_ids.join(','))}"` : ''
         }${row.segment ? ` data-segment="${escapeHtml(row.segment)}"` : ''}>
         <th scope="row">
-          ${scheduleDateField(row.date, { allowNull: false })}
+          ${
+            recordChange
+              ? `<div class="schedule-record">${scheduleDateField(row.date, { allowNull: false })}${recordChange}</div>`
+              : scheduleDateField(row.date, { allowNull: false })
+          }
         </th>
         ${RUNS.map((run) => {
           const item = row.schedule?.[run.id];
@@ -2617,6 +2628,115 @@ function latestSchedule(rows) {
   return last?.schedule || snapshot?.schedule || {};
 }
 
+function formatClockEditChange(change) {
+  const before = clockEditValue(change.label, change.before);
+  const after = clockEditValue(change.label, change.after);
+  return `${change.label}: ${before} → ${after}`;
+}
+
+function clockEditValue(label, value) {
+  const text = String(value ?? '').trim();
+  if (!text) return '—';
+  if (label === 'Started on') return prettyDate(text) || text;
+  if (/^\d{1,2}:\d{2}-\d{1,2}:\d{2}$/.test(text)) return text.replace('-', '–');
+  return text;
+}
+
+function currentClockSchedule() {
+  const fields = startingScheduleFields();
+  const runs = {};
+  for (const run of RUNS) {
+    const item = fields.segments[run.id];
+    if (!item?.clock_in || !item?.clock_out) continue;
+    runs[run.id] = formatSegmentRange(item.clock_in, item.clock_out);
+  }
+  return {
+    name: fields.name,
+    driver: getCurrentProfile()?.driver_name || '',
+    startDate: fields.start_date,
+    runs,
+  };
+}
+
+function clockScheduleFromForm(data) {
+  const runs = {};
+  for (const run of RUNS) {
+    const clockIn = String(data[run.inName] ?? '').trim();
+    const clockOut = String(data[run.outName] ?? '').trim();
+    if (!clockIn && !clockOut) continue;
+    runs[run.id] = formatSegmentRange(clockIn, clockOut);
+  }
+  return {
+    name: data.name,
+    driver: data.driver,
+    startDate: data.start_date,
+    runs,
+  };
+}
+
+function clockTimeEdits() {
+  return normalizeClockTimeEdits(getCurrentProfile()?.clock_time_edits);
+}
+
+function recordChangeLog(edits) {
+  if (!edits.length) return '';
+  return `<div class="record-change-log">${edits
+    .map((edit) => {
+      const changes = edit.changes
+        .map((change) => `<p>${escapeHtml(formatClockEditChange(change))}</p>`)
+        .join('');
+      return `<div class="record-change-item">
+        <p class="change-stamp-when">${escapeHtml(formatRecordedAt(edit.at))}</p>
+        <p class="change-stamp-kicker">Edited by</p>
+        <p class="change-stamp-name">${escapeHtml(edit.by)}</p>
+        ${changes}
+        <p class="change-stamp-kicker">Note</p>
+        <p class="change-stamp-comment">${escapeHtml(edit.note)}</p>
+      </div>`;
+    })
+    .join('')}</div>`;
+}
+
+const EDIT_PENCIL =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>';
+const SCROLL_ICON =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 17V5a2 2 0 0 0-2-2H4"/><path d="M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3"/></svg>';
+
+function recordChangeControl() {
+  const edits = clockTimeEdits().slice().reverse();
+  const history = edits.length
+    ? `<span class="change-stamp-wrap record-change-wrap">
+        <button type="button" class="record-history js-change-stamp" aria-expanded="false" aria-label="Edit history" title="Edit history">
+          ${SCROLL_ICON}${EDIT_PENCIL}
+        </button>
+        <span class="change-stamp-pop record-history-pop" hidden>${recordChangeLog(edits)}</span>
+      </span>`
+    : '';
+  return `<span class="change-stamp-wrap record-change-wrap">
+    <button type="button" class="record-change js-change-stamp" aria-expanded="false" aria-label="Edit this schedule line" title="Edit this schedule line">
+      ${EDIT_PENCIL}
+    </button>
+    <span class="change-stamp-pop record-change-pop" hidden>
+      <div class="record-change-editor"></div>
+    </span>
+  </span>${history}`;
+}
+
+function parkStartEditor() {
+  const home = document.querySelector('#start-edit-home');
+  if (!startEditForm) return;
+  if (home && startEditForm.parentElement !== home) home.append(startEditForm);
+  startEditForm.hidden = true;
+}
+
+function mountStartEditor(pop) {
+  changeEditForm.hidden = true;
+  fillStartEditForm();
+  pop?.querySelector('.record-change-editor')?.append(startEditForm);
+  startEditForm.hidden = false;
+  setStatus(startEditStatus, '');
+}
+
 function formatRecordedAt(iso) {
   const date = new Date(iso);
   if (!iso || Number.isNaN(date.getTime())) return '';
@@ -2672,6 +2792,8 @@ function contractedInfoControl(row) {
 }
 
 function closeChangeStamps(except) {
+  const formPop = startEditForm?.closest('.change-stamp-pop');
+  if (formPop && formPop !== except) parkStartEditor();
   for (const pop of scheduleHistory.querySelectorAll('.change-stamp-pop')) {
     if (except && pop === except) continue;
     pop.hidden = true;
@@ -6540,11 +6662,25 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') refreshRouteBackupFlash();
 });
 
+function syncStartEditActor() {
+  const signedIn = String(currentAccount()?.name || '').trim();
+  const nameField = document.querySelector('#start-edit-by-field');
+  const hint = document.querySelector('#start-edit-by-hint');
+  if (nameField) nameField.hidden = Boolean(signedIn);
+  if (hint) {
+    hint.hidden = !signedIn;
+    hint.textContent = signedIn ? `Saving as ${signedIn}.` : '';
+  }
+}
+
 function fillStartEditForm() {
   const fields = startingScheduleFields();
   document.querySelector('#start_edit_name').value = fields.name;
   document.querySelector('#start_edit_driver').value = getCurrentProfile()?.driver_name || '';
   document.querySelector('#start_edit_date').value = fields.start_date;
+  const note = document.querySelector('#start_edit_note');
+  if (note) note.value = '';
+  syncStartEditActor();
   startEditRuns.innerHTML = RUNS.map((run) => {
     const item = fields.segments[run.id];
     return `
@@ -6743,17 +6879,18 @@ changeDialog.addEventListener('click', (event) => {
 });
 
 function openStartEditor() {
-  changeEditForm.hidden = true;
-  fillStartEditForm();
-  startEditForm.hidden = false;
-  setStatus(startEditStatus, '');
-  startEditForm.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  const stamp = scheduleHistory.querySelector('.record-change');
+  const pop = stamp?.parentElement?.querySelector('.change-stamp-pop');
+  if (!stamp || !pop) return;
+  closeChangeStamps(pop);
+  pop.hidden = false;
+  stamp.setAttribute('aria-expanded', 'true');
+  mountStartEditor(pop);
+  placeOpenStamp();
 }
 
-document.querySelector('#edit-start-btn').addEventListener('click', openStartEditor);
-
 document.querySelector('#start-edit-cancel').addEventListener('click', () => {
-  startEditForm.hidden = true;
+  closeChangeStamps();
   setStatus(startEditStatus, '');
   flushPendingSharedOfficeUiRefresh();
 });
@@ -6776,9 +6913,48 @@ startEditForm.addEventListener('submit', (event) => {
     setStatus(startEditStatus, `Route ${routeNumber} already has a tab.`, 'error');
     return;
   }
+  let after = null;
+  try {
+    after = clockScheduleFromForm(data);
+  } catch {
+    after = null;
+  }
+  const changes = after ? clockScheduleChanges(currentClockSchedule(), after) : [];
+  if (after && !changes.length) {
+    startEditForm.hidden = true;
+    setStatus(scheduleStatus, 'No clock times were changed.', 'ok');
+    renderApp();
+    flushPendingSharedOfficeUiRefresh();
+    return;
+  }
+  if (changes.length) {
+    try {
+      recordClockTimeEdit([], {
+        account: currentAccount(),
+        typedName: data.edited_by,
+        note: data.note,
+        changes,
+      });
+    } catch (error) {
+      setStatus(startEditStatus, error.message, 'error');
+      return;
+    }
+  }
   try {
     snapshot = updateStartingSchedule(data);
     const driverChanged = rememberDriver(data.driver);
+    if (changes.length) {
+      const profile = getCurrentProfile();
+      if (profile) {
+        profile.clock_time_edits = recordClockTimeEdit(profile.clock_time_edits, {
+          account: currentAccount(),
+          typedName: data.edited_by,
+          note: data.note,
+          changes,
+        });
+        saveProfile(profile);
+      }
+    }
     startEditForm.hidden = true;
     setStatus(scheduleStatus, 'Starting times corrected.', 'ok');
     renderApp();
@@ -6814,9 +6990,25 @@ function rowChangeIds(row) {
   return (row.dataset.changeIds || row.dataset.changeId || '').split(',').filter(Boolean);
 }
 
+const FORWARD_RECALC_WARNING =
+  'The app will walk forward from this edit and recalculate.';
+
+function revertHistoryInput(input) {
+  if (!input || !Object.prototype.hasOwnProperty.call(input.dataset, 'priorValue')) return;
+  input.value = input.dataset.priorValue;
+  if (input.type === 'date') {
+    input.closest('.schedule-date')?.classList.toggle('is-null', !input.value);
+  }
+}
+
 function saveHistoryEdit(input) {
   const row = input.closest('tr');
   if (!row) return;
+  if (!confirm(FORWARD_RECALC_WARNING)) {
+    revertHistoryInput(input);
+    markScheduleTimeDiffs();
+    return;
+  }
   const dateInput = row.querySelector('.js-history-date');
   const date = dateInput?.value || '';
   dateInput?.closest('.schedule-date')?.classList.toggle('is-null', !date);
@@ -6906,6 +7098,12 @@ scheduleHistory.addEventListener('input', (event) => {
   if (event.target.closest('input[type="time"]')) markScheduleTimeDiffs();
 });
 
+scheduleHistory.addEventListener('focusin', (event) => {
+  const input = event.target.closest('.js-history-date, .js-history-time');
+  if (!input || input.closest('.is-new-change')) return;
+  input.dataset.priorValue = input.value;
+});
+
 scheduleHistory.addEventListener('change', (event) => {
   if (event.target.closest('input[type="time"]')) markScheduleTimeDiffs();
   const input = event.target.closest('.js-history-date, .js-history-time');
@@ -6929,6 +7127,7 @@ document.addEventListener('click', (event) => {
   const input = wrap?.querySelector('input[type="date"]');
   if (!input) return;
   event.preventDefault();
+  input.dataset.priorValue = input.value;
   input.value = '';
   wrap.classList.add('is-null');
   nullButton.setAttribute('aria-pressed', 'true');
@@ -6951,8 +7150,11 @@ scheduleHistory.addEventListener('click', (event) => {
     if (pop) {
       pop.hidden = !willOpen;
       stamp.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
-      if (willOpen) placeOpenStamp();
-      else {
+      if (willOpen) {
+        if (stamp.classList.contains('record-change')) mountStartEditor(pop);
+        placeOpenStamp();
+      } else {
+        if (stamp.classList.contains('record-change')) parkStartEditor();
         pop.classList.remove('is-floating');
         pop.style.left = '';
         pop.style.top = '';

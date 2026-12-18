@@ -1359,6 +1359,11 @@ button:disabled:hover {
   color: #6d5420;
 }
 
+.edit-form .edit-recalc-warning {
+  margin-top: 0;
+  margin-bottom: 0.75rem;
+}
+
 .status.is-ok {
   border-color: #c5d4c9;
   background: #f3f7f4;
@@ -1368,6 +1373,16 @@ button:disabled:hover {
   margin-top: 1rem;
   padding-top: 1rem;
   border-top: 1px solid var(--line);
+}
+
+#start-edit-by-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+#start-edit-form .run-grid + .grid {
+  margin-top: 0.9rem;
 }
 
 .field-static-label {

@@ -628,6 +628,82 @@ body {
   font-weight: 650;
 }
 
+.schedule-record {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+}
+
+.record-change-wrap {
+  margin-top: 0;
+  flex: none;
+}
+
+.record-change,
+.record-history {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.15rem;
+  height: 1.15rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.record-history {
+  width: auto;
+  gap: 0.05rem;
+}
+
+.record-change svg,
+.record-history svg {
+  width: 0.8rem;
+  height: 0.8rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.record-change:hover,
+.record-change[aria-expanded='true'],
+.record-history:hover,
+.record-history[aria-expanded='true'] {
+  color: var(--ink);
+}
+
+.record-change-item + .record-change-item {
+  margin-top: 0.55rem;
+  padding-top: 0.55rem;
+  border-top: 1px solid var(--line);
+}
+
+.change-stamp-pop.record-change-pop {
+  width: min(40rem, calc(100vw - 1rem));
+  max-height: min(34rem, calc(100vh - 1.5rem));
+  overflow: auto;
+}
+
+.change-stamp-pop.record-history-pop {
+  width: min(18rem, calc(100vw - 1rem));
+}
+
+.record-history-pop .record-change-log {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.record-change-pop .edit-form {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
 .entry-dash {
   color: var(--muted);
 }
